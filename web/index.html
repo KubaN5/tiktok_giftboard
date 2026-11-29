@@ -662,9 +662,10 @@ async function renderMonitor(s, streams) {
   let html;
   if (cur) {
     const since = (Date.now() - new Date(cur.started_at).getTime()) / 1000;
-    html = `<span class="live">LIVE</span><b>Adél právě vysílá</b> · od ${hm(cur.started_at)} (${dur(since)}) · `
-      + (catching || on.length ? '<span class="ok">✓ dary se zapisují</span>'
-                               : '<span class="bad">⚠️ sběr teď neběží – dary se nezapisují</span>');
+    html = `<span class="live">LIVE</span><b>Adél právě vysílá</b> · od ${hm(cur.started_at)} (${dur(since)})`
+      + (collectors === null ? ""                       // stav sběrače se ještě načítá (po F5) – nic nehlásit
+         : catching || on.length ? ' · <span class="ok">✓ dary se zapisují</span>'
+         : ' · <span class="bad">⚠️ sběr teď neběží – dary se nezapisují</span>');
   } else {
     html = "<b>Teď nevysílá</b>" + (last ? ` · naposledy ${dayTime(last.started_at)}–${hm(last.ended_at)}`
       + ` (${dur((new Date(last.ended_at) - new Date(last.started_at)) / 1000)})` : "") + " · "
@@ -1346,7 +1347,7 @@ $("#q").addEventListener("input", e => {
   if (!CFG.supabaseUrl || !CFG.supabaseKey) { showError("Chybí konfigurace Supabase (config.js)."); return; }
   trackView();
   try { await loadStreamers(); } catch (e) { showError(e.message); return; }
-  await refresh(); loadCollectors();
+  await loadCollectors(); await refresh();               // stav sběrače napřed – Monitoring hned ví, jestli sběr běží
   setInterval(async () => { try { await loadStreamers(); } catch {} refresh(); loadCollectors(); }, 10000);
 })();
 </script>
