@@ -336,6 +336,25 @@ class Store:
                  "diamonds": int(r.get("diamonds") or 0) - minus.get(str(r.get("user_id")), 0)} for r in everyone]
         return sorted((r for r in rows if r["diamonds"] > 0), key=lambda r: -r["diamonds"])[:limit]
 
+    async def overlay_stats(self, streamer: str, stream_id: int) -> dict:
+        """Pro overlay: rekord vysílání před tímto (lišta k rekordu), kdo z dárců vysílání daroval poprvé v životě
+        (NOVÁČEK) a pořadí vysílání. {"record": {"diamonds", "started_at"} | None, "new": [user_id], "stream_no"}."""
+        streams = await self.public_rpc("list_streams", p_streamer=streamer) or []
+        prior = [r for r in streams if int(r.get("id") or 0) != int(stream_id)]
+        best = max(prior, key=lambda r: int(r.get("diamonds") or 0), default=None)
+        record = ({"diamonds": int(best["diamonds"]), "started_at": best.get("started_at")}
+                  if best and int(best.get("diamonds") or 0) > 0 else None)
+        everyone = (await self._req("POST", "/rpc/leaderboard", json={
+            "p_streamer": streamer, "p_period": "all", "p_limit": 5000})).json() or []
+        this = (await self._req("POST", "/rpc/leaderboard", json={
+            "p_streamer": streamer, "p_stream_id": stream_id, "p_limit": 5000})).json() or []
+        total = {str(r.get("user_id")): int(r.get("diamonds") or 0) for r in everyone}
+        new = [str(r.get("user_id")) for r in this
+               if total.get(str(r.get("user_id")), 0) - int(r.get("diamonds") or 0) <= 0]
+        mine = next((r for r in streams if int(r.get("id") or 0) == int(stream_id)), None)
+        no = sum(1 for r in streams if mine and r.get("started_at") <= mine.get("started_at")) or None
+        return {"record": record, "new": new, "stream_no": no}
+
     def add_gift(self, row: dict) -> None:
         row.setdefault("ts", now_iso())
         self.queue.put_nowait(row)
@@ -774,17 +793,22 @@ class Recorder:
                 top, totals = await self.store.stream_top(s, self.stream_id)
             except Exception as ex:
                 log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", s, ex)
+        stats = {}
         if self.store is not None and self.stream_id is not None:
             try:
                 alltime = await self.store.alltime_before(s, self.stream_id)
             except Exception as ex:
                 log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", s, ex)
+            try:
+                stats = await self.store.overlay_stats(s, self.stream_id)
+            except Exception as ex:
+                log.warning("@%s: statistiky pro overlay (rekord, nováčci) se nepodařilo načíst: %s", s, ex)
         job = {"v": 1, "streamer": s, "base": self.base, "stream_id": self.stream_id,
                "videos": work or uploaded, "events": events_remote,
                "combine": self.base if len(work or uploaded) > 1 else None,
                "cleanup": [f"_prace/{self.base}"] if work else [],
                "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
-               "top": top, "totals": totals, "alltime": alltime, "created": now_iso(), "attempts": 0}
+               "top": top, "totals": totals, "alltime": alltime, "stats": stats, "created": now_iso(), "attempts": 0}
         name = f"{s}_{self.base}.json"
         path = self.folder / name
         try:
@@ -958,6 +982,15 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         except Exception as ex:
             log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", streamer, ex)
             alltime_file = None
+    stats_file: Path | None = None                       # rekord, nováčci → lišta k rekordu, NOVÁČEK, závěrečná karta
+    if store is not None and stream_id is not None and hasattr(store, "overlay_stats"):
+        try:
+            st = await store.overlay_stats(streamer, stream_id)
+            if st:
+                stats_file = events.with_name(events.name.replace(".events.jsonl", "") + ".stats.json")
+                stats_file.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        except Exception as ex:
+            log.warning("@%s: statistiky pro overlay se nepodařilo načíst: %s", streamer, ex)
     if combine:                                          # rozměr nejdelšího dílu (největší soubor)
         info = await media_info(cfg.ffmpeg, max(videos, key=lambda v: v.stat().st_size))
         if info.get("video"):
@@ -965,14 +998,18 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
     async with OVERLAY_LOCK:
         rendered: list[tuple[Path, Path]] = []           # (zdrojové video, overlay)
         failed = False
-        for video in videos:
+        chapters: list[dict] = []                        # kapitoly pro popis na YouTube (čas ve výsledném videu)
+        offset = 0.0
+        for idx, video in enumerate(videos):
             out = cfg.out_dir / streamer / f"{video.stem}_overlay.mp4"
+            extra = [*(["--stats", str(stats_file)] if stats_file else []),
+                     *(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(videos) - 1 else [])]
             log.info("@%s: vyrábím video s dary a komentáři → %s (může trvat dlouho)", streamer, out.name)
             try:
                 proc = await asyncio.create_subprocess_exec(
                     sys.executable, str(script), str(video), "--events", str(events), "--out", str(out),
                     "--ffmpeg", cfg.ffmpeg, *(["--size", size] if size else []),
-                    *(["--alltime", str(alltime_file)] if alltime_file else []), stdin=asyncio.subprocess.DEVNULL,
+                    *(["--alltime", str(alltime_file)] if alltime_file else []), *extra, stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
                     creationflags=NO_WINDOW | BELOW_NORMAL)
                 _, err = await proc.communicate()
@@ -983,6 +1020,15 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                            f"<code>{tg_escape(video.name)}</code>\nPodrobnosti v logu sběrače.")
                     continue
                 rendered.append((video, out))
+                side = out.with_suffix(".chapters.json")
+                if side.exists():
+                    try:
+                        for c in json.loads(side.read_text(encoding="utf-8")):
+                            chapters.append({**c, "t": float(c["t"]) + offset})
+                    except (OSError, ValueError, KeyError) as ex:
+                        log.debug("kapitoly %s: %s", side.name, ex)
+                    side.unlink(missing_ok=True)
+                offset += await video_duration(cfg.ffmpeg, out) or 0.0
             except Exception as ex:
                 failed = True
                 log.warning("@%s: overlay %s selhal: %s", streamer, video.name, ex)
@@ -999,7 +1045,8 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         for video, out in rendered:
             try:
                 if cfg.youtube_dir:
-                    dest = await prepare_youtube(streamer, video, out, cfg, store, stream_id)
+                    dest = await prepare_youtube(streamer, video, out, cfg, store, stream_id,
+                                                 chapters if len(rendered) == 1 else None)
                     if dest:
                         done.append(dest)
                     continue
@@ -1013,6 +1060,13 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                        f"📁 <code>{tg_escape(str(out))}</code>")
             except Exception as ex:
                 log.warning("@%s: přesun overlaye %s selhal: %s", streamer, out.name, ex)
+        if done and cfg.youtube_dir and env_shorts():    # krátký klip na výšku z nejlepšího momentu
+            try:
+                short = await render_short(streamer, videos, events, cfg, stats_file)
+                if short:
+                    done.append(short)
+            except Exception as ex:
+                log.warning("@%s: krátký klip (Shorts) se nepovedl: %s", streamer, ex)
         if cleanup and not failed:                       # díly už nejsou potřeba (jsou ve spojeném videu)
             for f in cleanup:
                 f.unlink(missing_ok=True)
@@ -1084,8 +1138,30 @@ def youtube_title(template: str, streamer: str, start: datetime | None, part: in
     return yt_clean(" ".join(title.split()))[:100]
 
 
+def fmt_ts(sec: float) -> str:
+    s = int(sec)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
+    """Kapitoly pro popis videa podle pravidel YouTube: první 0:00, aspoň 3, každá aspoň 10 s dlouhá.
+    Z kandidátů (duely, velké dary, nové tituly, rekord, závěr) bere ty důležitější, nejvýš 25."""
+    end = duration or float("inf")
+    cand = sorted((c for c in chapters if 10 <= float(c.get("t", 0)) <= end - 10), key=lambda c: -int(c.get("prio", 1)))
+    picked: list[dict] = []
+    for c in cand:                                       # důležitější napřed; menší ustoupí, když je moc blízko
+        if len(picked) >= 24:
+            break
+        if all(abs(float(c["t"]) - float(p["t"])) >= 15 for p in picked):
+            picked.append(c)
+    picked.sort(key=lambda c: float(c["t"]))
+    if len(picked) < 2:
+        return []
+    return ["0:00 Začátek vysílání"] + [f"{fmt_ts(float(c['t']))} {yt_clean(c['title'])[:90]}" for c in picked]
+
+
 def youtube_description(streamer: str, start: datetime | None, part: int, duration: float | None,
-                        top: list[dict], totals: dict, link: str) -> str:
+                        top: list[dict], totals: dict, link: str, chapters: list[str] | None = None) -> str:
     when = f" z {start.day}. {start.month}. {start.year} {start:%H:%M}" if start else ""
     lines = [f"Záznam TikTok LIVE @{streamer}{when}" + (f", díl {part}" if part > 1 else "")
              + (f" (délka {fmt_duration(duration)})." if duration else ".")]
@@ -1097,13 +1173,16 @@ def youtube_description(streamer: str, start: datetime | None, part: int, durati
             lines.append(f"{r.get('rank') or i}. {who} – {fmt_int(r.get('diamonds'))} mincí")
         if totals.get("diamonds"):
             lines += ["", f"Celkem {fmt_int(totals['diamonds'])} mincí od {fmt_int(totals.get('donors'))} dárců."]
+    if chapters:
+        lines += ["", "Kapitoly:", *chapters]
     if link:
         lines += ["", f"Celý žebříček dárců: {link}"]
     return yt_clean("\n".join(lines))[:4900]
 
 
 async def prepare_youtube(streamer: str, source: Path, rendered: Path, cfg: RecordConfig,
-                          store: "Store | None", stream_id: int | None) -> Path | None:
+                          store: "Store | None", stream_id: int | None,
+                          chapters: list[dict] | None = None) -> Path | None:
     """Přesune hotové video s overlayem do YOUTUBE_DIR, uloží vedle něj .txt s názvem a popisem
     a pošle upozornění na Telegram. Když něco selže, video zůstane, kde bylo (nic se neztratí)."""
     start, part = video_meta(source.stem)
@@ -1116,7 +1195,8 @@ async def prepare_youtube(streamer: str, source: Path, rendered: Path, cfg: Reco
         except Exception as ex:
             log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", streamer, ex)
     title = youtube_title(cfg.youtube_title, streamer, start, part)
-    desc = youtube_description(streamer, start, part, duration, top, totals, cfg.youtube_link)
+    desc = youtube_description(streamer, start, part, duration, top, totals, cfg.youtube_link,
+                               youtube_chapters(chapters or [], duration))
     try:
         cfg.youtube_dir.mkdir(parents=True, exist_ok=True)
         dest = cfg.youtube_dir / f"{streamer}_{rendered.name}"
@@ -1137,6 +1217,99 @@ async def prepare_youtube(streamer: str, source: Path, rendered: Path, cfg: Reco
                  f"📁 <code>{tg_escape(str(dest))}</code>\n\nNázev (klepnutím zkopíruješ):\n"
                  f"<code>{tg_escape(title)}</code>",
            f"Popis:\n<pre>{tg_escape(desc[:3500])}</pre>")
+    return dest
+
+
+def env_shorts() -> bool:
+    """YOUTUBE_SHORTS=0 vypne krátký klip na výšku (jinak se s YOUTUBE_PREP vyrábí automaticky)."""
+    return (os.getenv("YOUTUBE_SHORTS") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
+
+
+def best_moment(events: list[dict], streamer: str) -> tuple[float, float, str] | None:
+    """Nejlepší moment vysílání pro Shorts: (začátek epoch, konec epoch, popisek).
+    1) vyhraný duel (nejvyšší skóre): posledních 40 s + 8 s po konci; 2) největší dar (≥ 99 mincí)."""
+    import overlay
+    ours = overlay.our_side(events, streamer)
+    best = None
+    for b in overlay.parse_battles(events):
+        if not b.get("finish") or not b.get("result"):
+            continue
+        me = ours if ours in b["result"] else next(iter(b["result"]))
+        mine = b["result"].get(me, 0)
+        other = max((v for k, v in b["result"].items() if k != me), default=0)
+        if mine > other and (best is None or mine > best[0]):
+            opp = next((a.get("display_id") for k, a in (b.get("anchors") or {}).items() if k != me
+                        and a.get("display_id")), None)
+            best = (mine, b, f"Duel{' s @' + opp if opp else ''} – VÝHRA!")
+    if best:
+        b = best[1]
+        return max(b["start"], b["finish"] - 40), b["finish"] + 8, best[2]
+    gifts = [e for e in events if e.get("type") == "gift" and not e.get("streak")]
+    top = max(gifts, key=lambda e: int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1), default=None)
+    if top is None:
+        return None
+    total = int(top.get("unit") or 0) * max(int(top.get("count") or 1), 1)
+    if total < overlay.BIG_GIFT:
+        return None
+    who = overlay.name_of(top)
+    return top["t"] - 12, top["t"] + 16, f"{who}: {overlay.clean(top.get('gift'), 20) or 'dar'} x{top.get('count') or 1}!"
+
+
+async def render_short(streamer: str, videos: list[Path], events: Path, cfg: RecordConfig,
+                       stats_file: Path | None = None) -> Path | None:
+    """Krátký klip na výšku (1080×1920) z nejlepšího momentu → složka pro YouTube + .txt + zpráva na Telegram."""
+    import overlay
+    evs = overlay.load_events(events)
+    moment = best_moment(evs, streamer)
+    if not moment:
+        log.info("@%s: Shorts – žádný vyhraný duel ani velký dar, klip se nevyrábí", streamer)
+        return None
+    ws, we, title = moment
+    for video in videos:                                 # díl, ve kterém moment je
+        try:
+            t0 = overlay.part_start(evs, video)
+        except SystemExit:
+            continue
+        dur = await video_duration(cfg.ffmpeg, video) or 0.0
+        if t0 <= ws < t0 + dur or (videos[-1] == video and t0 <= ws):
+            start = max(ws - t0, 0.0)
+            length = max(min(we - t0, dur) - start, 0.0) if dur else we - ws
+            break
+    else:
+        return None
+    if length < 8:
+        return None
+    out = cfg.out_dir / streamer / f"{video.stem}_short.mp4"
+    script = Path(__file__).resolve().with_name("overlay.py")
+    log.info("@%s: vyrábím krátký klip (Shorts) – %s, %.0f s", streamer, title, length)
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, str(script), str(video), "--events", str(events), "--out", str(out), "--ffmpeg", cfg.ffmpeg,
+        "--short", "--start", f"{start:.2f}", "--duration", f"{length:.2f}", "--short-title", title,
+        *(["--stats", str(stats_file)] if stats_file else []),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        creationflags=NO_WINDOW | BELOW_NORMAL)
+    _, err = await proc.communicate()
+    if proc.returncode != 0 or not out.exists():
+        log.warning("@%s: krátký klip se nepovedl: %s", streamer, err.decode(errors="replace")[-400:])
+        return None
+    start_dt, _ = video_meta(video.stem)
+    when = f" {start_dt.day}. {start_dt.month}. {start_dt.year}" if start_dt else ""
+    yt_title = yt_clean(f"{title} · @{streamer}{when} #shorts")[:100]
+    desc = yt_clean(f"Moment z TikTok LIVE @{streamer}{when}." + (f"\nCelý žebříček dárců: {cfg.youtube_link}"
+                                                                   if cfg.youtube_link else "") + "\n#shorts")
+    try:
+        cfg.youtube_dir.mkdir(parents=True, exist_ok=True)
+        dest = cfg.youtube_dir / f"{streamer}_{out.name}"
+        dest.with_suffix(".txt").write_text(f"NÁZEV:\n{yt_title}\n\nPOPIS:\n{desc}\n\n---\nSoubor: {dest.name}\n"
+                                            f"Délka: {fmt_duration(length)} · klip na výšku (YouTube Shorts)\n",
+                                            encoding="utf-8-sig")
+        await asyncio.to_thread(shutil.move, str(out), str(dest))
+    except Exception as ex:
+        log.warning("@%s: přesun krátkého klipu selhal: %s", streamer, ex)
+        return None
+    notify(f"📱 <b>Krátký klip na YouTube Shorts</b>\n@{tg_escape(streamer)} · {tg_escape(title)} · "
+           f"{fmt_duration(length)}\n📁 <code>{tg_escape(str(dest))}</code>\n\nNázev:\n<code>{tg_escape(yt_title)}</code>")
+    log.info("@%s: krátký klip připravený: %s", streamer, dest)
     return dest
 
 

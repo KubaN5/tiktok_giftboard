@@ -355,3 +355,32 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Bubliny darů ve videu a komentáře zatím s iniciálami (animace posunu by s PNG vrstvou nešla jednoduše).
 - Otestováno: syntetické video 720×1280 + události (12 dárců, 2 bez fotky), lokální HTTP místo Supabase; snímek, úsek
   `--start/--duration`, celé video (délka sedí), bez profilovek, `--ass-only`. **Na ostrém záznamu zatím ne.**
+
+## Overlay vlna 3: odlišení záznamu (29. 11. 2026)
+- **Oznámení uprostřed** (`build_center`, sloty se nepřekrývají, `take_slot`): velký dar ≥ 99 mincí s fotkou dárce
+  a obrázkem daru (bucket `gifts/<gift_id>`), „@x je nový RICO / PONGO / CHARLEY“ (dárce se v celkovém top 3 posunul
+  nahoru, zlatý kroužek), „NOVÝ REKORD!“. Výsledek duelu (WIN/LOSE) si slot rezervuje, ostatní počkají.
+- **NOVÁČEK** v bublině prvního daru dárce, který daroval poprvé v životě (`stats.new`).
+- **Lišta k rekordu** pod hlavičkou panelu komentářů (`build_scoreboard`, `SCORE_H`): vybráno dnes, lišta vůči
+  rekordu (nejlepší jiné vysílání), skóre duelů. Bez rekordu „první vysílání se záznamem“.
+- **Úvod** (`--intro`, první díl): GALERIE HANBY · Shopaholic Adel · LIVE č. N · datum, 4,5 s přes video.
+- **Závěrečná karta** (`--outro`, poslední díl): video se prodlouží o `OUTRO_LEN` = 12 s (`tpad` klon posledního
+  snímku + `apad` ticho), top 3 vysílání s fotkami, mince/dárci/nováčci/duely, rekord, odkaz na web.
+- **Obrázek/GIF po duelu** (`build_duel_cards`): `vyhra|prohra|remiza.(gif|png|jpg|jpeg|mp4|webm|mov)` v `OVERLAY_ASSETS`
+  (výchozí `collector/assets`, v `.gitignore`; render_job stahuje `<cíl>/_assety`). Po konci duelu 10 s karta přes žebříček
+  (VÝHRA!/PROHRA/REMÍZA, skóre, soupeř) + obrázek (GIF `-ignore_loop 0`, obrázek `-loop 1`, video `-stream_loop -1`).
+  Profilovky žebříčku se pod kartou vyříznou (`Pics.cut`). Bez souborů se nic nemění. **Fotky zatím nejsou.**
+- „od 24. 11. 2026“ u celkového top 3 (`OVERLAY_SINCE`).
+- Bubliny darů: když jsou všechny 3 pruhy obsazené, nejstarší bublina zmizí (dřív se kreslily přes sebe).
+- Obrazové vrstvy: `Pics(box, prefix)` – `pic` (žebříček, vždy) a `fx` (celý snímek, ffmpeg ji skládá jen v časech
+  `spans()`); obrázky mají `z`, avatar umí `pop` (naskočí) a `ring`.
+- **Statistiky od sběrače**: `Store.overlay_stats()` → `{record, new, stream_no}` (list_streams + leaderboard all/stream);
+  `--stats <base>.stats.json`, v úloze fronty klíč `stats` (JobStore.overlay_stats).
+- **Kapitoly YouTube**: overlay.py zapíše `<out>.chapters.json` (duely, velké dary, tituly, rekord, závěr; čas ve výstupu),
+  `render_overlays` posčítá díly, `youtube_chapters()` (0:00, ≥ 15 s od sebe, max 25, důležitější přednost) → popis.
+- **Shorts**: `render_short()` po hlavním videu (s `YOUTUBE_PREP`, vypnout `YOUTUBE_SHORTS=0`): `best_moment()` = vyhraný
+  duel s nejvyšším skóre (posledních 40 s + 8 s), jinak největší dar (−12/+16 s); `overlay.py --short` 1080×1920
+  (jen video + bubliny, duel, oznámení; nahoře GALERIE HANBY + popisek, na konci „Celý záznam na YouTube“) →
+  `YouTube/<účet>_<base>_short.mp4` + `.txt` (#shorts) + Telegram.
+- Otestováno: syntetické video s duelem, velkými dary, nováčky, rekordem a GIFem; celé `render_overlays` (JobStore jako
+  na GitHubu) → overlay + .txt s kapitolami + short + zprávy. **Na ostrém záznamu zatím ne.**

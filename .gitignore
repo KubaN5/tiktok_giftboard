@@ -10,3 +10,4 @@ collector/recordings/
 *.db
 .DS_Store
 collector/rclone/
+collector/assets/

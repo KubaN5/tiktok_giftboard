@@ -59,14 +59,17 @@ def list_jobs(remote: str) -> list[str]:
 class JobStore:
     """Náhrada tracker.Store pro popis videa: top dárce už do úlohy uložil sběrač (po konci vysílání)."""
 
-    def __init__(self, top: list, totals: dict, alltime: list | None = None):
-        self.top, self.totals, self.alltime = top or [], totals or {}, alltime or []
+    def __init__(self, top: list, totals: dict, alltime: list | None = None, stats: dict | None = None):
+        self.top, self.totals, self.alltime, self.stats = top or [], totals or {}, alltime or [], stats or {}
 
     async def stream_top(self, streamer: str, stream_id: int, limit: int = 10):
         return self.top[:limit], self.totals
 
     async def alltime_before(self, streamer: str, stream_id: int, limit: int = 100):
         return self.alltime[:limit]                     # celkový žebříček před vysíláním (pro overlay)
+
+    async def overlay_stats(self, streamer: str, stream_id: int):
+        return self.stats                               # rekord, nováčci (sběrač je uložil po konci vysílání)
 
 
 def run_url() -> str:
@@ -111,6 +114,13 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     if ok and not rclone_ok("copyto", f"{remote}/{events}", str(ev)):
         ok = False
 
+    assets = work / "assets"                                  # obrázky/GIFy pro overlay (Adél po duelu) z <cíl>/_assety
+    if ok and rclone("copy", f"{remote}/_assety", str(assets)).returncode == 0 and any(assets.glob("*")):
+        os.environ["OVERLAY_ASSETS"] = str(assets)
+        log.info("Obrázky pro overlay: %s", ", ".join(sorted(p.name for p in assets.iterdir())))
+    else:
+        os.environ.pop("OVERLAY_ASSETS", None)
+
     messages: list[str] = []
     tracker.notify = lambda *m: messages.extend(m)          # zprávy poslat až po nahrání na Drive
     done: list[Path] = []
@@ -125,7 +135,7 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         (out / streamer).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
         done = await tracker.render_overlays(
-            streamer, local, ev, cfg, JobStore(job.get("top"), job.get("totals"), job.get("alltime")),
+            streamer, local, ev, cfg, JobStore(job.get("top"), job.get("totals"), job.get("alltime"), job.get("stats")),
             job.get("stream_id"),
             combine=job.get("combine"), cleanup=[])
         log.info("Výroba trvala %.1f min", (time.monotonic() - started) / 60)
