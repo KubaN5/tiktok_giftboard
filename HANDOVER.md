@@ -386,3 +386,10 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   na GitHubu) → overlay + .txt s kapitolami + short + zprávy. **Na ostrém záznamu zatím ne.**
 - Víc variant (29. 11.): `vyhra1.mp4`, `vyhra2.gif`, `vyhra 3.png` … (název + volitelně číslo) – po každém duelu náhodně,
   zamíchaný balíček (opakuje se až po vystřídání všech), seed = začátek prvního duelu (opakovaná výroba dá stejný výběr).
+
+## Web: Monitoring (29. 11. 2026)
+- Oddíl `#mon` pod Síní hanby (čára + nadpis 📡 Monitoring): `renderMonitor()` – stav teď (z `list_streams` + `collector_status`),
+  „Zachyceno od 24. 11. 2026“ (počet a délka vysílání z `list_streams`, dary/mince/dárci z `leaderboard_totals` all, á 60 s),
+  karta Výpadky sběru, **Co je nového** = pole `CHANGES` (prvních 5).
+- **Pravidlo od Jakuba:** každou novou položku do „Co je nového“ nejdřív poslat Jakubovi ke schválení (potvrdí, přeformuluje,
+  nebo nepřidávat). Bez schválení nic nepřidávat.
