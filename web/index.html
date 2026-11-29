@@ -281,6 +281,18 @@
   .dd-ch text { fill:var(--muted); font-size:14px; font-family:inherit; }
   .dd-ch text.v { fill:var(--fg); font-weight:700; }
   .dd-load { padding:40px 0; text-align:center; color:var(--muted); }
+  /* komentáře dárce */
+  .cmt { display:inline-flex; align-items:center; gap:3px; margin:2px 0 0; padding:1px 7px; border-radius:999px; font-size:11.5px; font-weight:700;
+         cursor:pointer; background:var(--bg); border:1px solid var(--line); color:var(--muted); vertical-align:1px; line-height:1.5; }
+  .cmt:hover { border-color:var(--acc2); color:var(--fg); }
+  .dd-cbtn { width:100%; margin:0 0 14px; padding:10px; font-weight:700; cursor:pointer; }
+  .dd-cbtn:hover { border-color:var(--acc2); }
+  .cm-back { padding:6px 12px; font-size:13px; cursor:pointer; margin-bottom:12px; }
+  .cm-st { margin:14px 0 6px; font-size:13px; font-weight:800; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .cm-st::after { content:""; flex:1; height:1px; background:var(--line); }
+  .cm-li { display:flex; gap:10px; padding:6px 0; font-size:14.5px; line-height:1.4; }
+  .cm-li time { flex:none; width:42px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; padding-top:2px; }
+  .cm-li span { min-width:0; overflow-wrap:anywhere; background:var(--bg); border:1px solid var(--line); border-radius:4px 12px 12px 12px; padding:6px 10px; }
   /* záznam vysílání z YouTube */
   .yt { margin:20px auto 0; max-width:640px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
   .yt[hidden] { display:none; }
@@ -918,6 +930,7 @@ function donorHtml(d) {
       ${gi("První dar", d.first, d.first ? dayTime(d.first.ts) : "")}
       ${gi("Poslední dar", d.last, d.last ? `před ${ago(d.last.ts)} · ${dayTime(d.last.ts)}` : "")}
     </div>
+    ${cmtCounts[d.user_id] ? `<button type="button" class="dd-cbtn" data-cuid="${esc(d.user_id)}">💬 Komentáře z vysílání (${fmt(cmtCounts[d.user_id])})</button>` : ""}
     <h3>Mince po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
 }
 function chartSvg(list) {
@@ -936,6 +949,39 @@ function chartSvg(list) {
   }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mince po vysíláních"><defs><linearGradient id="ddg" x1="0" y1="1" x2="0" y2="0">
       <stop offset="0" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${bars}</svg>`;
+}
+
+// ---------------------------------------------------------------- komentáře dárců (sběrač je ukládá jen od dárců)
+let cmtCounts = {}, cmtAt = 0, cmtFor = "";
+async function loadCmtCounts(s) {
+  if (s === cmtFor && Date.now() - cmtAt < 60000) return;
+  try {
+    const list = await rpc("donor_comment_counts", { p_streamer: s });
+    cmtCounts = Object.fromEntries(list.map(x => [x.user_id, Number(x.n)]));
+    cmtAt = Date.now(); cmtFor = s;
+  } catch (e) { console.warn(e); }
+}
+async function openComments(uid, back = false) {
+  const s = $("#streamer").value, dlg = $("#dd"), body = $("#dd-body"), my = ++ddSeq;
+  body.innerHTML = '<div class="dd-load">Načítám komentáře…</div>';
+  if (!dlg.open) dlg.showModal();
+  try {
+    const [list, d] = await Promise.all([rpc("donor_comments", { p_streamer: s, p_user_id: uid }),
+                                         rpc("donor_detail", { p_streamer: s, p_user_id: uid })]);
+    if (my !== ddSeq) return;
+    const name = d?.unique_id || uid;
+    let html = (back ? `<button type="button" class="cm-back" data-duid="${esc(uid)}">← Zpět na detail</button>` : "")
+      + `<div class="dd-h">${avS(avUrl(uid, d?.avatar_ver), name)}<div style="min-width:0">
+          <div class="nm">${tiktok(d?.unique_id, "@" + esc(name))}</div>
+          <div class="sub">💬 ${fmt(list.length)} ${list.length === 1 ? "komentář" : list.length < 5 ? "komentáře" : "komentářů"} z vysílání (od prvního daru)</div></div></div>`;
+    if (!list.length) html += '<div class="dd-load">Zatím žádné komentáře.</div>';
+    let cur = null;
+    for (const c of list) {                             // nejnovější vysílání nahoře, v něm komentáře popořadě
+      if (c.stream_id !== cur) { cur = c.stream_id; html += `<div class="cm-st">LIVE ${dayTime(c.started_at)}</div>`; }
+      html += `<div class="cm-li"><time>${hm(c.ts)}</time><span>${esc(c.text)}</span></div>`;
+    }
+    body.innerHTML = html;
+  } catch (e) { console.error(e); if (my === ddSeq) body.innerHTML = `<div class="dd-load">⚠️ Nepodařilo se načíst: ${esc(e.message)}</div>`; }
 }
 
 // ---------------------------------------------------------------- Síň hanby (rekordy za celou dobu, obnova á 60 s)
@@ -1089,6 +1135,8 @@ async function refresh() {
         : "@" + esc(tg.user_id)}` : "";
     $("#qinfo").textContent = query ? (rows.length >= PAGE ? `prvních ${PAGE}` : `nalezeno ${rows.length}`) : "";
     if (!query && start && start >= rows.length) start = Math.max(0, Math.floor((rows.length - 1) / PAGE) * PAGE);  // ubylo dárců
+    await loadCmtCounts(s);
+    if (my !== seq) return;
     const view = query ? rows : rows.slice(start);       // stránka žebříčku (pódium bere top 3 z celých dat)
     const single = !!streamId || period === "last";      // jedno vysílání: posun oproti „před posledním LIVE“ nedává smysl
     const rowsHtml = view.length ? view.map(r => `
@@ -1096,7 +1144,7 @@ async function refresh() {
         <td class="rank${r.rank <= 3 ? " r" + r.rank : ""}">${r.rank}${single ? "" : mv(r)}</td>
         <td><div class="who-c">${avS(avUrl(r.user_id, r.avatar_ver), r.unique_id || r.nickname)}<div class="who-t">${tt(r.rank)}${r.is_new ? '<span class="newb" title="První dar poslal(a) v posledním vysílání">NOVÁČEK</span> ' : ""}${r.unique_id
               ? `<a class="prof" href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer" title="Otevřít profil na TikToku">@${esc(r.unique_id)}</a>`
-              : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span></div></div>
+              : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span>${cmtCounts[r.user_id] ? ` <button type="button" class="cmt" data-cuid="${esc(r.user_id)}" title="Komentáře z vysílání">💬 komentáře · ${fmt(cmtCounts[r.user_id])}</button>` : ""}</div></div>
             <div class="barfill" style="width:${Math.max(2, 100*r.diamonds/max)}%"></div></td>
         <td class="n"><b>${fmt(r.diamonds)}</b><span class="czk">≈ ${czk(r.diamonds)}</span></td>
         <td class="n">${fmt(r.gifts)}</td>
@@ -1151,7 +1199,7 @@ $("#stream").addEventListener("change", e => {
   $("#range").hidden = !!streamId || period !== "range";
   refresh();
 });
-$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; videosFor = ""; refresh(); });
+$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; videosFor = ""; cmtFor = ""; refresh(); });
 $("#more").addEventListener("click", async e => {
   const pg = e.target.closest("button[data-page]");
   if (pg && !pg.disabled) {                      // skok na stránku: jen jejích 25 dárců, posun na začátek tabulky
@@ -1163,6 +1211,10 @@ $("#more").addEventListener("click", async e => {
   b.disabled = true; b.textContent = "Načítám…"; shown += PAGE; refresh();
 });
 document.addEventListener("click", e => {
+  const c = e.target.closest("[data-cuid]");            // 💬 komentáře (v řádku nebo v detailu dárce)
+  if (c) { openComments(c.dataset.cuid, !!c.closest("#dd")); return; }
+  const back = e.target.closest("[data-duid]");          // z komentářů zpět na detail
+  if (back) { openDonor(back.dataset.duid); return; }
   const el = e.target.closest("#rows tr[data-uid], #podium .wr[data-uid], #hos .ho[data-uid]");
   if (!el || e.target.closest("a")) return;            // odkaz na TikTok funguje dál
   openDonor(el.dataset.uid);

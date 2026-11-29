@@ -182,6 +182,11 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Web: sekce ⚔️ Duely, přehrávač 📼 záznamu z YouTube (youtube-nocookie) u jednoho vysílání, ▶ ve výběru vysílání,
   og:meta v `<head>` (obrázek z bucketu og). Docker: + pillow, fonts-dejavu-core, tzdata, `TZ=Europe/Prague`
   (dřív názvy záznamů v UTC!).
+- **Komentáře dárců (29. 11.):** tabulka `donor_comments` (`add_comments` / `collector_add_comments`, unikátní msg_id).
+  Sběrač při startu LIVE načte `donor_ids(streamer)` do `store.donors`, každý dar přidá dárce (od prvního daru),
+  `_on_comment` ukládá jen komentáře dárců → `comment_writer()` po dávkách á 2 s (při výpadku sítě drží a opakuje).
+  Web: `donor_comment_counts` (cache 60 s) → odkaz „💬 komentáře · N“ u dárce, okno `donor_comments` seskupené
+  po vysíláních (nejnovější nahoře), z detailu dárce tlačítko + „← Zpět na detail“.
 - Supabase MCP 29. 11. ztratil přístup k org „Tiktok“ (vidí jen jinou org) → SQL vlny 1 Jakub vložil ručně v SQL Editoru.
 
 ## Raspberry: Google Drive (rclone) + overlay v GitHub Actions (od 29. 11. 2026)

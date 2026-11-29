@@ -163,6 +163,9 @@ class Store:
         self.image_logged: set[str] = set()                   # do logu jen první úspěch / chyba za druh a běh
         # Živé dění pro web (komentáře, dary, duely) – jen dočasné, při dlouhém výpadku se zahazuje
         self.feed_q: asyncio.Queue[dict] = asyncio.Queue(maxsize=3000)
+        # Komentáře dárců (web: „💬“ u dárce) – jen od účtů, které už někdy darovaly
+        self.comment_q: asyncio.Queue[dict] = asyncio.Queue(maxsize=5000)
+        self.donors: dict[str, set[str]] = {}          # účet → user_id dárců (načte se při startu LIVE)
 
     async def _req(self, method: str, path: str, **kw) -> httpx.Response:
         r = await self.http.request(method, path, **kw)
@@ -245,6 +248,49 @@ class Store:
         """Veřejné funkce webu (list_streams, leaderboard…) – fungují se secret klíčem i s tokenem."""
         r = await self._req("POST", f"/rpc/{fn}", json=args)
         return r.json() if r.content else None
+
+    async def load_donors(self, streamer: str) -> None:
+        """Při startu vysílání: kdo už někdy daroval – jejich komentáře se budou ukládat."""
+        try:
+            ids = await self.public_rpc("donor_ids", p_streamer=streamer) or []
+            self.donors.setdefault(streamer, set()).update(str(x) for x in ids)
+            log.info("@%s: ukládám komentáře %s dárců (a dalších od jejich prvního daru)", streamer,
+                     len(self.donors[streamer]))
+        except Exception as ex:
+            log.warning("@%s: seznam dárců pro komentáře se nepodařilo načíst: %s – komentáře jen od nových dárců",
+                        streamer, ex)
+
+    def add_comment(self, row: dict) -> None:
+        try:
+            self.comment_q.put_nowait(row)
+        except asyncio.QueueFull:
+            pass
+
+    async def comment_writer(self) -> None:
+        """Komentáře dárců po dávkách á 2 s; při výpadku sítě se drží a zkouší znovu (max ~5000 ve frontě)."""
+        warned = False
+        while True:
+            batch = [await self.comment_q.get()]
+            await asyncio.sleep(2)
+            while not self.comment_q.empty() and len(batch) < 300:
+                batch.append(self.comment_q.get_nowait())
+            delay = 5
+            while True:
+                try:
+                    if self.token:
+                        await self._rpc("collector_add_comments", p_rows=batch)
+                    else:
+                        await self._req("POST", "/rpc/add_comments", json={"p_rows": batch})
+                    warned = False
+                    break
+                except Exception as ex:
+                    if not warned:
+                        log.warning("Komentáře dárců (%s) se nepodařilo uložit: %s – zkusím znovu", len(batch), ex)
+                        warned = True
+                    if str(ex).startswith("Supabase 4"):        # chyba v datech / oprávnění – opakování nepomůže
+                        break
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 300)
 
     async def heartbeat(self, name: str, streamers: list[str], record_enabled: bool) -> None:
         """Každých 30 s zapíše do tabulky collectors, že sběrač žije (web ukazuje online/offline)."""
@@ -1540,6 +1586,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
                 log.info("@%s je LIVE (room %s) – sbírám dary", streamer, ev.room_id)
+                task = asyncio.create_task(store.load_donors(streamer))
+                BACKGROUND.add(task)
+                task.add_done_callback(BACKGROUND.discard)
                 if rec_cfg and state["rec"] is None:
                     state["rec"] = Recorder(streamer, client, rec_cfg, str(ev.room_id),
                                             stream_id=state["stream_id"], store=store)
@@ -1611,6 +1660,13 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                    "text": ev.content}, ev)
                         feed("comment", {"uid": str(ev.user.id), "user": ev.user.unique_id, "nick": ev.user.nickname,
                                          "av": avatar_url(ev.user), "text": (ev.content or "")[:300]}, ev)
+                        uid = str(ev.user.id)
+                        if state["stream_id"] is not None and uid in store.donors.get(streamer, ()) and ev.content:
+                            common = getattr(ev, "common", None)
+                            store.add_comment({"stream_id": state["stream_id"], "user_id": uid,
+                                               "ts": int(getattr(common, "create_time", 0) or 0),
+                                               "text": ev.content[:500],
+                                               "msg_id": str(getattr(common, "msg_id", "") or "") or None})
                 except Exception as ex:
                     log.debug("komentář: %s", ex)
 
@@ -1663,6 +1719,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             async def _on_gift(ev: GiftEvent):
                 if state["stream_id"] is None or ev.gift is None or ev.user is None:
                     return
+                store.donors.setdefault(streamer, set()).add(str(ev.user.id))   # od prvního daru i jeho komentáře
                 try:                                        # pro overlay i průběh série (x1, x2, … x12)
                     rec_event({"type": "gift", "uid": str(ev.user.id), "user": ev.user.unique_id,
                                "nick": ev.user.nickname, "gift": ev.gift.name, "gift_id": ev.gift.id,
@@ -1771,7 +1828,7 @@ async def run(usernames: list[str], interval: int) -> None:
     feed = [store.feed_writer()] if env_feed() else []
     if not feed:
         log.info("Živé dění pro web (komentáře, dary, duely) vypnuto (LIVE_FEED=0)")
-    await asyncio.gather(store.writer(), store.image_worker(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed,
+    await asyncio.gather(store.writer(), store.image_worker(), store.comment_writer(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed,
                          weekly_visits_report(store),
                          youtube_sync(store, norm(os.getenv("YOUTUBE_STREAMER") or streamers[0])),
                          og_worker(store, streamers[0]),

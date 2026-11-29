@@ -1132,3 +1132,86 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('og', 'og', true, 2097152, array['image/png', 'image/jpeg'])
 on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit,
                                allowed_mime_types = excluded.allowed_mime_types;
+
+-- ---------------------------------------------------------------- komentáře dárců (29. 11. 2026)
+-- Sběrač ukládá komentáře jen od účtů, které už někdy darovaly (nový dárce od chvíle prvního daru).
+-- Na webu: odkaz „💬 N“ u dárce v žebříčku → komentáře po vysíláních.
+create table if not exists public.donor_comments (
+    id        bigint generated always as identity primary key,
+    stream_id bigint      not null references public.streams(id) on delete cascade,
+    streamer  text        not null,
+    user_id   text        not null,
+    ts        timestamptz not null default now(),
+    text      text        not null,
+    msg_id    text        unique              -- TikTok msg_id: dva sběrače nezapíšou komentář dvakrát
+);
+create index if not exists donor_comments_user on public.donor_comments (streamer, user_id, ts desc);
+alter table public.donor_comments enable row level security;
+grant select, insert on public.donor_comments to service_role;
+
+create or replace function public._add_comments(p_rows jsonb)
+returns void
+language sql volatile security definer set search_path = public as $$
+    insert into donor_comments (stream_id, streamer, user_id, ts, text, msg_id)
+    select s.id, s.streamer, left(r->>'user_id', 40),
+           coalesce(to_timestamp(nullif((r->>'ts')::double precision, 0) / 1000), now()),
+           left(r->>'text', 500), nullif(left(r->>'msg_id', 40), '')
+    from jsonb_array_elements(case when jsonb_typeof(p_rows) = 'array' then p_rows else '[]'::jsonb end) r
+    join streams s on s.id = (r->>'stream_id')::bigint
+    where nullif(btrim(r->>'text'), '') is not null and nullif(r->>'user_id', '') is not null
+    limit 300
+    on conflict (msg_id) do nothing;
+$$;
+create or replace function public.add_comments(p_rows jsonb)                -- sběrač vlastníka (secret klíč)
+returns void language sql volatile security definer set search_path = public as $$
+    select _add_comments(p_rows);
+$$;
+create or replace function public.collector_add_comments(p_token text, p_rows jsonb)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare s text;
+begin
+    for s in select distinct st.streamer from jsonb_array_elements(p_rows) r
+             join streams st on st.id = (r->>'stream_id')::bigint loop
+        perform _collector_auth(p_token, s);
+    end loop;
+    perform _add_comments(p_rows);
+end $$;
+
+-- Pro sběrač: kdo už někdy daroval (při startu vysílání; noví dárci se přidávají za běhu)
+create or replace function public.donor_ids(p_streamer text)
+returns setof text
+language sql stable security definer set search_path = public as $$
+    select distinct user_id from gifts where streamer = lower(ltrim(p_streamer, '@'));
+$$;
+
+-- Pro web: počty komentářů dárců (odkaz „💬 N“ v žebříčku)
+create or replace function public.donor_comment_counts(p_streamer text)
+returns table (user_id text, n bigint)
+language sql stable security definer set search_path = public as $$
+    select c.user_id, count(*)::bigint from donor_comments c
+    where c.streamer = lower(ltrim(p_streamer, '@')) group by c.user_id;
+$$;
+
+-- Pro web: komentáře jednoho dárce po vysíláních (se začátkem vysílání pro seskupení)
+create or replace function public.donor_comments(p_streamer text, p_user_id text, p_limit int default 1000)
+returns table (stream_id bigint, started_at timestamptz, ts timestamptz, text text)
+language sql stable security definer set search_path = public as $$
+    select c.stream_id, s.started_at, c.ts, c.text
+    from donor_comments c join streams s on s.id = c.stream_id
+    where c.streamer = lower(ltrim(p_streamer, '@')) and c.user_id = p_user_id
+    order by s.started_at desc, c.ts            -- nejnovější vysílání první, v něm komentáře popořadě
+    limit least(greatest(coalesce(p_limit, 1000), 1), 5000);
+$$;
+
+revoke all on function public._add_comments(jsonb)                    from public, anon, authenticated;
+revoke all on function public.add_comments(jsonb)                     from public, anon, authenticated;
+revoke all on function public.collector_add_comments(text, jsonb)     from public, anon, authenticated;
+revoke all on function public.donor_ids(text)                         from public, anon, authenticated;
+revoke all on function public.donor_comment_counts(text)              from public, anon, authenticated;
+revoke all on function public.donor_comments(text, text, int)         from public, anon, authenticated;
+grant execute on function public.add_comments(jsonb)                  to service_role;
+grant execute on function public.collector_add_comments(text, jsonb)  to anon;
+grant execute on function public.donor_ids(text)                      to anon, service_role;
+grant execute on function public.donor_comment_counts(text)           to anon, authenticated, service_role;
+grant execute on function public.donor_comments(text, text, int)      to anon, authenticated, service_role;
