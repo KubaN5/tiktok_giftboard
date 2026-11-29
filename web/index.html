@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>">
 <title>Galerie hanby – Shopaholic Adel</title>
+<meta name="description" content="Žebříček dárců z TikTok LIVE vysílání Shopaholic Adel – kdo poslal nejvíc dárků, rekordy a duely.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Galerie hanby">
+<meta property="og:title" content="Galerie hanby – Shopaholic Adel">
+<meta property="og:description" content="Žebříček dárců z TikTok LIVE: kdo je RICO, PONGO a CHARLEY?">
+<meta property="og:url" content="https://galeriehanby.netlify.app/">
+<meta property="og:image" content="https://rkyewweuirnnzrfpazbf.supabase.co/storage/v1/object/public/og/a_d_e_ll_o_ff_i_c_i_a_l_.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <script>   // tmavý / světlý vzhled: uložená volba, jinak podle systému (nastavit před vykreslením, ať stránka nebliká)
   (() => { let t = null; try { t = localStorage.getItem("gb_theme"); } catch {}
     document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); })();
@@ -271,6 +281,34 @@
   .dd-ch text { fill:var(--muted); font-size:14px; font-family:inherit; }
   .dd-ch text.v { fill:var(--fg); font-weight:700; }
   .dd-load { padding:40px 0; text-align:center; color:var(--muted); }
+  /* záznam vysílání z YouTube */
+  .yt { margin:20px auto 0; max-width:640px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .yt[hidden] { display:none; }
+  .yt-head { display:flex; align-items:center; gap:8px; margin:0 2px 8px; font-weight:700; flex-wrap:wrap; }
+  .yt-head a { margin-left:auto; color:var(--acc2); text-decoration:none; font-size:13px; font-weight:600; }
+  .yt-parts { display:flex; gap:6px; } .yt-parts button { padding:4px 10px; font-size:13px; cursor:pointer; }
+  .yt-parts button.on { border-color:var(--acc); background:var(--tab); }
+  .yt-frame { position:relative; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:#000; }
+  .yt-frame iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  /* duely */
+  .bt { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .bt h2 { margin:0 0 4px; font-size:18px; font-weight:900; }
+  .bt-sum { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 10px; }
+  .bt-sum span { padding:5px 11px; border-radius:999px; font-weight:800; font-size:14px; border:1px solid var(--line); background:var(--bg); }
+  .bt-sum .w { color:var(--up); } .bt-sum .l { color:var(--down); } .bt-sum .dr { color:#8b7cf6; }
+  .bt-sum small { color:var(--muted); font-weight:500; }
+  .bt-row { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
+  .bt-row .rs { flex:none; width:68px; text-align:center; padding:2px 0; border-radius:6px; font-size:11px; font-weight:900; letter-spacing:.5px; color:#fff; }
+  .rs.win { background:linear-gradient(90deg,#ff2d6f,#ff9a3c); } .rs.lose { background:#5a6170; } .rs.draw { background:#6b5fd1; }
+  .bt-row .vs { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bt-row .vs a { color:var(--fg); text-decoration:none; font-weight:600; }
+  .bt-row .vs small { color:var(--muted); }
+  .bt-row .sc { flex:none; font-weight:800; font-variant-numeric:tabular-nums; }
+  .bt-row .dt { flex:none; color:var(--muted); font-size:12px; width:86px; text-align:right; }
+  @media (max-width:560px) { .bt-row { flex-wrap:wrap; gap:4px 8px; } .bt-row .vs { flex-basis:calc(100% - 80px); } .bt-row .sc { margin-left:76px; } .bt-row .dt { margin-left:auto; } }
+  .bt details summary { cursor:pointer; color:var(--muted); font-size:13px; padding:8px 0 0; }
+  .bt .note { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  :root[data-theme="light"] .bt { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
   /* Síň hanby */
   .hos { margin-top:22px; }
   .hos h2 { margin:0 0 2px; font-size:20px; font-weight:900; letter-spacing:.3px; }
@@ -339,6 +377,10 @@
     </div>
     <div class="lp-note">Zvuk zapneš tlačítkem 🔇. Psát komentáře a posílat dárky jde jen přímo na TikToku.</div>
   </section>
+  <section class="yt" id="ytbox" hidden aria-label="Záznam vysílání">
+    <div class="yt-head"><span>📼 Záznam vysílání</span><span class="yt-parts" id="yt-parts"></span><a id="yt-link" href="#" target="_blank" rel="noopener noreferrer">Otevřít na YouTube ↗</a></div>
+    <div class="yt-frame" id="yt-frame"></div>
+  </section>
   <div class="podium" id="podium"></div>
   <div class="search"><input id="q" type="search" placeholder="Hledat dárce (jméno nebo @účet)…" autocomplete="off" enterkeyhint="search"><small id="qinfo"></small></div>
   <table>
@@ -350,6 +392,11 @@
     <h2>🏛️ Síň hanby</h2>
     <div class="hint">Rekordy za celou dobu – kdo to tu nejvíc přehnal. Klepni na dárce pro detail.</div>
     <div class="hos-grid" id="hos-grid"></div>
+  </section>
+  <section class="bt" id="bt" hidden>
+    <h2>⚔️ Duely</h2>
+    <div class="note" id="bt-note"></div>
+    <div id="bt-body"></div>
   </section>
   <section class="cov" id="cov">
     <h2>Výpadky sběru</h2>
@@ -432,10 +479,11 @@ async function loadStreams() {
   const list = await rpc("list_streams", { p_streamer: s });
   try { coverage = await rpc("stream_coverage", { p_streamer: s, p_limit: 2000 }); } catch (e) { console.warn(e); coverage = []; }
   const missing = Object.fromEntries(coverage.map(c => [c.stream_id, c.missing_seconds]));
+  await loadVideos(s);
   const sel = $("#stream"), cur = sel.value;
   sel.innerHTML = '<option value="">— konkrétní vysílání —</option>' + list.map(x => {
     const d = new Date(x.started_at).toLocaleString("cs-CZ", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
-    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} mincí${missing[x.id] ? " ⚠️" : ""}</option>`;
+    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} mincí${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
   }).join("");
   sel.value = cur;
   return list;
@@ -918,6 +966,71 @@ function shameTiles(h) {
   return t.join("");
 }
 
+// ---------------------------------------------------------------- archiv záznamů (YouTube, sběrač páruje videa s vysíláním)
+let videos = {}, videosAt = 0, videosFor = "", ytKey = "", ytPart = 0;
+async function loadVideos(s) {
+  if (s === videosFor && Date.now() - videosAt < 60000) return;
+  try {
+    const list = await rpc("stream_videos", { p_streamer: s });
+    videos = {};
+    for (const v of list) (videos[v.stream_id] ||= []).push(v);
+    videosAt = Date.now(); videosFor = s;
+  } catch (e) { console.warn(e); }
+}
+function renderVideo(streams) {
+  // jedno vysílání (vybrané, nebo poslední už skončené) s videem na YouTube → přehrávač nad věnci
+  const id = streamId ? Number(streamId) : (period === "last" && streams[0] && streams[0].ended_at ? streams[0].id : null);
+  const list = (id && videos[id]) || [];
+  const box = $("#ytbox");
+  if (!list.length) { if (ytKey) { $("#yt-frame").innerHTML = ""; ytKey = ""; } box.hidden = true; return; }
+  if (ytPart >= list.length) ytPart = 0;
+  const v = list[ytPart], key = id + ":" + v.video_id;
+  box.hidden = false;
+  if (key === ytKey) return;                            // stejné video – nepřekreslovat (nepřerušit přehrávání)
+  ytKey = key;
+  $("#yt-parts").innerHTML = list.length > 1
+    ? list.map((x, i) => `<button type="button" data-part="${i}" class="${i === ytPart ? "on" : ""}">Díl ${x.part || i + 1}</button>`).join("") : "";
+  $("#yt-link").href = "https://www.youtube.com/watch?v=" + encodeURIComponent(v.video_id);
+  $("#yt-frame").innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.video_id)}?rel=0" title="${esc(v.title || "Záznam vysílání")}"
+    loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+}
+$("#yt-parts").addEventListener("click", e => {
+  const b = e.target.closest("button[data-part]"); if (!b) return;
+  ytPart = Number(b.dataset.part); ytKey = ""; refresh();
+});
+
+// ---------------------------------------------------------------- duely (historie podle filtru)
+let btHtml = "";
+async function loadBattles(args, my) {
+  let rows;
+  try { rows = await rpc("battle_history", args); } catch (e) { console.warn(e); return; }
+  if (my !== seq) return;
+  const box = $("#bt");
+  if (!rows.length) { box.hidden = true; btHtml = ""; return; }
+  const w = rows.filter(r => r.result === "win").length, l = rows.filter(r => r.result === "lose").length, dr = rows.length - w - l;
+  const opp = {};
+  for (const r of rows) if (r.opponent) { const o = opp[r.opponent] ||= { n: 0, w: 0 }; o.n++; if (r.result === "win") o.w++; }
+  const fav = Object.entries(opp).sort((a, b) => b[1].n - a[1].n)[0];
+  const row = r => {
+    const [cls, txt] = r.result === "win" ? ["win", "VÝHRA"] : r.result === "lose" ? ["lose", "PROHRA"] : ["draw", "REMÍZA"];
+    return `<div class="bt-row"><span class="rs ${cls}">${txt}</span>
+      <span class="vs">vs ${tiktok(r.opponent, "@" + esc(r.opponent || "?"))}${r.opponent_nick && r.opponent_nick !== r.opponent ? ` <small>${esc(r.opponent_nick)}</small>` : ""}${r.cut_short ? ' <small>(předčasně)</small>' : ""}</span>
+      <span class="sc">${fmt(r.our_score)} : ${fmt(r.their_score)}</span><span class="dt">${dayTime(r.started_at || r.ended_at)}</span></div>`;
+  };
+  const html = `<div class="bt-sum"><span class="w">${w}× výhra</span><span class="l">${l}× prohra</span>${dr ? `<span class="dr">${dr}× remíza</span>` : ""}
+      <span><small>úspěšnost</small> ${Math.round(100 * w / rows.length)} %</span></div>
+    ${fav && fav[1].n > 1 ? `<div class="note">Nejčastější soupeř: @${esc(fav[0])} (${fav[1].n}× · ${fav[1].w} výher)</div>` : ""}
+    ${rows.slice(0, 8).map(row).join("")}
+    ${rows.length > 8 ? `<details><summary>Zobrazit všech ${rows.length} duelů</summary>${rows.slice(8).map(row).join("")}</details>` : ""}`;
+  $("#bt-note").textContent = (streamId || period === "last" ? "Duely v tomto vysílání" : periodLabel() + " – výsledky z pohledu Adél") + ".";
+  box.hidden = false;
+  if (html !== btHtml) {
+    const open = !!box.querySelector("details")?.open;   // rozbalený seznam při obnově nezbalit
+    $("#bt-body").innerHTML = btHtml = html;
+    if (open) box.querySelector("details")?.setAttribute("open", "");
+  }
+}
+
 // ---------------------------------------------------------------- tmavý / světlý vzhled
 (() => {
   const root = document.documentElement, btn = $("#themebtn");
@@ -994,6 +1107,8 @@ async function refresh() {
     if (rowsHtml !== rowsCache) $("#rows").innerHTML = rowsCache = rowsHtml;   // beze změny nepřekreslovat (fotky neblikají)
     renderPodium(rows);
     loadShame(s);
+    renderVideo(streams);
+    loadBattles(args, my);
     const more = $("#more");
     if (!query && donors > PAGE) {
       const end = start + view.length, next = Math.min(PAGE, donors - end);
@@ -1036,7 +1151,7 @@ $("#stream").addEventListener("change", e => {
   $("#range").hidden = !!streamId || period !== "range";
   refresh();
 });
-$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; refresh(); });
+$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; videosFor = ""; refresh(); });
 $("#more").addEventListener("click", async e => {
   const pg = e.target.closest("button[data-page]");
   if (pg && !pg.disabled) {                      // skok na stránku: jen jejích 25 dárců, posun na začátek tabulky

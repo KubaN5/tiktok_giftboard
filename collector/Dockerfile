@@ -3,7 +3,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 COPY requirements.txt constraints.txt ./
 ENV PIP_CONSTRAINT=/app/constraints.txt
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg rclone ca-certificates fonts-liberation && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg rclone ca-certificates fonts-liberation fonts-dejavu-core tzdata && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir -U pip setuptools wheel \
  && pip install --no-cache-dir --no-build-isolation protobuf3-to-dict \
  && pip install --no-cache-dir -r requirements.txt

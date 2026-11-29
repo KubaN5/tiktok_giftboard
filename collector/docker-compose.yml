@@ -10,6 +10,7 @@ services:
     # jednorázově:  mkdir -p rclone && sudo chown 10001 rclone && docker compose run --rm collector rclone config
     environment:
       RECORD_DIR: /recordings
+      TZ: Europe/Prague          # názvy záznamů a videí v českém čase (jinak UTC)
     volumes:
       - ./recordings:/recordings
       - ./rclone:/config/rclone

@@ -963,3 +963,172 @@ revoke all on function public.live_feed(text, bigint)                     from p
 grant execute on function public.add_live_feed(jsonb)                     to service_role;
 grant execute on function public.collector_live_feed(text, jsonb)         to anon;
 grant execute on function public.live_feed(text, bigint)                  to anon, authenticated;
+
+-- ---------------------------------------------------------------- vlna 2 (29. 11. 2026): duely, YouTube archiv, obrázek pro sdílení
+
+-- Historie duelů: sběrač po konci duelu (FINISH / CUT_SHORT) zapíše výsledek z pohledu hostitelky.
+create table if not exists public.battles (
+    id            bigint generated always as identity primary key,
+    stream_id     bigint      not null references public.streams(id) on delete cascade,
+    streamer      text        not null,
+    battle_id     text        not null,
+    started_at    timestamptz,
+    ended_at      timestamptz not null default now(),
+    opponent      text,                     -- @handle soupeře (u víc soupeřů ten s nejvyšším skóre)
+    opponent_nick text,
+    our_score     bigint,
+    their_score   bigint,
+    result        text check (result in ('win', 'lose', 'draw')),
+    cut_short     boolean     not null default false,
+    anchors       jsonb,                    -- všichni účastníci {id: {display_id, nick, score}}
+    unique (stream_id, battle_id)
+);
+create index if not exists battles_streamer_ended on public.battles (streamer, ended_at desc);
+alter table public.battles enable row level security;
+grant select, insert, update on public.battles to service_role;
+
+create or replace function public._add_battle(p jsonb)
+returns void
+language sql volatile security definer set search_path = public as $$
+    insert into battles (stream_id, streamer, battle_id, started_at, ended_at, opponent, opponent_nick,
+                         our_score, their_score, result, cut_short, anchors)
+    select s.id, s.streamer, left(p->>'battle_id', 64),
+           to_timestamp(nullif((p->>'started')::double precision, 0)),
+           coalesce(to_timestamp(nullif((p->>'ended')::double precision, 0)), now()),
+           left(p->>'opponent', 100), left(p->>'opponent_nick', 200),
+           (p->>'our_score')::bigint, (p->>'their_score')::bigint,
+           case when p->>'result' in ('win', 'lose', 'draw') then p->>'result' end,
+           coalesce((p->>'cut_short')::boolean, false),
+           case when length((p->'anchors')::text) < 8000 then p->'anchors' end
+    from streams s
+    where s.id = (p->>'stream_id')::bigint and nullif(p->>'battle_id', '') is not null
+    on conflict (stream_id, battle_id) do update set
+        ended_at = excluded.ended_at, opponent = excluded.opponent, opponent_nick = excluded.opponent_nick,
+        our_score = excluded.our_score, their_score = excluded.their_score, result = excluded.result,
+        cut_short = excluded.cut_short, anchors = excluded.anchors,
+        started_at = coalesce(battles.started_at, excluded.started_at);
+$$;
+create or replace function public.add_battle(p jsonb)                       -- sběrač vlastníka (secret klíč)
+returns void language sql volatile security definer set search_path = public as $$
+    select _add_battle(p);
+$$;
+create or replace function public.collector_add_battle(p_token text, p jsonb)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare s text;
+begin
+    select streamer into s from streams where id = (p->>'stream_id')::bigint;
+    if s is null then return; end if;
+    perform _collector_auth(p_token, s);
+    perform _add_battle(p);
+end $$;
+
+-- Pro web: duely za období / vysílání (stejné filtry jako žebříček), nejnovější první
+create or replace function public.battle_history(
+    p_streamer  text,
+    p_period    text   default 'all',
+    p_stream_id bigint default null,
+    p_from      date   default null,
+    p_to        date   default null
+)
+returns table (stream_id bigint, started_at timestamptz, ended_at timestamptz, opponent text, opponent_nick text,
+               our_score bigint, their_score bigint, result text, cut_short boolean)
+language sql stable security definer set search_path = public as $$
+    with params as (
+        select lower(ltrim(p_streamer, '@')) as streamer,
+               coalesce(p_stream_id,
+                        case when p_period = 'last' then
+                            coalesce((select id from streams where streamer = lower(ltrim(p_streamer, '@'))
+                                      order by started_at desc limit 1), -1) end) as stream_id,
+               case p_period
+                   when '24h' then now() - interval '24 hours'
+                   when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+                   when '7d'  then now() - interval '7 days'
+                   when '30d' then now() - interval '30 days'
+                   when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+               end as since,
+               case when p_period = 'range' and p_to is not null
+                    then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until
+    )
+    select b.stream_id, b.started_at, b.ended_at, b.opponent, b.opponent_nick, b.our_score, b.their_score,
+           b.result, b.cut_short
+    from battles b, params p
+    where b.streamer = p.streamer
+      and (p.stream_id is null or b.stream_id = p.stream_id)
+      and (p.stream_id is not null or p.since is null or b.ended_at >= p.since)
+      and (p.stream_id is not null or p.until is null or b.ended_at < p.until)
+    order by b.ended_at desc
+    limit 500;
+$$;
+
+revoke all on function public._add_battle(jsonb)                  from public, anon, authenticated;
+revoke all on function public.add_battle(jsonb)                   from public, anon, authenticated;
+revoke all on function public.collector_add_battle(text, jsonb)   from public, anon, authenticated;
+revoke all on function public.battle_history(text, text, bigint, date, date) from public, anon, authenticated;
+grant execute on function public.add_battle(jsonb)                to service_role;
+grant execute on function public.collector_add_battle(text, jsonb) to anon;
+grant execute on function public.battle_history(text, text, bigint, date, date) to anon, authenticated, service_role;
+
+-- Archiv záznamů: videa z YouTube kanálu spárovaná s vysíláním (sběrač čte veřejný RSS kanálu podle data v názvu)
+create table if not exists public.stream_videos (
+    video_id     text primary key,
+    stream_id    bigint not null references public.streams(id) on delete cascade,
+    part         int    not null default 1,
+    title        text,
+    published_at timestamptz,
+    updated_at   timestamptz not null default now()
+);
+create index if not exists stream_videos_stream on public.stream_videos (stream_id);
+alter table public.stream_videos enable row level security;
+grant select, insert, update, delete on public.stream_videos to service_role;
+
+create or replace function public._set_stream_video(p_video_id text, p_stream_id bigint, p_part int,
+                                                    p_title text, p_published timestamptz)
+returns void
+language sql volatile security definer set search_path = public as $$
+    insert into stream_videos (video_id, stream_id, part, title, published_at)
+    select p_video_id, p_stream_id, greatest(coalesce(p_part, 1), 1), left(p_title, 200), p_published
+    where p_video_id ~ '^[A-Za-z0-9_-]{6,20}$' and exists (select 1 from streams where id = p_stream_id)
+    on conflict (video_id) do update set stream_id = excluded.stream_id, part = excluded.part,
+        title = excluded.title, published_at = excluded.published_at, updated_at = now();
+$$;
+create or replace function public.set_stream_video(p_video_id text, p_stream_id bigint, p_part int,
+                                                   p_title text, p_published timestamptz)
+returns void language sql volatile security definer set search_path = public as $$
+    select _set_stream_video(p_video_id, p_stream_id, p_part, p_title, p_published);
+$$;
+create or replace function public.collector_stream_video(p_token text, p_video_id text, p_stream_id bigint,
+                                                         p_part int, p_title text, p_published timestamptz)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare s text;
+begin
+    select streamer into s from streams where id = p_stream_id;
+    if s is null then return; end if;
+    perform _collector_auth(p_token, s);
+    perform _set_stream_video(p_video_id, p_stream_id, p_part, p_title, p_published);
+end $$;
+
+-- Pro web: videa k vysílání účtu
+create or replace function public.stream_videos(p_streamer text)
+returns table (stream_id bigint, video_id text, part int, title text, published_at timestamptz)
+language sql stable security definer set search_path = public as $$
+    select v.stream_id, v.video_id, v.part, v.title, v.published_at
+    from stream_videos v join streams s on s.id = v.stream_id
+    where s.streamer = lower(ltrim(p_streamer, '@'))
+    order by s.started_at desc, v.part;
+$$;
+
+revoke all on function public._set_stream_video(text, bigint, int, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.set_stream_video(text, bigint, int, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.collector_stream_video(text, text, bigint, int, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.stream_videos(text) from public, anon, authenticated;
+grant execute on function public.set_stream_video(text, bigint, int, text, timestamptz) to service_role;
+grant execute on function public.collector_stream_video(text, text, bigint, int, text, timestamptz) to anon;
+grant execute on function public.stream_videos(text) to anon, authenticated, service_role;
+
+-- Obrázek pro náhled odkazu (WhatsApp, Messenger…): sběrač vlastníka vyrobí PNG s top 3 a nahraje ho do bucketu og
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('og', 'og', true, 2097152, array['image/png', 'image/jpeg'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit,
+                               allowed_mime_types = excluded.allowed_mime_types;

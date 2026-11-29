@@ -32,6 +32,8 @@ Konfigurace přes proměnné prostředí (nebo soubor .env vedle skriptu):
     TELEGRAM_BOT_TOKEN    volitelné – token bota od @BotFather; s TELEGRAM_CHAT_ID pošle zprávu o hotovém videu
     TELEGRAM_CHAT_ID      komu psát (zjistí: python tracker.py --telegram-test)
     COLLECTOR_NAME        volitelné – jméno sběrače na webu (výchozí název počítače)
+    YOUTUBE_CHANNEL_ID    volitelné – ID YouTube kanálu: videa se podle data v názvu spárují s vysíláním (archiv na webu)
+    OG_IMAGE              volitelné – 0 = nevyrábět obrázek top 3 pro náhled odkazu (výchozí zapnuto se secret klíčem)
 
 Použití:
     python tracker.py @ucet1 [@ucet2 ...] [--interval 60]
@@ -146,6 +148,7 @@ class Store:
 
     def __init__(self, url: str, key: str, token: str | None = None):
         self.token = token
+        self.url = url.rstrip("/")
         headers = {"apikey": key, "Content-Type": "application/json"}
         if key.startswith("eyJ"):  # legacy JWT klíč; nové sb_secret_ klíče jdou jen v 'apikey'
             headers["Authorization"] = f"Bearer {key}"
@@ -221,6 +224,27 @@ class Store:
             await self._rpc("collector_play_url", p_stream_id=stream_id, p_url=url)
         else:
             await self._req("POST", "/rpc/set_play_url", json={"p_stream_id": stream_id, "p_url": url})
+
+    async def add_battle(self, row: dict) -> None:
+        """Výsledek duelu (historie duelů na webu)."""
+        if self.token:
+            await self._rpc("collector_add_battle", p=row)
+        else:
+            await self._req("POST", "/rpc/add_battle", json={"p": row})
+
+    async def set_stream_video(self, video_id: str, stream_id: int, part: int, title: str, published: str) -> None:
+        """Video z YouTube kanálu spárované s vysíláním (archiv záznamů na webu)."""
+        args = {"p_video_id": video_id, "p_stream_id": stream_id, "p_part": part, "p_title": title,
+                "p_published": published}
+        if self.token:
+            await self._rpc("collector_stream_video", **args)
+        else:
+            await self._req("POST", "/rpc/set_stream_video", json=args)
+
+    async def public_rpc(self, fn: str, **args):
+        """Veřejné funkce webu (list_streams, leaderboard…) – fungují se secret klíčem i s tokenem."""
+        r = await self._req("POST", f"/rpc/{fn}", json=args)
+        return r.json() if r.content else None
 
     async def heartbeat(self, name: str, streamers: list[str], record_enabled: bool) -> None:
         """Každých 30 s zapíše do tabulky collectors, že sběrač žije (web ukazuje online/offline)."""
@@ -1112,6 +1136,235 @@ def notify(*messages: str) -> None:
 # Týdenní souhrn návštěvnosti webu -> Telegram (jen se secret klíčem a zapnutým Telegramem)
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Archiv záznamů: videa z YouTube kanálu → vysílání (YOUTUBE_CHANNEL_ID; veřejný RSS, bez API klíče)
+# --------------------------------------------------------------------------
+
+YT_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+YT_EVERY = 1800                       # s; jak často kontrolovat kanál
+YT_DATE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})")
+YT_TIME = re.compile(r"(?<![\d.])(\d{1,2}):(\d{2})(?!\d)")
+YT_PART = re.compile(r"díl\s*(\d+)", re.I)
+
+
+def yt_parse(xml_text: str) -> list[dict]:
+    """Položky RSS kanálu: id videa, název, datum zveřejnění."""
+    import xml.etree.ElementTree as ET
+    ns = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+    out = []
+    for e in ET.fromstring(xml_text).findall("a:entry", ns):
+        vid, title = e.findtext("yt:videoId", "", ns), e.findtext("a:title", "", ns)
+        if vid:
+            out.append({"id": vid, "title": title, "published": e.findtext("a:published", "", ns)})
+    return out
+
+
+def yt_match(videos: list[dict], streams: list[dict]) -> list[tuple[dict, int, int]]:
+    """Spáruje videa s vysíláním podle data (a času, je-li v názvu) – název z YOUTUBE_TITLE: {datum} [{cas}] [díl N].
+    Víc vysílání v jeden den bez času v názvu nejde spárovat jednoznačně → přeskočí se."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Prague")
+    by_day: dict[date, list[tuple[datetime, int]]] = {}
+    for st in streams:
+        start = datetime.fromisoformat(str(st["started_at"]).replace("Z", "+00:00")).astimezone(tz)
+        by_day.setdefault(start.date(), []).append((start, int(st["id"])))
+    out = []
+    for v in videos:
+        m = YT_DATE.search(v["title"] or "")
+        if not m:
+            continue
+        try:
+            day = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            continue
+        cands = by_day.get(day, [])
+        if not cands:                                     # těsně kolem půlnoci: vedlejší den, je-li jediný
+            near = by_day.get(day - timedelta(days=1), []) + by_day.get(day + timedelta(days=1), [])
+            cands = near if len(near) == 1 else []
+        tm = YT_TIME.search((v["title"] or "")[m.end():])
+        pm = YT_PART.search(v["title"] or "")
+        part = int(pm.group(1)) if pm else 1
+        if tm and cands:
+            want = datetime.combine(day, dtime(int(tm.group(1)) % 24, int(tm.group(2)) % 60), tz)
+            start, sid = min(cands, key=lambda c: abs((c[0] - want).total_seconds()))
+            if abs((start - want).total_seconds()) <= 3 * 3600:
+                out.append((v, sid, part))
+        elif len(cands) == 1:
+            out.append((v, cands[0][1], part))
+    return out
+
+
+async def youtube_sync(store: "Store", streamer: str) -> None:
+    channel = (os.getenv("YOUTUBE_CHANNEL_ID") or "").strip()
+    if not channel:
+        return
+    log.info("Archiv záznamů: hlídám YouTube kanál %s (videa → vysílání @%s)", channel, streamer)
+    done: dict[str, int] = {}                     # video → vysílání (už zapsané v tomto běhu)
+    warned: set[str] = set()
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": BROWSER_UA}) as http:
+                r = await http.get(YT_FEED.format(channel))
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code}")
+            videos = yt_parse(r.text)
+            streams = await store.public_rpc("list_streams", p_streamer=streamer) or []
+            matched = yt_match(videos, streams)
+            for v, sid, part in matched:
+                if done.get(v["id"]) == sid:
+                    continue
+                await store.set_stream_video(v["id"], sid, part, v["title"], v["published"] or now_iso())
+                done[v["id"]] = sid
+                log.info("Archiv záznamů: video „%s“ → vysílání %s", v["title"], sid)
+            for v in videos:
+                if v["id"] not in done and v["id"] not in warned and YT_DATE.search(v["title"] or ""):
+                    warned.add(v["id"])
+                    log.info("Archiv záznamů: video „%s“ nejde spárovat s vysíláním (víc vysílání ten den? "
+                             "přidej {cas} do YOUTUBE_TITLE)", v["title"])
+        except Exception as ex:
+            log.warning("Archiv záznamů: kanál se nepodařilo načíst: %s", ex)
+        await asyncio.sleep(YT_EVERY)
+
+
+# --------------------------------------------------------------------------
+# Obrázek pro náhled odkazu (WhatsApp, Messenger…): top 3 → Supabase Storage og/<účet>.png (jen se secret klíčem)
+# --------------------------------------------------------------------------
+
+OG_EVERY = 900                         # s; jak často zkontrolovat, jestli se top 3 změnila
+OG_SIZE = (1200, 630)
+
+
+def og_clean(text: str | None, limit: int = 22) -> str:
+    """Přezdívky s emoji / ozdobnými znaky → jen znaky, které font umí."""
+    import unicodedata
+    s = unicodedata.normalize("NFKC", text or "")
+    s = "".join(ch for ch in s if ord(ch) <= 0xFFFF and unicodedata.category(ch) not in ("So", "Cs", "Co", "Cn", "Cf", "Mn"))
+    s = " ".join(s.split())
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+def og_font(size: int, bold: bool = True):
+    from PIL import ImageFont
+    names = ["DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", "LiberationSans-Bold.ttf" if bold else "LiberationSans-Regular.ttf"]
+    for d in ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/liberation", "C:/Windows/Fonts"):
+        for n in names + (["arialbd.ttf"] if bold else ["arial.ttf"]):
+            path = Path(d) / n
+            if path.exists():
+                return ImageFont.truetype(str(path), size)
+    return ImageFont.load_default(size)
+
+
+def render_og(top: list[dict], totals: dict, avatars: dict[str, bytes]) -> bytes:
+    """PNG 1200×630: nadpis, top 3 ve „věncích“ (zlatá / stříbrná / bronzová), součet mincí."""
+    import io
+    from PIL import Image, ImageDraw, ImageFilter
+    W, H = OG_SIZE
+    img = Image.new("RGB", (W, H), (15, 17, 21))
+    glow = Image.new("RGB", (W, H), (15, 17, 21))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((-260, -300, 520, 380), fill=(120, 22, 48))
+    gd.ellipse((760, 330, 1500, 980), fill=(14, 96, 98))
+    img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(120)), 0.9)
+    d = ImageDraw.Draw(img)
+    # nadpis s přechodem růžová → tyrkysová
+    f_title = og_font(84)
+    title = "GALERIE HANBY"
+    tw = d.textlength(title, font=f_title)
+    mask = Image.new("L", (W, 110), 0)
+    ImageDraw.Draw(mask).text(((W - tw) / 2, 0), title, font=f_title, fill=255)
+    grad = Image.new("RGB", (W, 110))
+    gpx = ImageDraw.Draw(grad)
+    x0, x1 = (W - tw) / 2, (W + tw) / 2
+    for x in range(W):
+        t = min(1, max(0, (x - x0) / max(1, x1 - x0)))
+        c = (int(254 + (37 - 254) * t), int(44 + (244 - 44) * t), int(85 + (238 - 85) * t))
+        gpx.line([(x, 0), (x, 110)], fill=c)
+    img.paste(grad, (0, 40), mask)
+    f_sub = og_font(34)
+    sub = "Shopaholic Adel · žebříček dárců"
+    d.text(((W - d.textlength(sub, font=f_sub)) / 2, 138), sub, font=f_sub, fill=(232, 234, 237))
+    medals = {1: ((255, 213, 74), (200, 146, 12), "RICO"), 2: ((222, 228, 236), (140, 150, 162), "PONGO"),
+              3: ((233, 165, 108), (156, 90, 38), "CHARLEY")}
+    slots = {2: (230, 300, 150), 1: (600, 270, 180), 3: (970, 300, 150)}   # střed x, y avataru, průměr
+    f_ttl, f_name, f_coin, f_num = og_font(26), og_font(30), og_font(36), og_font(30)
+    for r in top[:3]:
+        rank = int(r["rank"])
+        cx, cy, dia = slots[rank]
+        light, dark, ttl = medals[rank]
+        rad = dia // 2
+        d.ellipse((cx - rad - 12, cy - 12, cx + rad + 12, cy + dia + 12), fill=dark)
+        d.ellipse((cx - rad - 7, cy - 7, cx + rad + 7, cy + dia + 7), fill=light)
+        av = None
+        raw = avatars.get(str(r["user_id"]))
+        if raw:
+            try:
+                av = Image.open(io.BytesIO(raw)).convert("RGB").resize((dia, dia))
+            except Exception:
+                av = None
+        if av is None:                               # bez fotky: písmeno na barevném kruhu
+            av = Image.new("RGB", (dia, dia), (58, 63, 75))
+            ini = (og_clean(r.get("unique_id") or r.get("nickname") or "?", 30)[:1] or "?").upper()
+            fi = og_font(int(dia * .45))
+            ImageDraw.Draw(av).text(((dia - fi.getlength(ini)) / 2, dia * .22), ini, font=fi, fill=(220, 224, 230))
+        m = Image.new("L", (dia, dia), 0)
+        ImageDraw.Draw(m).ellipse((0, 0, dia - 1, dia - 1), fill=255)
+        img.paste(av, (cx - rad, cy), m)
+        d.text((cx - d.textlength(ttl, font=f_ttl) / 2, cy - 48), ttl, font=f_ttl, fill=light,
+               stroke_width=3, stroke_fill=(15, 17, 21))
+        nb = 23
+        d.ellipse((cx - nb, cy + dia - nb + 4, cx + nb, cy + dia + nb + 4), fill=light, outline=(15, 17, 21), width=3)
+        num = f"{rank}."
+        d.text((cx - d.textlength(num, font=f_num) / 2, cy + dia - 13), num, font=f_num, fill=(21, 22, 28))
+        name = "@" + og_clean(r.get("unique_id") or r.get("user_id"), 18)
+        d.text((cx - d.textlength(name, font=f_name) / 2, cy + dia + 38), name, font=f_name, fill=(255, 255, 255))
+        coins = f"{int(r.get('diamonds') or 0):,}".replace(",", " ") + " mincí"
+        d.text((cx - d.textlength(coins, font=f_coin) / 2, cy + dia + 78), coins, font=f_coin, fill=light)
+    f_foot = og_font(26, bold=False)
+    foot = f"Celkem {int(totals.get('diamonds') or 0):,} mincí od {int(totals.get('donors') or 0):,} dárců · galeriehanby.netlify.app".replace(",", " ")
+    d.text(((W - d.textlength(foot, font=f_foot)) / 2, H - 52), foot, font=f_foot, fill=(170, 176, 186))
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+async def og_worker(store: "Store", streamer: str) -> None:
+    if store.token or (os.getenv("OG_IMAGE") or "1").strip().lower() in ("0", "off", "no", "ne", "false"):
+        return
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        log.info("Obrázek pro sdílení odkazu vypnutý – chybí knihovna Pillow (pip install pillow)")
+        return
+    last, warned = None, False
+    while True:
+        try:
+            top = await store.public_rpc("leaderboard", p_streamer=streamer, p_period="all", p_limit=3) or []
+            tot = (await store.public_rpc("leaderboard_totals", p_streamer=streamer) or [{}])[0]
+            sig = json.dumps([[r["user_id"], r["diamonds"], r.get("avatar_ver"), r.get("unique_id")] for r in top]
+                             + [tot.get("diamonds"), tot.get("donors")])
+            if top and sig != last:
+                avatars: dict[str, bytes] = {}
+                async with httpx.AsyncClient(timeout=20) as http:
+                    for r in top:
+                        if r.get("avatar_ver"):
+                            a = await http.get(f"{store.url}/storage/v1/object/public/avatars/{r['user_id']}?v={r['avatar_ver']}")
+                            if a.status_code == 200:
+                                avatars[str(r["user_id"])] = a.content
+                png = await asyncio.to_thread(render_og, top, tot, avatars)
+                up = await store.storage.post(f"/object/og/{streamer}.png", content=png,
+                                              headers={"Content-Type": "image/png", "x-upsert": "true",
+                                                       "cache-control": "max-age=3600"})
+                if up.status_code >= 400:
+                    raise RuntimeError(f"úložiště {up.status_code}: {up.text[:200]}")
+                log.info("Obrázek pro sdílení odkazu aktualizován (top 3 @%s, %s kB)", streamer, len(png) // 1024)
+                last, warned = sig, False
+        except Exception as ex:
+            if not warned:
+                log.warning("Obrázek pro sdílení odkazu se nepodařilo vyrobit: %s", ex)
+            warned = True
+        await asyncio.sleep(OG_EVERY)
+
+
 REPORT_HOUR = 8                      # v pondělí od této hodiny (čas PC) se pošle souhrn minulého týdne
 CZ_DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
 
@@ -1215,7 +1468,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
         # ('bytes' object has no attribute 'HashtagNamespace'). Dary se netýká → jen do debug logu.
         if hasattr(client, "parse_error_ignorelist"):
             client.parse_error_ignorelist.append("HashtagNamespace")
-        state: dict = {"stream_id": None, "rec": None}
+        state: dict = {"stream_id": None, "rec": None, "owner": None, "battles": {}}
 
         async def finish(*_):
             LIVE.discard(streamer)
@@ -1259,6 +1512,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.debug("@%s: začátek vysílání se nepodařilo zjistit: %s", streamer, ex)
                 owner = info.get("owner") or {}
+                if owner:                                   # strana hostitelky v duelu (historie duelů)
+                    state["owner"] = str(owner.get("id_str") or owner.get("id") or "") or None
                 if owner and feed_on:                       # kdo je hostitelka (strana v duelu na webu)
                     store.add_feed(stream_id, "owner", {"id": str(owner.get("id_str") or owner.get("id") or ""),
                                                         "display_id": owner.get("display_id") or streamer,
@@ -1303,6 +1558,51 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     st = getattr(getattr(ev, "common", None), "create_time", 0) if ev is not None else 0
                     rec.event({**data, "st": int(st or 0)} if st else data)
 
+            def battle_track(data: dict, final: bool = False, cut_short: bool = False) -> None:
+                """Průběh duelu (účastníci, skóre); po konci zapíše výsledek z pohledu hostitelky do DB."""
+                bid, sid = data.get("battle_id"), state["stream_id"]
+                if not bid or bid == "0" or sid is None:
+                    return
+                b = state["battles"].setdefault(bid, {"anchors": {}, "scores": {}, "started": 0.0, "saved": False})
+                b["anchors"].update(data.get("anchors") or {})
+                b["scores"].update(data.get("scores") or {})
+                if data.get("start_ms") and not b["started"]:
+                    b["started"] = data["start_ms"] / 1000
+                if not final or b["saved"]:
+                    return
+                scores = {k: int(v.get("score", 0)) for k, v in (data.get("result") or {}).items()} or dict(b["scores"])
+                ids = set(scores) | set(b["anchors"])
+                ours = next((k for k in ids if (b["anchors"].get(k, {}).get("display_id") or "").lower() == streamer),
+                            state["owner"] if state["owner"] in ids else None)
+                others = sorted((k for k in ids if k != ours), key=lambda k: -scores.get(k, 0))
+                if not ours or not others:
+                    log.info("@%s: duel %s – nepoznám strany, do historie se nezapíše", streamer, bid)
+                    return
+                opp = others[0]
+                our, their = scores.get(ours, 0), scores.get(opp, 0)
+                b["saved"] = True
+                row = {"stream_id": sid, "battle_id": bid, "started": b["started"] or 0, "ended": time.time(),
+                       "opponent": b["anchors"].get(opp, {}).get("display_id") or "",
+                       "opponent_nick": b["anchors"].get(opp, {}).get("nick") or "",
+                       "our_score": our, "their_score": their,
+                       "result": "win" if our > their else "lose" if our < their else "draw", "cut_short": cut_short,
+                       "anchors": {k: {**b["anchors"].get(k, {}), "score": scores.get(k, 0)} for k in ids}}
+
+                async def save() -> None:
+                    for attempt in range(3):
+                        try:
+                            await store.add_battle(row)
+                            log.info("@%s: duel uložen do historie (%s %s:%s @%s)", streamer, row["result"].upper(),
+                                     our, their, row["opponent"] or "?")
+                            return
+                        except Exception as ex:
+                            if attempt == 2:
+                                log.warning("@%s: duel se nepodařilo uložit: %s", streamer, ex)
+                            await asyncio.sleep(10 * (attempt + 1))
+                task = asyncio.create_task(save())
+                BACKGROUND.add(task)
+                task.add_done_callback(BACKGROUND.discard)
+
             @client.on(CommentEvent)
             async def _on_comment(ev: CommentEvent):
                 try:
@@ -1338,6 +1638,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     top = {str(w.key): army_top(w.value) for w in ev.armies or [] if w.value}
                     feed("battle", {**data, "top": {k: v for k, v in top.items() if v}}, ev)
                     action = getattr(ev.action, "name", str(ev.action))
+                    battle_track(data, final=action == "FINISH" or "CUT_SHORT" in action, cut_short="CUT_SHORT" in action)
                     label = {"OPEN": "Duel ZAČAL", "ACCEPT": "Duel ZAČAL", "FINISH": "Duel SKONČIL",
                              "LINK_MIC_BATTLE_BATTLE_ACTION_CUT_SHORT": "Duel SKONČIL (předčasně)"}.get(action,
                                                                                                   f"Duel: {action}")
@@ -1351,6 +1652,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 try:
                     scores = {str(k): int(v.hostscore) for k, v in (ev.armies or {}).items()}
                     rec_event({"type": "score", "battle_id": str(ev.battle_id), "scores": scores}, ev)
+                    battle_track({"battle_id": str(ev.battle_id), "scores": scores})
                     top = {str(k): army_top(v) for k, v in (ev.armies or {}).items()}
                     feed("score", {"battle_id": str(ev.battle_id), "scores": scores,
                                    "top": {k: v for k, v in top.items() if v}}, ev)
@@ -1471,6 +1773,8 @@ async def run(usernames: list[str], interval: int) -> None:
         log.info("Živé dění pro web (komentáře, dary, duely) vypnuto (LIVE_FEED=0)")
     await asyncio.gather(store.writer(), store.image_worker(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed,
                          weekly_visits_report(store),
+                         youtube_sync(store, norm(os.getenv("YOUTUBE_STREAMER") or streamers[0])),
+                         og_worker(store, streamers[0]),
                          *(watch(s, store, interval, rec_cfg) for s in streamers))
 
 

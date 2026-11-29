@@ -168,6 +168,22 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Jakub chce záznamy sdílet s dalším člověkem přes OneDrive/Google Drive (23. 11.); varianta „jen nahrávat bez
   Supabase klíče“ na druhém PC zatím neudělaná.
 
+## Web vlna 1 + 2 (29. 11. 2026)
+- **Vlna 1 (nasazeno):** `leaderboard` vrací `prev_rank` (pořadí ve stejném období bez posledního vysílání → šipky ▲/▼)
+  a `is_new` (první dar vůbec v posledním vysílání → štítek NOVÁČEK); `donor_detail(streamer, user_id)` jsonb pro okno
+  detailu dárce (klik na řádek / fotku v pódiu / dlaždici); `hall_of_shame(streamer)` = **Síň hanby** (název je running joke
+  s Adél – nepřejmenovávat na „síň slávy“). Tmavý/světlý vzhled: `data-theme` na `<html>`, výchozí podle systému,
+  volba v `localStorage.gb_theme`, přepínač ☀️/🌙 v hlavičce. Světlý: výraznější okraje/stíny, tituly věnců stroke 1.5px.
+- **Vlna 2:** tabulky `battles` (zápis `add_battle` / `collector_add_battle`, web `battle_history` se stejnými filtry
+  jako žebříček) a `stream_videos` (`set_stream_video` / `collector_stream_video`, web `stream_videos`); bucket `og`.
+  Sběrač: `battle_track()` ve `watch()` (strana hostitelky = anchor s display_id == účet, jinak owner id z room info),
+  `youtube_sync()` (RSS kanálu `YOUTUBE_CHANNEL_ID` á 30 min, párování `yt_match()` podle `{datum}` [+ `{cas}`, „díl N“]),
+  `og_worker()` (Pillow, PNG 1200×630 top 3 → `og/<účet>.png`, jen se secret klíčem, při změně top 3, kontrola á 15 min).
+  Web: sekce ⚔️ Duely, přehrávač 📼 záznamu z YouTube (youtube-nocookie) u jednoho vysílání, ▶ ve výběru vysílání,
+  og:meta v `<head>` (obrázek z bucketu og). Docker: + pillow, fonts-dejavu-core, tzdata, `TZ=Europe/Prague`
+  (dřív názvy záznamů v UTC!).
+- Supabase MCP 29. 11. ztratil přístup k org „Tiktok“ (vidí jen jinou org) → SQL vlny 1 Jakub vložil ručně v SQL Editoru.
+
 ## Raspberry: Google Drive (rclone) + overlay v GitHub Actions (od 29. 11. 2026)
 - Důvod: Pi 5 nemá HW enkodér H.264 (Pi 4 měl), Jakubovo Pi běží bez větráku; Jakub zvolil variantu „Pi jen nahrává,
   overlay dělá GitHub Actions“ (veřejné repo → standardní runnery zdarma, job max 6 h, ubuntu-24.04 = ffmpeg 6.1 jako workspace).
