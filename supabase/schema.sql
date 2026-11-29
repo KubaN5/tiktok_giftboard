@@ -1317,3 +1317,44 @@ language sql stable security definer set search_path = public as $$
     ) end
     from tot;
 $$;
+
+-- ---------------------------------------------------------------- přejmenování sledovaného účtu (29. 11. 2026)
+-- Když si streamerka změní @jméno, TikTok staré jméno nezná (sběrač pošle na Telegram „TikTok nezná účet“).
+-- Postup: v SQL Editoru  select rename_streamer('staré', 'nové');  → v .env sběrače STREAMERS=nové → restart.
+-- Převede všechna data (vysílání, dary, duely, komentáře, pokrytí, sběrače, tokeny) na nové jméno; když už
+-- sběrač pod novým jménem něco zapsal, data se sloučí. Jen pro vlastníka (service_role / SQL Editor).
+create or replace function public.rename_streamer(p_old text, p_new text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+    o text := lower(ltrim(btrim(p_old), '@'));
+    n text := lower(ltrim(btrim(p_new), '@'));
+    c_streams bigint; c_gifts bigint; c_battles bigint; c_comments bigint; c_coverage bigint;
+begin
+    if o = '' or n = '' or o = n then
+        raise exception 'Zadej staré a nové jméno (různá)';
+    end if;
+    if n !~ '^[a-z0-9._]{2,24}$' then
+        raise exception 'Neplatné jméno TikTok účtu: %', n;
+    end if;
+    if not exists (select 1 from streamers where name = o) then
+        raise exception 'Účet % v databázi není', o;
+    end if;
+    insert into streamers(name) values (n) on conflict (name) do nothing;
+    update streams        set streamer = n where streamer = o;  get diagnostics c_streams  = row_count;
+    update gifts          set streamer = n where streamer = o;  get diagnostics c_gifts    = row_count;
+    update battles        set streamer = n where streamer = o;  get diagnostics c_battles  = row_count;
+    update donor_comments set streamer = n where streamer = o;  get diagnostics c_comments = row_count;
+    update coverage       set streamer = n where streamer = o;  get diagnostics c_coverage = row_count;
+    update collectors set streamers = array_replace(streamers, o, n),
+                          live      = array_replace(live, o, n),
+                          recording = array_replace(recording, o, n)
+     where o = any(streamers) or o = any(live) or o = any(recording);
+    update collector_tokens set streamers = array_replace(streamers, o, n) where o = any(streamers);
+    delete from streamers where name = o;
+    return jsonb_build_object('from', o, 'to', n, 'streams', c_streams, 'gifts', c_gifts,
+                              'battles', c_battles, 'comments', c_comments, 'coverage', c_coverage);
+end;
+$$;
+revoke all on function public.rename_streamer(text, text) from public, anon, authenticated;
+grant execute on function public.rename_streamer(text, text) to service_role;

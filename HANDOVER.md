@@ -331,3 +331,15 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Písmo je na webu: `web/vendor/unbounded-900.woff2` (podmnožina latinka + čeština, fonttools, ~11 kB) +
   `unbounded-OFL.txt`; žádné Google Fonts. Ikonka `web/favicon.svg` + `apple-touch-icon.png` = GH ve zlatém věnci
   (stejně jako profilovka YouTube kanálu; grafika kanálu je na plátně Claude Design „YouTube kanál – Galerie hanby“).
+
+## Hlídání účtu + přejmenování (29. 11. 2026)
+- `AccountHealth` v `tracker.py` (zprávy na Telegram, bez Telegramu jen do logu; trvající problém se připomene 1× denně):
+  - 🚨 TikTok hlásí `UserNotFoundError` nepřetržitě ≥ `ALERT_NOT_FOUND_MIN` (30) → „TikTok nezná účet“ (přejmenování?).
+    30 min schválně – stejnou chybu knihovna vrací i při krátké captche. Po návratu ✅ zpráva.
+  - ⚠️ jiná chyba spojení ≥ `ALERT_ERROR_MIN` (60).
+  - 😴 bez LIVE ≥ `ALERT_NO_LIVE_DAYS` (3) dní; počítá se od konce posledního vysílání v DB (`list_streams`),
+    takže restart sběrače počítadlo nenuluje. Po dalším LIVE 🟢 zpráva. `0` = vypnuto.
+- Přejmenování: `select rename_streamer('staré', 'nové');` v SQL Editoru (jen service_role) převede streamers, streams,
+  gifts, battles, donor_comments, coverage, pole v collectors a collector_tokens; data pod novým jménem sloučí.
+  Pak `STREAMERS=nové` v `.env` + restart. Staré odkazy `?u=staré` přestanou fungovat (obrázek `og/staré.png` zůstane ve Storage).
+- Otestováno: jednotkové testy AccountHealth, `watch()` s falešným TikTokLive klientem, SQL na lokálním Postgres 16.

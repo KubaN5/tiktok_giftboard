@@ -1526,6 +1526,114 @@ async def telegram_test() -> int:
 
 
 # --------------------------------------------------------------------------
+# Hlídání účtu: upozornění, když TikTok účet nezná (přejmenování?), když spojení dlouho nefunguje
+# a když dlouho nebylo LIVE. Zprávy jdou na Telegram (bez Telegramu jen do logu).
+# --------------------------------------------------------------------------
+
+def env_num(name: str, default: float) -> float:
+    try:
+        return max(float((os.getenv(name) or "").strip().replace(",", ".") or default), 0.0)
+    except ValueError:
+        return default
+
+
+class AccountHealth:
+    REMIND = 24 * 3600      # trvající problém připomenout jednou za den
+
+    def __init__(self, streamer: str, last_live: float | None = None, now: float | None = None):
+        self.streamer = streamer
+        self.not_found_after = env_num("ALERT_NOT_FOUND_MIN", 30) * 60     # 0 = vypnuto
+        self.error_after = env_num("ALERT_ERROR_MIN", 60) * 60
+        self.quiet_after = env_num("ALERT_NO_LIVE_DAYS", 3) * 86400
+        now = time.time() if now is None else now
+        self.last_live = last_live or now   # bez historie počítat od spuštění sběrače
+        self.err_kind: str | None = None    # "not_found" / "error"
+        self.err_since = 0.0
+        self.err_text = ""
+        self.err_alerted = 0.0              # kdy šlo poslední upozornění (0 = nešlo)
+        self.quiet_alerted = 0.0
+
+    def _send(self, msg: str) -> None:
+        log.warning("@%s: %s", self.streamer, re.sub(r"<[^>]+>", "", msg).replace("\n", " · "))
+        notify(msg)
+
+    def live(self, now: float | None = None) -> None:
+        """Účet právě vysílá (nebo vysílání skončilo) – počítadlo „dlouho bez LIVE“ od nuly."""
+        now = time.time() if now is None else now
+        if self.quiet_alerted:
+            self._send(f"🟢 <b>@{tg_escape(self.streamer)} zase vysílá</b>")
+        self.last_live, self.quiet_alerted = now, 0.0
+
+    def ok(self, live: bool, now: float | None = None) -> None:
+        """Kontrola u TikToku proběhla bez chyby."""
+        now = time.time() if now is None else now
+        if self.err_alerted:
+            what = "Účet je zase k nalezení" if self.err_kind == "not_found" else "Spojení s TikTokem zase funguje"
+            self._send(f"✅ <b>{what}</b>\n@{tg_escape(self.streamer)} · sběrač hlídá dál")
+        self.err_kind, self.err_alerted = None, 0.0
+        if live:
+            self.live(now)
+            return
+        quiet = now - self.last_live
+        if self.quiet_after and quiet >= self.quiet_after and (
+                not self.quiet_alerted or now - self.quiet_alerted >= self.quiet_after):
+            self.quiet_alerted = now
+            self._send(f"😴 <b>@{tg_escape(self.streamer)} nevysílá už {fmt_days(quiet)}</b>\n"
+                       f"Jestli to nesedí (vysílala, ale web nic neukazuje), zkontroluj sběrač a jméno účtu.")
+
+    def error(self, ex: Exception, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        kind = "not_found" if type(ex).__name__ == "UserNotFoundError" else "error"
+        if kind != self.err_kind:            # nový druh problému → počítat znovu
+            self.err_kind, self.err_since, self.err_alerted = kind, now, 0.0
+        self.err_text = f"{type(ex).__name__}: {ex}"[:300]
+        limit = self.not_found_after if kind == "not_found" else self.error_after
+        if not limit or now - self.err_since < limit:
+            return
+        if self.err_alerted and now - self.err_alerted < self.REMIND:
+            return
+        again = " (stále)" if self.err_alerted else ""
+        self.err_alerted = now
+        dur = fmt_span(now - self.err_since)
+        s = tg_escape(self.streamer)
+        if kind == "not_found":
+            self._send(f"🚨 <b>TikTok nezná účet @{s}{again}</b>\nUž {dur} hlásí „uživatel nenalezen“. "
+                       f"Nepřejmenovala se? Najdi nové jméno, v Supabase spusť "
+                       f"<code>select rename_streamer('{s}', 'nove_jmeno');</code> "
+                       f"a v .env na Pi změň STREAMERS + restart sběrače.")
+        else:
+            self._send(f"⚠️ <b>Sběrač se nemůže spojit s TikTokem{again}</b>\n@{s} · už {dur}\n"
+                       f"<code>{tg_escape(self.err_text)}</code>")
+
+
+def fmt_days(sec: float) -> str:
+    d = int(sec // 86400)
+    if d >= 1:
+        return f"{d} {'den' if d == 1 else 'dny' if d < 5 else 'dní'}"
+    return fmt_span(sec)
+
+
+def fmt_span(sec: float) -> str:
+    m = int(sec // 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+async def last_live_time(store: "Store", streamer: str) -> float | None:
+    """Kdy naposledy vysílala (podle DB) – aby restart sběrače nenuloval upozornění „dlouho bez LIVE“."""
+    try:
+        rows = await store.public_rpc("list_streams", p_streamer=streamer) or []
+    except Exception as ex:
+        log.debug("@%s: historii vysílání se nepodařilo načíst: %s", streamer, ex)
+        return None
+    if not rows:
+        return None
+    r = rows[0]
+    if not r.get("ended_at"):
+        return time.time()
+    return datetime.fromisoformat(r["ended_at"].replace("Z", "+00:00")).timestamp()
+
+
+# --------------------------------------------------------------------------
 # Hlídání LIVE
 # --------------------------------------------------------------------------
 
@@ -1536,6 +1644,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
 
     had_error = False       # po chybě (výpadek spojení) jednou zalogovat, že zase hlídá
     close_pending = True    # při startu i po každém LIVE: až účet nevysílá, uzavřít visící vysílání v DB
+    health = AccountHealth(streamer, await last_live_time(store, streamer))
     while True:
         client = TikTokLiveClient(unique_id="@" + streamer)
         # Známá chyba TikTokLive/TikTokLiveProto: zprávy o bitvách (RivalExtra s hashtagem) nejdou přečíst
@@ -1557,7 +1666,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     log.warning("@%s: nepodařilo se uzavřít vysílání: %s", streamer, ex)
 
         try:
-            if not await client.is_live():
+            live_now = await client.is_live()
+            health.ok(live_now)
+            if not live_now:
                 if had_error:
                     log.info("@%s: spojení s TikTokem zase funguje – nevysílá, hlídám dál", streamer)
                     had_error = False
@@ -1610,6 +1721,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             async def _on_connect(ev: ConnectEvent):
                 state["stream_id"] = await store.open_stream(streamer, str(ev.room_id))
                 LIVE.add(streamer)
+                health.live()
                 task = asyncio.create_task(room_start(state["stream_id"]))
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
@@ -1787,6 +1899,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             close_pending = True
             await client.connect(fetch_live_check=False)   # blokuje do konce vysílání
             log.info("@%s: spojení ukončeno", streamer)
+            health.live()                            # „dlouho bez LIVE“ se počítá od konce vysílání
             await finish()
             await asyncio.sleep(10)
         except asyncio.CancelledError:
@@ -1798,6 +1911,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             log.warning("@%s: %s: %s – zkusím znovu za %ss",
                         streamer, type(ex).__name__, ex, interval)
             had_error = True
+            health.error(ex)
             try:
                 await client.disconnect()
             except Exception:
