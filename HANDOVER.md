@@ -46,7 +46,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 | `collector/constraints.txt` | `pip<26`, `setuptools<81`, `packaging<26` (přes `PIP_CONSTRAINT`) |
 | `collector/.env.example` | šablona `.env` (URL a účet předvyplněné) |
 | `web/index.html` | statická stránka žebříčku, volá RPC přes `fetch` (žádná knihovna) |
-| `scripts/build-config.sh` + `netlify.toml` | Netlify build vygeneruje `web/config.js` z env proměnných, publish `web/` |
+| `scripts/build-config.sh` + `netlify.toml` | Netlify build vygeneruje `web/config.js` z env proměnných, publish `web/`; `ignore` = build jen při změně `web/`, `scripts/` nebo `netlify.toml` (od 29. 11., šetří kredity) |
 
 ## Databáze
 - `streamers(name pk)` – sledované účty (web je bere odsud).

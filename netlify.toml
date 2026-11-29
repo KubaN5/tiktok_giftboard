@@ -1,6 +1,8 @@
 [build]
   command = "sh scripts/build-config.sh"
   publish = "web"
+  # Build jen při změně webu (Free plán = kredity). Exit 0 = přeskočit: změny jen ve sběrači, overlayi, dokumentaci…
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- web/ scripts/ netlify.toml"
 
 [[headers]]
   for = "/*"
