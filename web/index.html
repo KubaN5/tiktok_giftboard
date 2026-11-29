@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="vendor/unbounded-900.woff2" as="font" type="font/woff2" crossorigin>
 <title>Galerie hanby – Shopaholic Adel</title>
 <meta name="description" content="Žebříček dárců z TikTok LIVE vysílání Shopaholic Adel – kdo poslal nejvíc dárků, rekordy a duely.">
 <meta property="og:type" content="website">
@@ -26,19 +28,25 @@
   :root[data-theme="light"] { --bg:#e6e9ef; --card:#fff; --line:#c9cfd9; --fg:#14161b; --muted:#555c69; --acc:#e8194a; --acc2:#0aa8a3;
           --strong:#16181d; --soft:rgba(255,255,255,.75); --dash:rgba(0,0,0,.12); --tab:#ffe3ea; --panel:#f6f7f9; --up:#15934a; --down:#d6264d;
           color-scheme:light; }
+  /* Unbounded (SIL OFL, vendor/unbounded-OFL.txt) – podmnožina: latinka + čeština, řez 900; jako na YouTube kanálu */
+  @font-face { font-family:"Unbounded"; src:url("vendor/unbounded-900.woff2") format("woff2"); font-weight:900; font-display:swap; }
+  :root { --display:"Unbounded", system-ui, sans-serif; --gold:#f2c230; --gold2:#c9a227; }
+  :root[data-theme="light"] { --gold:#b8860b; --gold2:#c9a227; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
   header { padding:20px 20px 8px; max-width:900px; margin:auto; }
-  .hero { position:relative; overflow:hidden; text-align:center; padding:26px 16px 22px; margin-bottom:14px;
-          border-radius:14px; border:1px solid var(--line);
-          background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.28), transparent 55%),
-                     radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.22), transparent 55%), var(--card); }
-  .hero::before { content:""; position:absolute; inset:7px; border:1px dashed var(--dash); border-radius:10px; pointer-events:none; }
-  .hero h1 { margin:0; font-size:clamp(30px, 7vw, 52px); line-height:1.05; font-weight:900; letter-spacing:.5px; text-transform:uppercase;
-             background:linear-gradient(90deg, var(--acc), #ff9bb0 50%, var(--acc2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .hero .sub { margin-top:8px; font-size:clamp(17px, 3.6vw, 24px); font-weight:700; color:var(--strong); }
-  .hero .sub::before, .hero .sub::after { content:"🛍️"; margin:0 8px; }
-  .hero .who { margin-top:10px; color:var(--muted); font-size:14px; }
+  .hero { position:relative; overflow:hidden; text-align:center; padding:30px 16px 22px; margin-bottom:14px;
+          border-radius:14px; border:1px solid var(--line); background:var(--card); }
+  .hero h1 { position:relative; margin:0; font-family:var(--display); font-size:clamp(28px, 7.2vw, 54px); line-height:1.05; font-weight:900;
+             letter-spacing:-.02em; text-transform:uppercase; color:var(--strong); }
+  .hero .sub { position:relative; margin-top:10px; display:flex; align-items:center; justify-content:center; gap:14px;
+               font-size:clamp(16px, 3.4vw, 22px); font-weight:700; color:var(--strong); }
+  .hero .sub::before, .hero .sub::after { content:""; width:clamp(24px, 6vw, 56px); height:2px; background:var(--gold2); border-radius:1px; }
+  /* zlaté mince po stranách hlavičky (jako na banneru YouTube) */
+  .gc { position:absolute; border-radius:50%; background:#f2c230; border:3px solid #c8920c; pointer-events:none; }
+  .gc.sm { display:none; }
+  @media (max-width:560px) { .gc.lg { display:none; } .gc.sm { display:block; } .hero { padding-top:54px; } }
+  .hero .who { position:relative; margin-top:10px; color:var(--muted); font-size:14px; }
   .hero .who span { color:var(--fg); font-weight:600; }
   .status { position:relative; margin-top:12px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
   .pill { font-size:13px; padding:4px 11px; border-radius:999px; background:var(--soft); border:1px solid var(--line); color:var(--muted); }
@@ -232,8 +240,7 @@
   :root[data-theme="light"] .rank.r1 { color:#c48a00; } :root[data-theme="light"] .rank.r2 { color:#6f7a87; } :root[data-theme="light"] .rank.r3 { color:#a8601f; }
   :root[data-theme="light"] .podium .ttl { stroke-width:1.5px; font-size:11px; }   /* RICO / PONGO / CHARLEY čitelněji */
   :root[data-theme="light"] .gapnote { background:#fff4e8; border-color:#f0b67a; color:#8a4a10; }
-  :root[data-theme="light"] .hero { background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.24), transparent 55%),
-                     radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.28), transparent 55%), var(--card); }
+  :root[data-theme="light"] .gc { opacity:.55 !important; }
   :root[data-theme="light"] .av-s { background:linear-gradient(145deg,#e4e7ec,#cfd4db); color:#4a505b; }
   /* přepínač vzhledu */
   .themebtn { position:absolute; top:12px; right:12px; z-index:2; width:36px; height:36px; padding:0; border-radius:50%; cursor:pointer;
@@ -304,7 +311,7 @@
   .yt-frame iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   /* duely */
   .bt { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
-  .bt h2 { margin:0 0 4px; font-size:18px; font-weight:900; }
+  .bt h2 { margin:0 0 4px; font-family:var(--display); font-size:17px; font-weight:900; letter-spacing:-.01em; }
   .bt-sum { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 10px; }
   .bt-sum span { padding:5px 11px; border-radius:999px; font-weight:800; font-size:14px; border:1px solid var(--line); background:var(--bg); }
   .bt-sum .w { color:var(--up); } .bt-sum .l { color:var(--down); } .bt-sum .dr { color:#8b7cf6; }
@@ -323,7 +330,7 @@
   :root[data-theme="light"] .bt { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
   /* Síň hanby */
   .hos { margin-top:22px; }
-  .hos h2 { margin:0 0 2px; font-size:20px; font-weight:900; letter-spacing:.3px; }
+  .hos h2 { margin:0 0 2px; font-family:var(--display); font-size:19px; font-weight:900; letter-spacing:-.01em; }
   .hos .hint { color:var(--muted); font-size:13px; margin-bottom:10px; }
   .hos-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
   @media (max-width:560px) { .hos-grid { grid-template-columns:1fr 1fr; gap:8px; } .ho { padding:10px 11px; } .ho b.v { font-size:19px; }
@@ -346,6 +353,7 @@
 <header>
   <div class="hero">
     <button class="themebtn" id="themebtn" type="button" aria-label="Přepnout vzhled">🌙</button>
+    <span aria-hidden="true"><span class="gc lg" style="left:4%;top:18%;width:30px;height:30px;opacity:0.3"></span><span class="gc lg" style="left:10%;bottom:16%;width:18px;height:18px;opacity:0.45"></span><span class="gc lg" style="left:2.5%;top:58%;width:12px;height:12px;opacity:0.35"></span><span class="gc lg" style="right:5%;top:40%;width:34px;height:34px;opacity:0.26"></span><span class="gc lg" style="right:12%;top:14%;width:14px;height:14px;opacity:0.45"></span><span class="gc lg" style="right:3%;bottom:12%;width:20px;height:20px;opacity:0.35"></span><span class="gc sm" style="left:3%;bottom:7%;width:14px;height:14px;opacity:0.4"></span><span class="gc sm" style="right:4%;bottom:7%;width:18px;height:18px;opacity:0.32"></span></span>
     <h1>Galerie hanby</h1>
     <div class="sub">Shopaholic Adel</div>
     <div class="who">🎁 Žebříček dárců <span id="who"></span></div>
