@@ -411,6 +411,10 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   (`load_rate()` z frankfurter.dev, záloha 22,35, `OVERLAY_USD_CZK` přepíše).
 - **Posun zvuku po napojení dílů**: díly se spojují `-c copy`, zvuk byl jinak dlouhý než obraz → posun od 2. dílu.
   Teď `-af …,apad` + `-shortest` → zvuk přesně na délku obrazu (test: 40 s obraz / 37 s zvuk → výstup 52,000 / 51,989 s).
+- **Rty nesedí (zvuk ~1 s pozdě)**: změřeno `av_check.py` (workflow „Kontrola zvuku“) – díl 2 z 29. 11. měl zvuk od 0,000 s,
+  obraz od 1,017 s; `PTS-STARTPTS` + `asetpts=N/SR/TB` srovnaly obojí na nulu. Teď `stream_starts()` → obraz posunut
+  o rozdíl (`fix_pts(lead=…)`, `fps=30:start_time=0` podrží 1. snímek), pozdější zvuk dostane `adelay`. Jen při výrobě od
+  začátku dílu; s `-ss` (Shorts, ukázky) srovná stopy ffmpeg sám. Test: stará verze záblesk 4,00 / pípnutí 5,04 s, nová 5,03 / 5,04.
 - **Video po duelu od začátku**: každé okno karty vlastní vstup `-itsoffset <start> -t <délka>` (+ `-stream_loop -1`),
   overlay `eof_action=pass` bez `shortest` (dřív jedna smyčka od začátku záznamu → klip začínal uprostřed).
 - **Závěrečná karta**: místo „Díky za podporu“ „Celý žebříček dárců: galeriehanby.netlify.app“ + „YouTube: @Galeriehanby“ (`OVERLAY_YT_NAME`, handle – podle názvu YouTube kanál nenajde).

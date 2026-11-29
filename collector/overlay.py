@@ -189,6 +189,29 @@ def probe(ffmpeg: str, video: Path) -> tuple[int, int, float]:
     return int(st["width"]), int(st["height"]), float(info.get("format", {}).get("duration") or 0)
 
 
+def stream_starts(ffmpeg: str, video: Path) -> tuple[float, float]:
+    """Začátek obrazu a zvuku v souboru (s). Záznam z TikToku je může mít různé – 29. 11. začínal zvuk dílu 2
+    o 1,017 s dřív než obraz; srovnání obou na nulu pak posunulo zvuk o vteřinu proti obrazu (rty nesedí)."""
+    ffprobe = str(Path(ffmpeg).with_name("ffprobe" + Path(ffmpeg).suffix))
+    if not Path(ffprobe).exists():
+        ffprobe = shutil.which("ffprobe") or ffprobe
+    try:
+        out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "stream=codec_type,start_time",
+                              "-of", "json", str(video)], capture_output=True, text=True, check=True).stdout
+        starts: dict[str, float] = {}
+        for st in json.loads(out).get("streams", []):
+            kind, t = st.get("codec_type"), st.get("start_time")
+            if kind in ("video", "audio") and kind not in starts and t not in (None, "N/A"):
+                starts[kind] = float(t)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return 0.0, 0.0
+    v, a = starts.get("video"), starts.get("audio")
+    if v is None or a is None:
+        return 0.0, 0.0
+    base = min(v, a)
+    return v - base, a - base
+
+
 def find_events(video: Path) -> Path | None:
     stem = re.sub(r"(_overlay)?$", "", video.stem)
     stem = re.sub(r"_dil\d+$", "", stem)
@@ -1257,8 +1280,10 @@ def parse_battles(events: list[dict]) -> list[dict]:
 # nebo podezřele malý (< 5 ms) se nahradí jedním snímkem (1/30 s).
 # První snímek se pozná podle N, ne podle isnan(PREV_INPTS): po snímku bez pts je PREV_INPTS taky NaN
 # a výraz by se „resetoval“ zpět na původní (rozbitý) čas → ffmpeg zahodil desítky sekund obrazu.
-def fix_pts(max_gap: float = 5.0) -> str:
-    return ("setpts='if(eq(N,0),PTS-STARTPTS,"
+def fix_pts(max_gap: float = 5.0, lead: float = 0.0) -> str:
+    """lead: o kolik obraz v souboru začíná později než zvuk (první snímek se posune na skutečný čas)."""
+    first = f"PTS-STARTPTS+{lead:.6f}/TB" if lead > 0 else "PTS-STARTPTS"
+    return (f"setpts='if(eq(N,0),{first},"
             f"if(gt(PTS-PREV_INPTS,0.005/TB)*lt(PTS-PREV_INPTS,{max_gap:g}/TB),PREV_OUTPTS+PTS-PREV_INPTS,"
             "PREV_OUTPTS+1/(30*TB)))'")
 
@@ -1269,7 +1294,8 @@ def normalize_vf(w: int, h: int) -> str:
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:eval=frame,setsar=1")
 
 
-def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length: float) -> list[tuple]:
+def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length: float,
+                 lead: float = 0.0) -> list[tuple]:
     """Úseky, kdy má obraz nahoře a dole černé pruhy (co-host / duel – TikTok posílá vždy 9:16 a okna jsou
     uprostřed). Projde jen klíčové snímky (rychlé i u dvouhodinového videa) přes cropdetect.
     Vrací [(od, do, (x, y, šířka, výška))] v sekundách výstupu a v souřadnicích obrazu w×h."""
@@ -1280,7 +1306,7 @@ def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length
     if length:
         cmd += ["-t", f"{length:.3f}"]
     # klíčové snímky bývají po 2–4 s → skok do 30 s je skutečná mezera, ne rozbitá časová značka
-    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(30)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
+    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(30, lead)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=1800)
     except (subprocess.TimeoutExpired, OSError) as ex:
@@ -1540,7 +1566,7 @@ def asset_input(path: Path, start: float, length: float) -> list[str]:
     return ["-stream_loop", "-1", *win, "-i", str(path)]
 
 
-def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False) -> str:
+def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False, lead: float = 0.0) -> str:
     """filter_complex: pozadí, na něm video (mimo co-host) a výřezy s okny (během co-hostu), titulky a nakonec
     obrazové vrstvy (profilovky, oznámení, obrázky po duelu). layers: [{idx, x, y, enable, scale}]."""
     groups: list[tuple[tuple, tuple, list]] = []         # (výřez, kam, [(od, do)])
@@ -1552,7 +1578,8 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
             g[2].append((s, e))
     n = len(groups)
     vx, vy, vw, vh = geo.video
-    head = f"[0:v]{normalize_vf(geo.w, geo.h)},{fix_pts()},fps=30"
+    # lead > 0: obraz začíná později než zvuk → fps=30:start_time=0 vyplní začátek prvním snímkem
+    head = f"[0:v]{normalize_vf(geo.w, geo.h)},{fix_pts(lead=lead)},fps=30" + (":start_time=0" if lead > 0 else "")
     if outro:                                            # závěrečná karta: poslední snímek se drží OUTRO_LEN s
         head += f",tpad=stop_mode=clone:stop_duration={OUTRO_LEN:g}"
     parts = [head + (f",split={n + 1}" + "".join(f"[s{i}]" for i in range(n + 1)) if n else "[s0]")]
@@ -1648,7 +1675,17 @@ def main() -> None:
     else:
         length = a.duration or max(duration - offset, 0.0)
     shift = offset - scan_from
-    for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length):
+    # Srovnání začátků obrazu a zvuku (jen u výroby od začátku dílu; s -ss je srovná ffmpeg sám – proto byl
+    # Short z 29. 11. v pořádku a celé video ne)
+    v_lead = a_lead = 0.0
+    if not offset and a.frame is None:
+        v_lead, a_lead = stream_starts(ffmpeg, video)
+        if max(v_lead, a_lead) > 10:
+            print(f"Začátky obrazu a zvuku se liší nezvykle moc ({v_lead:.3f} / {a_lead:.3f} s) – nesrovnávám.")
+            v_lead = a_lead = 0.0
+        elif v_lead > 0.01 or a_lead > 0.01:
+            print(f"Obraz začíná o {v_lead:.3f} s, zvuk o {a_lead:.3f} s později – srovnávám podle souboru.")
+    for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length, v_lead):
         if e - shift > 0:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
     alltime = None
@@ -1725,7 +1762,7 @@ def main() -> None:
                 cmd += asset_input(path, s0, s1 - s0)
                 layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True})
                 idx += 1
-        cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro), "-map", "[out]"]
+        cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro, lead=v_lead), "-map", "[out]"]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
         else:
@@ -1736,7 +1773,9 @@ def main() -> None:
             cmd += ["-map", "0:a?", "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
                     # zvuk přesně na délku obrazu (apad + -shortest): díly se pak spojí bez posunu zvuku
                     # (29. 11.: díl 1 měl zvuk jinak dlouhý než obraz → od napojení dílu 2 byl zvuk posunutý)
-                    "-af", "aresample=48000,asetpts=N/SR/TB,apad", "-shortest",
+                    # a_lead: zvuk začíná v souboru později než obraz → ticho na začátek
+                    "-af", "aresample=48000,asetpts=N/SR/TB,"
+                    + (f"adelay={a_lead * 1000:.0f}:all=1," if a_lead > 0.01 else "") + "apad", "-shortest",
                     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
         print("Vyrábím:", out)
