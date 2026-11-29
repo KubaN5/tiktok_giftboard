@@ -323,3 +323,11 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Společná fronta s profilovkami: `Store.add_image(kind, key, src)` + `Store.image_worker()` (`IMAGE_KINDS`).
   Log: „Obrázek daru … uložen“ / „… se nepodařilo uložit“ (první za běh). Web: bez obrázku 🎁.
 - Migrace `top_gift`, `gift_images`.
+
+## Vzhled webu podle YouTube kanálu (29. 11. 2026)
+- Hlavička: plná plocha `var(--card)` (bez přechodu a čárkovaného rámečku), nápis písmem **Unbounded** 900
+  (`--display`), „Shopaholic Adel“ se zlatými linkami (`--gold2`), zlaté mince `.gc` (na mobilu jen `.gc.sm` v rozích,
+  nápis odsazený pod tlačítko vzhledu). Stejné písmo mají nadpisy „Síň hanby“ a „Duely“.
+- Písmo je na webu: `web/vendor/unbounded-900.woff2` (podmnožina latinka + čeština, fonttools, ~11 kB) +
+  `unbounded-OFL.txt`; žádné Google Fonts. Ikonka `web/favicon.svg` + `apple-touch-icon.png` = GH ve zlatém věnci
+  (stejně jako profilovka YouTube kanálu; grafika kanálu je na plátně Claude Design „YouTube kanál – Galerie hanby“).
