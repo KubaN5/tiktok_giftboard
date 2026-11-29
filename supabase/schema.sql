@@ -341,6 +341,8 @@ grant execute on function public.leaderboard_totals(text, text, bigint, date, da
 grant execute on function public.top_gift(text, text, bigint, date, date)  to anon, authenticated;
 -- sběrač (secret klíč = service_role) bere top dárce do popisu videa pro YouTube
 grant execute on function public.leaderboard(text, text, bigint, int, text, date, date) to service_role;
+-- sběrač: archiv záznamů z YouTube + hlídání „dlouho bez LIVE“ (od konce posledního vysílání)
+grant execute on function public.list_streams(text) to service_role;
 grant execute on function public.leaderboard_totals(text, text, bigint, date, date) to service_role;
 grant execute on function public.top_gift(text, text, bigint, date, date) to service_role;
 
