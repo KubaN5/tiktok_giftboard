@@ -42,6 +42,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 | `collector/start.bat` + `start.ps1` | Windows: založí `.venv`, nainstaluje závislosti, spustí |
 | `collector/install-task.ps1` | Windows Plánovač úloh (po přihlášení, `pythonw.exe`, restart při pádu); `-Remove` odebere |
 | `collector/start.sh`, `Dockerfile`, `docker-compose.yml`, `tiktok-collector.service` | Raspberry Pi / Linux |
+| `collector/render_job.py` + `.github/workflows/overlay.yml` | výroba overlaye v GitHub Actions z fronty na Google Drivu (Raspberry) |
 | `collector/constraints.txt` | `pip<26`, `setuptools<81`, `packaging<26` (přes `PIP_CONSTRAINT`) |
 | `collector/.env.example` | šablona `.env` (URL a účet předvyplněné) |
 | `web/index.html` | statická stránka žebříčku, volá RPC přes `fetch` (žádná knihovna) |
@@ -166,6 +167,27 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   přes OneDrive/Google Drive. Do sync složky se záměrně nenahrává přímo (rostoucí `.ts`, zámky souborů).
   Jakub chce záznamy sdílet s dalším člověkem přes OneDrive/Google Drive (23. 11.); varianta „jen nahrávat bez
   Supabase klíče“ na druhém PC zatím neudělaná.
+
+## Raspberry: Google Drive (rclone) + overlay v GitHub Actions (od 29. 11. 2026)
+- Důvod: Pi 5 nemá HW enkodér H.264 (Pi 4 měl), Jakubovo Pi běží bez větráku; Jakub zvolil variantu „Pi jen nahrává,
+  overlay dělá GitHub Actions“ (veřejné repo → standardní runnery zdarma, job max 6 h, ubuntu-24.04 = ffmpeg 6.1 jako workspace).
+- `RECORD_UPLOAD=gdrive:Shopadel` → `Recorder._finalize_upload()`: `rclone moveto` hotových MP4 do `<cíl>/<účet>/`,
+  události `copyto`. Při selhání soubory zůstanou v RECORD_DIR + Telegram. Nejde spolu s `RECORD_SHARE_DIR` (upload vyhrává)
+  ani s lokálním overlayem (`RECORD_OVERLAY=1` se s uploadem ignoruje).
+- `RECORD_OVERLAY=github`: úloha JSON (`videos`, `events`, `combine`, `cleanup`, `youtube{title,link}`, `top`, `totals`
+  – top dárci se berou na Pi hned po vysílání) → `<cíl>/_fronta/<účet>_<base>.json`; víc dílů → díly do `_prace/<base>/`
+  (spojené čisté video jde do složky účtu). Pak `github_dispatch()` → `workflow_dispatch` overlay.yml
+  (`GITHUB_DISPATCH_TOKEN` fine-grained, jen Actions: write; `GITHUB_REPO`, `GITHUB_BRANCH`). Bez tokenu cron á 6 h.
+- `render_job.py`: projde `_fronta`, stáhne, zavolá `tracker.render_overlays()` (vrací seznam hotových videí, prázdný =
+  chyba) s `JobStore` (top z úlohy), `tracker.notify` dočasně sbírá zprávy a pošlou se až po `rclone move` výsledku;
+  cesty ve zprávách přepsané na rclone cíl. Úspěch → `_fronta/hotovo/`, `_prace/<base>` purge; chyba → `attempts`+1,
+  po 3 → `_fronta/chyba/` + Telegram s odkazem na log běhu. Concurrency group `overlay` (běhy za sebou).
+- Secrets: `RCLONE_CONF` (celý rclone.conf, remote `gdrive`, scope drive), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`;
+  proměnné (vars) volitelně `DRIVE_REMOTE`, `OVERLAY_PRESET`. Bez `RCLONE_CONF` workflow jen varuje a skončí zeleně.
+- Docker image: + rclone, fonts-liberation, overlay.py (dřív se do image nekopíroval → lokální overlay na Pi by spadl);
+  volume `./rclone:/config/rclone` (uid 10001), `RCLONE_CONFIG=/config/rclone/rclone.conf`.
+- Otestováno ve workspace end-to-end s „Drivem“ jako lokální složkou (rclone umí lokální cesty): 1 díl i 2 díly
+  (spojení), YouTube .txt, Telegram (mock), dispatch (mock 204), chybová větev 3×. Na skutečném Drivu / GitHubu zatím ne.
 
 ## Příprava pro YouTube + Telegram (od 24. 11. 2026)
 - Automatický upload přes YouTube Data API zamítnut: videa z neověřeného API projektu jsou **zamčená jako soukromá**

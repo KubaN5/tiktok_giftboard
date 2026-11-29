@@ -118,6 +118,46 @@ Sběrač proto připraví všechno ostatní:
   Bot napíše, když je video připravené k nahrání (cesta, délka, velikost, název a popis ke zkopírování),
   a taky když se výroba overlaye nepovede. Bez `YOUTUBE_PREP` napíše jen, že je video s overlayem hotové.
 
+### Raspberry: záznam na Google Drive + overlay na GitHubu
+Raspberry Pi 5 nemá hardwarový enkodér H.264, takže by překódování vícehodinového LIVE trvalo dlouho a Pi by se
+přehřívalo. Raspberry proto jen nahrává, a overlay vyrobí **GitHub Actions** (u veřejného repa zdarma):
+
+```
+Pi: LIVE → MP4 + události ──rclone──► Drive Shopadel/<účet>/  + úloha Shopadel/_fronta/<účet>_<datum>.json
+                                         │ Pi spustí workflow „Overlay videí“ (nebo plánovaný běh á 6 h)
+GitHub Actions: stáhne video → overlay.py → Drive Shopadel/YouTube/ (+ .txt) → Telegram „video k nahrání“
+```
+
+**1) rclone na Pi** (Google Drive přístup; v Dockeru už rclone je):
+```bash
+cd ~/tiktok_giftboard/collector
+mkdir -p rclone && sudo chown 10001 rclone
+docker compose run --rm collector rclone config
+#   n (new remote) → name: gdrive → storage: drive → client_id/secret: Enter → scope: 1 (full access)
+#   → service_account_file: Enter → advanced: n → „Use web browser…?“: n
+#   → vypíše příkaz rclone authorize "drive" "…" – ten spusť na PC s prohlížečem
+#     (Windows: winget install Rclone.Rclone, nový PowerShell), přihlas se Googlem a výsledný token vlož zpět
+#   → Shared Drive: n → y (ok) → q
+docker compose run --rm collector rclone lsd gdrive:     # test – vypíše složky na Drivu (měl by být Shopadel)
+```
+**2) `.env` na Pi:** `RECORD=1`, `RECORD_UPLOAD=gdrive:Shopadel`, `RECORD_OVERLAY=github`, případně `YOUTUBE_PREP=1`,
+`YOUTUBE_TITLE`, `YOUTUBE_LINK` a Telegram. `RECORD_SHARE_DIR` na Pi nenastavuj.
+
+**3) Secrets na GitHubu** (repo → Settings → Secrets and variables → Actions → New repository secret):
+- `RCLONE_CONF` = celý obsah `collector/rclone/rclone.conf` z Pi (`cat rclone/rclone.conf`),
+- `TELEGRAM_BOT_TOKEN` a `TELEGRAM_CHAT_ID` = stejné hodnoty jako v `.env`.
+Secrets nikdo nevidí (ani v logu, ani ve forku), přesto jde o přístup k celému Drivu – kdyby unikl, v Google účtu
+(Zabezpečení → Aplikace třetích stran) odeber přístup „rclone“.
+
+**4) Token pro okamžité spuštění** (volitelné, bez něj workflow poběží do 6 h samo): GitHub → Settings →
+Developer settings → Fine-grained tokens → Generate: Repository access *Only select* `tiktok_giftboard`,
+Permissions → Repository → **Actions: Read and write** (nic dalšího), platnost třeba rok. Do `.env` na Pi
+jako `GITHUB_DISPATCH_TOKEN=github_pat_…`. Pak `docker compose up -d --build`.
+
+Fronta na Drivu: `_fronta/` čeká, `_fronta/hotovo/` hotové, `_fronta/chyba/` po 3 neúspěšných pokusech (vrátit
+= přesunout soubor o složku výš a workflow spustit ručně: Actions → Overlay videí → Run workflow). Díly vysílání
+pro overlay leží v `_prace/` a po úspěchu se smažou. Free Google Drive má 15 GB – starší čistá videa průběžně mazat.
+
 ## 5. Sběrač u někoho jiného (bez secret klíče)
 Web a databázi hostuješ ty, druhý člověk jen pustí sběrač u sebe. **Secret klíč mu nedávej** – měl by s ním plný
 přístup k databázi. Místo toho dostane vlastní **token**, se kterým umí jen přidávat vysílání a dary k povoleným

@@ -9,3 +9,4 @@ collector/recordings/
 *.mp4
 *.db
 .DS_Store
+collector/rclone/

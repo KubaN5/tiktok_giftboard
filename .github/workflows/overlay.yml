@@ -1,0 +1,78 @@
+# Výroba videí s overlayem (dary, komentáře, bitvy) z fronty na Google Drivu.
+# Raspberry (RECORD_UPLOAD + RECORD_OVERLAY=github) po vysílání nahraje video na Drive, založí úlohu v <cíl>/_fronta/
+# a workflow spustí (GITHUB_DISPATCH_TOKEN). Pojistka: plánovaný běh každých 6 h. Ručně: Actions → Overlay videí → Run.
+# Potřebné secrets: RCLONE_CONF (obsah rclone.conf s cílem gdrive), volitelně TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID.
+name: Overlay videí
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Úloha (jen pro přehled – zpracuje se celá fronta)"
+        required: false
+        default: ""
+      remote:
+        description: "rclone cíl (stejný jako RECORD_UPLOAD na Raspberry)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "23 */6 * * *"
+
+concurrency:
+  group: overlay
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
+      JOB: ${{ inputs.job }}
+      OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}
+    steps:
+      - name: Kontrola nastavení
+        id: cfg
+        run: |
+          if [ -z "$RCLONE_CONF" ]; then
+            echo "::warning::Chybí secret RCLONE_CONF (Settings → Secrets and variables → Actions) – nic se nedělá."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.skip != '1'
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.skip != '1'
+        with:
+          python-version: "3.12"
+
+      - name: Instalace (ffmpeg, rclone, písma)
+        if: steps.cfg.outputs.skip != '1'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg rclone fonts-liberation fonts-dejavu-core
+          pip install -q "httpx>=0.27"
+          umask 077
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          ffmpeg -version | head -1
+          rclone version | head -1
+
+      - name: Místo na disku
+        if: steps.cfg.outputs.skip != '1'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup &
+          wait
+          df -h "$RUNNER_TEMP" | tail -1
+
+      - name: Výroba overlayů z fronty
+        if: steps.cfg.outputs.skip != '1'
+        working-directory: collector
+        run: python render_job.py --remote "$DRIVE_REMOTE" --job "$JOB"

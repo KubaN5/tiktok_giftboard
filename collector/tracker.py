@@ -18,6 +18,11 @@ Konfigurace přes proměnné prostředí (nebo soubor .env vedle skriptu):
     RECORD_SHARE_DIR      volitelné – hotová MP4 přesunout sem (např. složka OneDrive / Google Drive)
     RECORD_OVERLAY        volitelné – 1 = po vysílání vyrobit i *_overlay.mp4 s dary, komentáři a bitvami
                           (události se při nahrávání ukládají vždy do <záznam>.events.jsonl; ručně: overlay.py)
+                          github = overlay vyrobí GitHub Actions z videa na Google Drivu (vyžaduje RECORD_UPLOAD)
+    RECORD_UPLOAD         volitelné – rclone cíl (např. gdrive:Shopadel): hotová MP4 + události nahrát na Drive
+                          do <cíl>/<účet>/ a lokálně smazat (Raspberry Pi); potřeba rclone (RCLONE_PATH)
+    GITHUB_DISPATCH_TOKEN volitelné – fine-grained token (repo tiktok_giftboard, Actions: Read and write);
+                          s RECORD_OVERLAY=github spustí výrobu overlaye hned (bez něj do 6 h plánovaným během)
     FFMPEG_PATH           volitelné – cesta k ffmpeg, pokud není v PATH
     YOUTUBE_PREP          volitelné – 1 = hotové *_overlay.mp4 přesunout do složky pro ruční nahrání na YouTube
                           a vedle něj uložit .txt s názvem a popisem (top dárci vysílání); vyžaduje RECORD_OVERLAY=1
@@ -388,11 +393,16 @@ DEFAULT_YT_TITLE = "{ucet} – TikTok LIVE {datum}"
 class RecordConfig:
     def __init__(self, ffmpeg: str, out_dir: Path, quality: str, share_dir: Path | None = None,
                  overlay: bool = False, youtube_dir: Path | None = None,
-                 youtube_title: str = DEFAULT_YT_TITLE, youtube_link: str = ""):
+                 youtube_title: str = DEFAULT_YT_TITLE, youtube_link: str = "",
+                 upload: str | None = None, rclone: str | None = None, remote_overlay: bool = False,
+                 youtube: bool = False):
         self.ffmpeg, self.out_dir, self.quality, self.share_dir = ffmpeg, out_dir, quality, share_dir
         self.overlay = overlay
         self.youtube_dir = youtube_dir          # None = příprava pro YouTube vypnutá
         self.youtube_title, self.youtube_link = youtube_title, youtube_link
+        self.upload, self.rclone = upload, rclone   # RECORD_UPLOAD: rclone cíl, např. gdrive:Shopadel
+        self.remote_overlay = remote_overlay        # RECORD_OVERLAY=github: overlay vyrobí GitHub Actions
+        self.youtube = youtube or youtube_dir is not None
 
     @classmethod
     def from_env(cls) -> "RecordConfig | None":
@@ -409,18 +419,40 @@ class RecordConfig:
         if quality not in QUALITIES:
             quality = "origin"
         share = Path(os.getenv("RECORD_SHARE_DIR")) if os.getenv("RECORD_SHARE_DIR") else None
-        overlay = env_on("RECORD_OVERLAY")
-        yt_dir = None
+        mode = (os.getenv("RECORD_OVERLAY") or "").strip().lower()
+        overlay = mode in ("1", "true", "yes", "ano")
+        remote_overlay = mode == "github"
+        upload = (os.getenv("RECORD_UPLOAD") or "").strip().rstrip("/") or None
+        rclone = None
+        if upload:
+            rclone = os.getenv("RCLONE_PATH") or shutil.which("rclone")
+            if not rclone:
+                log.warning("RECORD_UPLOAD je nastavené, ale rclone nebyl nalezen (nainstaluj ho, nebo nastav "
+                            "RCLONE_PATH) – záznamy zůstanou v %s", out)
+                upload = None
+            elif share:
+                log.warning("RECORD_UPLOAD a RECORD_SHARE_DIR nejdou spolu – použije se RECORD_UPLOAD (%s)", upload)
+                share = None
+        if overlay and upload:
+            log.warning("S RECORD_UPLOAD se overlay vyrábí přes GitHub Actions – nastav RECORD_OVERLAY=github "
+                        "(RECORD_OVERLAY=1 se ignoruje)")
+        if remote_overlay and not upload:
+            log.warning("RECORD_OVERLAY=github vyžaduje RECORD_UPLOAD (video musí být na Google Drivu) – overlay vypnut")
+            remote_overlay = False
+        yt_dir, youtube = None, False
         if env_on("YOUTUBE_PREP"):
-            if not overlay:
-                log.warning("YOUTUBE_PREP=1 vyžaduje RECORD_OVERLAY=1 (na YouTube jdou videa s overlayem) – "
+            if remote_overlay:
+                youtube = True                   # složku YouTube na Drivu naplní GitHub Actions
+            elif not overlay:
+                log.warning("YOUTUBE_PREP=1 vyžaduje RECORD_OVERLAY=1 nebo github (na YouTube jdou videa s overlayem) – "
                             "příprava pro YouTube vypnuta")
             else:
                 yt_dir = Path(os.getenv("YOUTUBE_DIR")) if os.getenv("YOUTUBE_DIR") else (share or out) / "YouTube"
                 if not yt_dir.is_absolute():
                     yt_dir = Path(__file__).resolve().parent / yt_dir
         title = (os.getenv("YOUTUBE_TITLE") or "").strip() or DEFAULT_YT_TITLE
-        return cls(ffmpeg, out, quality, share, overlay, yt_dir, title, (os.getenv("YOUTUBE_LINK") or "").strip())
+        return cls(ffmpeg, out, quality, share, overlay and not upload, yt_dir if not upload else None, title,
+                   (os.getenv("YOUTUBE_LINK") or "").strip(), upload, rclone, remote_overlay, youtube)
 
 
 def pick_stream_url(room_info: dict, quality: str) -> str | None:
@@ -577,6 +609,9 @@ class Recorder:
         merged = None
         if len(local) > 1:
             merged = await concat_videos(self.cfg.ffmpeg, local, self.folder / f"{self.base}.mp4", self.streamer)
+        if self.cfg.upload:
+            await self._finalize_upload(local, merged)
+            return
         overlay = self.cfg.overlay and self.events_path.exists()
         raws = [merged] if merged else local
         keep_local = overlay and len(local) > 1           # overlay se vyrábí z dílů → díly zatím nechat
@@ -614,6 +649,68 @@ class Recorder:
                 combine=self.base if len(local) > 1 else None, cleanup=local if len(local) > 1 else []))
             OVERLAY_TASKS.add(task)
             task.add_done_callback(OVERLAY_TASKS.discard)
+
+    async def _finalize_upload(self, local: list[Path], merged: Path | None) -> None:
+        """RECORD_UPLOAD: hotové MP4 a události nahraje přes rclone na Google Drive (<cíl>/<účet>/) a lokálně je smaže.
+        S RECORD_OVERLAY=github navíc založí úlohu ve frontě <cíl>/_fronta/ a spustí GitHub Actions, které overlay
+        vyrobí a výsledek uloží zpátky na Drive. Když nahrání selže, soubory zůstanou v RECORD_DIR (nic se neztratí)."""
+        cfg, s = self.cfg, self.streamer
+        folder = f"{cfg.upload}/{s}"
+        gh = cfg.remote_overlay and self.events_path.exists()
+        raws = [merged] if merged else local
+        failed: list[str] = []
+        uploaded: list[str] = []                           # cesty na Drivu relativně k RECORD_UPLOAD
+        for f in raws:
+            if await rclone_upload(cfg, f, f"{folder}/{f.name}", s):
+                uploaded.append(f"{s}/{f.name}")
+            else:
+                failed.append(f.name)
+        work: list[str] = []
+        if gh and merged and not failed:                   # overlay se vyrábí z dílů → díly do pracovní složky
+            for f in local:
+                if await rclone_upload(cfg, f, f"{cfg.upload}/_prace/{self.base}/{f.name}", s):
+                    work.append(f"_prace/{self.base}/{f.name}")
+                else:
+                    failed.append(f.name)
+        elif merged and not failed:
+            for f in local:                                # díly jsou ve spojeném videu
+                f.unlink(missing_ok=True)
+        events = self.events_path
+        events_remote = f"{s}/{events.name}"
+        if events.exists() and not await rclone_upload(cfg, events, f"{cfg.upload}/{events_remote}", s, keep=True):
+            failed.append(events.name)
+        if failed:
+            notify(f"⚠️ <b>Záznam se nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
+                   f"{tg_escape(', '.join(failed))}\nSoubory zůstaly na Raspberry v <code>{tg_escape(str(self.folder))}"
+                   f"</code> – podrobnosti v logu sběrače.")
+            return
+        if not gh:
+            return
+        top, totals = [], {}
+        if cfg.youtube and self.store is not None and self.stream_id is not None:
+            try:
+                top, totals = await self.store.stream_top(s, self.stream_id)
+            except Exception as ex:
+                log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", s, ex)
+        job = {"v": 1, "streamer": s, "base": self.base, "stream_id": self.stream_id,
+               "videos": work or uploaded, "events": events_remote,
+               "combine": self.base if len(work or uploaded) > 1 else None,
+               "cleanup": [f"_prace/{self.base}"] if work else [],
+               "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
+               "top": top, "totals": totals, "created": now_iso(), "attempts": 0}
+        name = f"{s}_{self.base}.json"
+        path = self.folder / name
+        try:
+            path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as ex:
+            log.warning("@%s: úlohu pro overlay se nepodařilo uložit: %s", s, ex)
+            return
+        if not await rclone_upload(cfg, path, f"{cfg.upload}/_fronta/{name}", s):
+            notify(f"⚠️ <b>Úlohu pro overlay se nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
+                   f"<code>{tg_escape(name)}</code> zůstala v <code>{tg_escape(str(self.folder))}</code>")
+            return
+        log.info("@%s: úloha pro overlay ve frontě (%s/_fronta/%s)", s, cfg.upload, name)
+        await github_dispatch(name, cfg.upload)
 
     async def _remux(self, part: Path, mp4: Path) -> Path | None:
         """Bezztrátový převod dílu .ts → .mp4 (v pracovní složce); .ts se po úspěchu smaže."""
@@ -690,6 +787,65 @@ async def concat_videos(ffmpeg: str, videos: list[Path], out: Path, streamer: st
     return None
 
 
+async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, keep: bool = False) -> bool:
+    """Nahraje soubor přes rclone (moveto = po ověření smaže lokální kopii, keep=True = copyto)."""
+    size = src.stat().st_size / 1e6 if src.exists() else 0
+    log.info("@%s: nahrávám %s (%.1f MB) → %s…", streamer, src.name, size, dest)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            cfg.rclone, "copyto" if keep else "moveto", str(src), dest,
+            "--retries", "5", "--low-level-retries", "20", "--drive-chunk-size", "32M", "-q",
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE, creationflags=NO_WINDOW)
+        _, err = await proc.communicate()
+    except Exception as ex:
+        log.warning("@%s: rclone se nepodařilo spustit: %s", streamer, ex)
+        return False
+    if proc.returncode != 0:
+        log.warning("@%s: nahrání %s selhalo (rclone kód %s): %s", streamer, src.name, proc.returncode,
+                    err.decode(errors="replace").strip()[-500:])
+        return False
+    log.info("@%s: nahráno na Drive: %s", streamer, dest)
+    return True
+
+
+GITHUB_API = "https://api.github.com"
+OVERLAY_WORKFLOW = "overlay.yml"
+
+
+async def github_dispatch(job: str, remote: str) -> bool:
+    """Spustí GitHub Actions workflow overlay.yml (GITHUB_DISPATCH_TOKEN = fine-grained token jen s Actions: write).
+    Bez tokenu úloha počká na nejbližší plánovaný běh workflow (každých 6 h)."""
+    token = (os.getenv("GITHUB_DISPATCH_TOKEN") or "").strip()
+    repo = (os.getenv("GITHUB_REPO") or "KubaN5/tiktok_giftboard").strip()
+    if not token:
+        log.info("GITHUB_DISPATCH_TOKEN není nastavený – overlay vyrobí nejbližší plánovaný běh na GitHubu (do 6 h)")
+        return False
+    err = ""
+    for attempt in range(4):
+        try:
+            async with httpx.AsyncClient(timeout=20) as http:
+                r = await http.post(f"{GITHUB_API}/repos/{repo}/actions/workflows/{OVERLAY_WORKFLOW}/dispatches",
+                                    headers={"Authorization": f"Bearer {token}",
+                                             "Accept": "application/vnd.github+json",
+                                             "X-GitHub-Api-Version": "2022-11-28"},
+                                    json={"ref": os.getenv("GITHUB_BRANCH") or "main",
+                                          "inputs": {"job": job, "remote": remote}})
+            if r.status_code == 204:
+                log.info("GitHub Actions spuštěno – overlay se vyrábí (%s)", job)
+                return True
+            err = f"HTTP {r.status_code}: {r.text[:200]}"
+            if r.status_code in (401, 403, 404, 422):     # špatný token / repo / workflow – opakování nepomůže
+                break
+        except Exception as ex:
+            err = f"{type(ex).__name__}: {ex}"
+        await asyncio.sleep(10 * (attempt + 1))
+    log.warning("GitHub Actions se nepodařilo spustit (%s) – úlohu zpracuje plánovaný běh (do 6 h)", err)
+    notify(f"⚠️ <b>GitHub Actions se nepodařilo spustit</b>\n<code>{tg_escape(job)}</code>\n{tg_escape(err)}\n"
+           "Overlay vyrobí plánovaný běh (do 6 h), nebo ho spusť ručně na GitHubu (Actions → Overlay videí).")
+    return False
+
+
 OVERLAY_TASKS: set[asyncio.Task] = set()
 BACKGROUND: set[asyncio.Task] = set()
 OVERLAY_LOCK = asyncio.Lock()
@@ -698,11 +854,11 @@ BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if sys.plat
 
 async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: RecordConfig,
                           store: "Store | None" = None, stream_id: int | None = None,
-                          combine: str | None = None, cleanup: list[Path] | None = None) -> None:
+                          combine: str | None = None, cleanup: list[Path] | None = None) -> list[Path]:
     """Na pozadí (a se sníženou prioritou) vyrobí *_overlay.mp4 přes overlay.py – jedno video po druhém.
     combine = díly jednoho vysílání: všechny se vyrobí ve stejném rozměru a spojí do <combine>_overlay.mp4.
     S YOUTUBE_PREP=1 hotové video přesune do složky pro YouTube (+ .txt s názvem a popisem), s Telegramem pošle zprávu.
-    cleanup = pracovní soubory (díly), které se po úspěchu smažou."""
+    cleanup = pracovní soubory (díly), které se po úspěchu smažou. Vrací hotová videa (prázdné = nepovedlo se)."""
     script = Path(__file__).resolve().with_name("overlay.py")
     size = None
     if combine:                                          # rozměr nejdelšího dílu (největší soubor)
@@ -741,15 +897,19 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                 for _, o in rendered:
                     o.unlink(missing_ok=True)
                 rendered = [(cfg.out_dir / streamer / f"{combine}.mp4", merged)]
+        done: list[Path] = []
         for video, out in rendered:
             try:
                 if cfg.youtube_dir:
-                    await prepare_youtube(streamer, video, out, cfg, store, stream_id)
+                    dest = await prepare_youtube(streamer, video, out, cfg, store, stream_id)
+                    if dest:
+                        done.append(dest)
                     continue
                 if cfg.share_dir:
                     dest = cfg.share_dir / streamer / out.name
                     await asyncio.to_thread(shutil.move, str(out), str(dest))
                     out = dest
+                done.append(out)
                 log.info("@%s: video s overlayem hotové: %s", streamer, out)
                 notify(f"🎬 <b>Video s overlayem hotové</b>\n@{tg_escape(streamer)}\n"
                        f"📁 <code>{tg_escape(str(out))}</code>")
@@ -760,6 +920,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                 f.unlink(missing_ok=True)
         elif cleanup:
             log.info("@%s: díly pro ruční overlay zůstávají v %s", streamer, cleanup[0].parent)
+        return [] if failed else done
 
 
 # --------------------------------------------------------------------------
@@ -1288,7 +1449,11 @@ async def run(usernames: list[str], interval: int) -> None:
                  f", hotová MP4 se přesunou do {rec_cfg.share_dir}" if rec_cfg.share_dir else "")
         if rec_cfg.youtube_dir:
             log.info("Příprava pro YouTube zapnuta → videa s overlayem + popis do %s", rec_cfg.youtube_dir)
-    store = Store(url, key, token)
+        if rec_cfg.upload:
+            log.info("Hotové záznamy se nahrají přes rclone na %s%s", rec_cfg.upload,
+                     " – overlay vyrobí GitHub Actions" + (" (+ příprava pro YouTube)" if rec_cfg.youtube else "")
+                     if rec_cfg.remote_overlay else "")
+    store =Store(url, key, token)
     streamers = [norm(u) for u in usernames]
     try:
         token_name = await store.register(streamers)

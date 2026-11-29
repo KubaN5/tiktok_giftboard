@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""
+Výroba overlaye z fronty na Google Drivu (běží v GitHub Actions, workflow .github/workflows/overlay.yml)
+------------------------------------------------------------------------------------------------------
+Sběrač na Raspberry (RECORD_UPLOAD + RECORD_OVERLAY=github) po vysílání nahraje video a události na Drive
+a do <cíl>/_fronta/ uloží úlohu (JSON). Tenhle skript projde frontu, pro každou úlohu stáhne video a události,
+vyrobí *_overlay.mp4 stejným kódem jako sběrač (tracker.render_overlays → overlay.py), nahraje výsledek zpátky
+(<cíl>/YouTube/ + .txt s názvem a popisem, nebo <cíl>/<účet>/) a pošle zprávu na Telegram.
+
+Hotové úlohy se přesunou do _fronta/hotovo/, po 3 neúspěšných pokusech do _fronta/chyba/
+(zpět do fronty = přesunout soubor o složku výš a workflow spustit znovu).
+
+Použití:  python render_job.py --remote gdrive:Shopadel [--job NAZEV.json] [--work /tmp/overlay]
+Potřeba: ffmpeg, rclone (s nastaveným cílem), httpx; volitelně TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import tracker
+
+log = logging.getLogger("render_job")
+MAX_ATTEMPTS = 3
+TIME_BUDGET = 4.5 * 3600      # s; po této době už další úlohu nezačínat (GitHub job má limit 6 h)
+QUEUE, DONE, FAILED = "_fronta", "_fronta/hotovo", "_fronta/chyba"
+
+
+def rclone(*args: str, capture: bool = False) -> subprocess.CompletedProcess:
+    cmd = [os.getenv("RCLONE_PATH") or "rclone", *args, "--retries", "5", "--low-level-retries", "20"]
+    return subprocess.run(cmd, text=True, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE)
+
+
+def rclone_ok(*args: str) -> bool:
+    r = rclone(*args)
+    if r.returncode != 0:
+        log.warning("rclone %s selhal: %s", args[0], (r.stderr or "").strip()[-500:])
+    return r.returncode == 0
+
+
+def list_jobs(remote: str) -> list[str]:
+    r = rclone("lsjson", f"{remote}/{QUEUE}", "--files-only", capture=True)
+    if r.returncode != 0:
+        if "directory not found" in (r.stderr or ""):
+            return []
+        raise SystemExit(f"Frontu {remote}/{QUEUE} se nepodařilo načíst: {(r.stderr or '').strip()[-500:]}")
+    return sorted(e["Name"] for e in json.loads(r.stdout or "[]") if e["Name"].endswith(".json"))
+
+
+class JobStore:
+    """Náhrada tracker.Store pro popis videa: top dárce už do úlohy uložil sběrač (po konci vysílání)."""
+
+    def __init__(self, top: list, totals: dict):
+        self.top, self.totals = top or [], totals or {}
+
+    async def stream_top(self, streamer: str, stream_id: int, limit: int = 10):
+        return self.top[:limit], self.totals
+
+
+def run_url() -> str:
+    if os.getenv("GITHUB_RUN_ID"):
+        return (f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/{os.getenv('GITHUB_REPOSITORY')}"
+                f"/actions/runs/{os.getenv('GITHUB_RUN_ID')}")
+    return ""
+
+
+async def send(messages: list[str]) -> None:
+    if tracker.TELEGRAM:
+        for m in messages:
+            await tracker.TELEGRAM.send(m, retries=2)
+
+
+async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
+    r = rclone("cat", f"{remote}/{QUEUE}/{name}", capture=True)
+    if r.returncode != 0:
+        log.warning("Úlohu %s se nepodařilo přečíst: %s", name, (r.stderr or "").strip()[-300:])
+        return False
+    try:
+        job = json.loads(r.stdout)
+        streamer, videos, events = job["streamer"], job["videos"], job["events"]
+    except (ValueError, KeyError, TypeError) as ex:
+        log.warning("Úloha %s je poškozená (%s) – přesouvám do %s", name, ex, FAILED)
+        rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{FAILED}/{name}")
+        return False
+
+    log.info("=== Úloha %s: @%s, %s video/a", name, streamer, len(videos))
+    shutil.rmtree(work, ignore_errors=True)
+    src, out, up = work / "src", work / "out", work / "up"
+    ok = True
+    local: list[Path] = []
+    for v in videos:
+        dest = src / streamer / Path(v).name
+        log.info("Stahuji %s…", v)
+        if not rclone_ok("copyto", f"{remote}/{v}", str(dest)):
+            ok = False
+            break
+        local.append(dest)
+    ev = src / streamer / Path(events).name
+    if ok and not rclone_ok("copyto", f"{remote}/{events}", str(ev)):
+        ok = False
+
+    messages: list[str] = []
+    tracker.notify = lambda *m: messages.extend(m)          # zprávy poslat až po nahrání na Drive
+    done: list[Path] = []
+    if ok:
+        yt = job.get("youtube")
+        cfg = tracker.RecordConfig(
+            ffmpeg, out, "origin", share_dir=up, overlay=True,
+            youtube_dir=(up / "YouTube") if yt else None,
+            youtube_title=(yt or {}).get("title") or tracker.DEFAULT_YT_TITLE,
+            youtube_link=(yt or {}).get("link") or "")
+        (up / streamer).mkdir(parents=True, exist_ok=True)
+        (out / streamer).mkdir(parents=True, exist_ok=True)
+        started = time.monotonic()
+        done = await tracker.render_overlays(
+            streamer, local, ev, cfg, JobStore(job.get("top"), job.get("totals")), job.get("stream_id"),
+            combine=job.get("combine"), cleanup=[])
+        log.info("Výroba trvala %.1f min", (time.monotonic() - started) / 60)
+        ok = bool(done)
+    if ok:
+        log.info("Nahrávám výsledek na Drive…")
+        ok = rclone_ok("move", str(up), remote, "--drive-chunk-size", "64M")
+    if ok:
+        for path in job.get("cleanup") or []:                 # díly vysílání (už jsou ve spojeném videu)
+            if path.startswith("_prace/"):
+                rclone_ok("purge", f"{remote}/{path}")
+        rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
+        shown = str(up)
+        await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
+        log.info("Hotovo: %s", ", ".join(p.name for p in done))
+    else:
+        job["attempts"] = int(job.get("attempts") or 0) + 1
+        final = job["attempts"] >= MAX_ATTEMPTS
+        tmp = work / name
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+        rclone_ok("moveto", str(tmp), f"{remote}/{FAILED if final else QUEUE}/{name}")
+        if final:
+            rclone_ok("deletefile", f"{remote}/{QUEUE}/{name}")
+        url = run_url()
+        await send([f"⚠️ <b>Overlay na GitHubu se nepovedl</b> (pokus {job['attempts']}/{MAX_ATTEMPTS})\n"
+                    f"@{tracker.tg_escape(streamer)} · <code>{tracker.tg_escape(name)}</code>\n"
+                    + ("Úloha přesunuta do <code>_fronta/chyba</code>." if final else "Zkusí se znovu při dalším běhu.")
+                    + (f"\n<a href=\"{url}\">Log běhu</a>" if url else "")])
+    shutil.rmtree(work, ignore_errors=True)
+    return ok
+
+
+async def main() -> int:
+    p = argparse.ArgumentParser(description="Overlay videí z fronty na Google Drivu")
+    p.add_argument("--remote", default=os.getenv("DRIVE_REMOTE") or "gdrive:Shopadel")
+    p.add_argument("--job", default="", help="jen informativně – zpracuje se vždy celá fronta (tahle úloha první)")
+    p.add_argument("--work", type=Path, default=Path(os.getenv("RUNNER_TEMP") or "/tmp") / "overlay")
+    a = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    tracker.log = logging.getLogger("collector")
+    tracker.TELEGRAM = tracker.Telegram.from_env()
+    ffmpeg = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit("ffmpeg nebyl nalezen")
+    remote = a.remote.rstrip("/")
+    jobs = list_jobs(remote)
+    if a.job in jobs:
+        jobs.remove(a.job)
+        jobs.insert(0, a.job)
+    if not jobs:
+        log.info("Fronta %s/%s je prázdná – není co dělat", remote, QUEUE)
+        return 0
+    log.info("Ve frontě: %s", ", ".join(jobs))
+    start, failed = time.monotonic(), 0
+    for name in jobs:
+        if time.monotonic() - start > TIME_BUDGET:
+            log.info("Došel čas – zbytek fronty zpracuje další běh")
+            break
+        if not await process(remote, name, a.work, ffmpeg):
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
