@@ -394,3 +394,12 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - **Pravidlo od Jakuba:** každou novou položku do „Co je nového“ nejdřív poslat Jakubovi ke schválení (potvrdí, přeformuluje,
   nebo nepřidávat). Bez schválení nic nepřidávat.
 - YouTube popis (29. 11.): na konci hashtagy `DEFAULT_YT_HASHTAGS` (#ShopaholicAdel #FashionAdel #AdellOfficial #AdelaPulcova #GalerieHanby #TikTokLive), u Shorts + #shorts; přepíše `YOUTUBE_HASHTAGS`.
+
+## Nahrávání na Drive: zaseknutí + dohrání po restartu (29. 11. 2026)
+- 29. 11. po LIVE viselo `rclone moveto` 220MB dílu přes hodinu a posílalo data dokola (8 GB odesláno), ručně stejný soubor
+  prošel za 32 s. `rclone_upload()` nově: průběh do logu každou minutu (`--stats 1m --stats-one-line`), `--timeout 2m`,
+  `--drive-chunk-size 16M`, celkový limit `max(UPLOAD_MIN_LIMIT=900 s, MB × 6 s)` → rclone se ukončí a zkusí znovu (3 pokusy).
+- `queue_overlay_job()` – založení úlohy pro overlay vytažené z `_finalize_upload` (použije ho i dohrání).
+- `resume_uploads()` – 30 s po startu sběrače (s `RECORD_UPLOAD`): pro každý `<base>.events.jsonl`, u kterého zůstala lokální MP4
+  (a žádné .ts), dohraje díly a události, díly už na Drivu (`rclone lsf`) přidá, vysílání dohledá podle času (±20 min)
+  a založí úlohu + spustí GitHub. Otestováno s falešným rclone (díl na Drivu + 2 lokální, zaseknutí → 3 pokusy).

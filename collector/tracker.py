@@ -796,41 +796,8 @@ class Recorder:
             return
         if not gh:
             return
-        top, totals, alltime = [], {}, []
-        if cfg.youtube and self.store is not None and self.stream_id is not None:
-            try:
-                top, totals = await self.store.stream_top(s, self.stream_id)
-            except Exception as ex:
-                log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", s, ex)
-        stats = {}
-        if self.store is not None and self.stream_id is not None:
-            try:
-                alltime = await self.store.alltime_before(s, self.stream_id)
-            except Exception as ex:
-                log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", s, ex)
-            try:
-                stats = await self.store.overlay_stats(s, self.stream_id)
-            except Exception as ex:
-                log.warning("@%s: statistiky pro overlay (rekord, nováčci) se nepodařilo načíst: %s", s, ex)
-        job = {"v": 1, "streamer": s, "base": self.base, "stream_id": self.stream_id,
-               "videos": work or uploaded, "events": events_remote,
-               "combine": self.base if len(work or uploaded) > 1 else None,
-               "cleanup": [f"_prace/{self.base}"] if work else [],
-               "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
-               "top": top, "totals": totals, "alltime": alltime, "stats": stats, "created": now_iso(), "attempts": 0}
-        name = f"{s}_{self.base}.json"
-        path = self.folder / name
-        try:
-            path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception as ex:
-            log.warning("@%s: úlohu pro overlay se nepodařilo uložit: %s", s, ex)
-            return
-        if not await rclone_upload(cfg, path, f"{cfg.upload}/_fronta/{name}", s):
-            notify(f"⚠️ <b>Úlohu pro overlay se nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
-                   f"<code>{tg_escape(name)}</code> zůstala v <code>{tg_escape(str(self.folder))}</code>")
-            return
-        log.info("@%s: úloha pro overlay ve frontě (%s/_fronta/%s)", s, cfg.upload, name)
-        await github_dispatch(name, cfg.upload)
+        await queue_overlay_job(cfg, self.store, s, self.base, self.stream_id, work or uploaded, events_remote,
+                                self.folder, cleanup=[f"_prace/{self.base}"] if work else [])
 
     async def _remux(self, part: Path, mp4: Path) -> Path | None:
         """Bezztrátový převod dílu .ts → .mp4 (v pracovní složce); .ts se po úspěchu smaže."""
@@ -846,6 +813,109 @@ class Recorder:
         mp4.unlink(missing_ok=True)
         log.warning("@%s: převod na MP4 se nepovedl, záznam zůstává jako %s", self.streamer, part)
         return None
+
+
+async def queue_overlay_job(cfg: RecordConfig, store: "Store | None", s: str, base: str, stream_id: int | None,
+                            videos: list[str], events_remote: str, folder: Path, cleanup: list[str] | None = None) -> bool:
+    """Založí úlohu pro overlay ve frontě <cíl>/_fronta/ na Drivu a spustí GitHub Actions.
+    videos = cesty na Drivu relativně k RECORD_UPLOAD (díly v pořadí)."""
+    top, totals, alltime, stats = [], {}, [], {}
+    if cfg.youtube and store is not None and stream_id is not None:
+        try:
+            top, totals = await store.stream_top(s, stream_id)
+        except Exception as ex:
+            log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", s, ex)
+    if store is not None and stream_id is not None:
+        try:
+            alltime = await store.alltime_before(s, stream_id)
+        except Exception as ex:
+            log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", s, ex)
+        try:
+            stats = await store.overlay_stats(s, stream_id)
+        except Exception as ex:
+            log.warning("@%s: statistiky pro overlay (rekord, nováčci) se nepodařilo načíst: %s", s, ex)
+    job = {"v": 1, "streamer": s, "base": base, "stream_id": stream_id,
+           "videos": videos, "events": events_remote,
+           "combine": base if len(videos) > 1 else None,
+           "cleanup": cleanup or [],
+           "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
+           "top": top, "totals": totals, "alltime": alltime, "stats": stats, "created": now_iso(), "attempts": 0}
+    name = f"{s}_{base}.json"
+    path = folder / name
+    try:
+        path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as ex:
+        log.warning("@%s: úlohu pro overlay se nepodařilo uložit: %s", s, ex)
+        return False
+    if not await rclone_upload(cfg, path, f"{cfg.upload}/_fronta/{name}", s):
+        notify(f"⚠️ <b>Úlohu pro overlay se nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
+               f"<code>{tg_escape(name)}</code> zůstala v <code>{tg_escape(str(folder))}</code>")
+        return False
+    log.info("@%s: úloha pro overlay ve frontě (%s/_fronta/%s)", s, cfg.upload, name)
+    await github_dispatch(name, cfg.upload)
+    return True
+
+
+def part_key(p: str) -> tuple:
+    """Pořadí dílů: <base>.mp4 / _dil1 první, pak _dil2, _dil3… (i _dil10 za _dil9)."""
+    m = re.search(r"_dil(\d+)\.mp4$", p)
+    return (int(m.group(1)) if m else 0, p)
+
+
+async def resume_uploads(cfg: RecordConfig, store: "Store | None") -> None:
+    """Po restartu sběrače: záznamy, které se nestihly nahrát na Drive (zůstala lokální MP4), dohraje
+    a založí pro ně úlohu pro overlay. Díly, které už na Drivu jsou, se jen přidají do úlohy."""
+    if not cfg.upload or not cfg.out_dir.exists():
+        return
+    for events in sorted(cfg.out_dir.glob("*/*.events.jsonl")):
+        folder, s = events.parent, events.parent.name
+        base = events.name[: -len(".events.jsonl")]
+        if any(folder.glob(f"{base}*.ts")):              # ještě se nahrává / nedokončený převod – nesahat
+            continue
+        local = sorted((p for p in folder.glob(f"{base}*.mp4") if "_overlay" not in p.stem and "_short" not in p.stem),
+                       key=lambda p: part_key(p.name))
+        if not local:
+            continue
+        log.info("@%s: nalezen nedokončený záznam %s (%s díl/y na Pi) – dohrávám na Drive", s, base, len(local))
+        remote_dir = f"{cfg.upload}/{s}"
+        done: list[str] = []
+        try:
+            r = await asyncio.create_subprocess_exec(cfg.rclone, "lsf", remote_dir, "--include", f"{base}*.mp4",
+                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                     creationflags=NO_WINDOW)
+            out, _ = await r.communicate()
+            done = [x.strip() for x in out.decode(errors="replace").splitlines() if x.strip()]
+        except Exception as ex:
+            log.debug("rclone lsf: %s", ex)
+        failed = []
+        for f in local:
+            if await rclone_upload(cfg, f, f"{remote_dir}/{f.name}", s):
+                done.append(f.name)
+            else:
+                failed.append(f.name)
+        events_remote = f"{s}/{events.name}"
+        if not await rclone_upload(cfg, events, f"{cfg.upload}/{events_remote}", s, keep=True):
+            failed.append(events.name)
+        if failed:
+            notify(f"⚠️ <b>Záznam se ani po restartu nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
+                   f"{tg_escape(', '.join(failed))}\nSoubory zůstaly na Raspberry – podrobnosti v logu sběrače.")
+            continue
+        if not cfg.remote_overlay:
+            continue
+        stream_id = None
+        if store is not None:                            # vysílání podle času začátku záznamu (±20 min)
+            try:
+                start = datetime.strptime(base[:16], "%Y-%m-%d_%H-%M").astimezone()
+                rows = await store.public_rpc("list_streams", p_streamer=s) or []
+                best = min(rows, key=lambda r: abs(datetime.fromisoformat(r["started_at"].replace("Z", "+00:00"))
+                                                   - start), default=None)
+                if best and abs(datetime.fromisoformat(best["started_at"].replace("Z", "+00:00")) - start) \
+                        < timedelta(minutes=20):
+                    stream_id = int(best["id"])
+            except Exception as ex:
+                log.warning("@%s: vysílání k záznamu %s se nepodařilo dohledat: %s", s, base, ex)
+        videos = [f"{s}/{n}" for n in sorted(set(done), key=part_key)]
+        await queue_overlay_job(cfg, store, s, base, stream_id, videos, events_remote, folder)
 
 
 async def media_info(ffmpeg: str, video: Path) -> dict:
@@ -907,26 +977,60 @@ async def concat_videos(ffmpeg: str, videos: list[Path], out: Path, streamer: st
     return None
 
 
-async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, keep: bool = False) -> bool:
-    """Nahraje soubor přes rclone (moveto = po ověření smaže lokální kopii, keep=True = copyto)."""
+UPLOAD_MIN_LIMIT = 900.0   # s – nejkratší limit na nahrání jednoho souboru (pak se rclone ukončí a zkusí znovu)
+
+
+async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, keep: bool = False,
+                        attempts: int = 3) -> bool:
+    """Nahraje soubor přes rclone (moveto = po ověření smaže lokální kopii, keep=True = copyto).
+    Průběh píše do logu každou minutu; když se přenos zasekne (celkový limit podle velikosti), rclone ukončí
+    a zkusí to znovu (29. 11.: nahrávání 220 MB viselo přes hodinu a posílalo data pořád dokola)."""
     size = src.stat().st_size / 1e6 if src.exists() else 0
-    log.info("@%s: nahrávám %s (%.1f MB) → %s…", streamer, src.name, size, dest)
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            cfg.rclone, "copyto" if keep else "moveto", str(src), dest,
-            "--retries", "5", "--low-level-retries", "20", "--drive-chunk-size", "32M", "-q",
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE, creationflags=NO_WINDOW)
-        _, err = await proc.communicate()
-    except Exception as ex:
-        log.warning("@%s: rclone se nepodařilo spustit: %s", streamer, ex)
-        return False
-    if proc.returncode != 0:
+    limit = max(UPLOAD_MIN_LIMIT, size * 6)              # s – i při ~170 kB/s by to stihl
+    err_tail: list[str] = []
+    for attempt in range(1, attempts + 1):
+        log.info("@%s: nahrávám %s (%.1f MB) → %s…%s", streamer, src.name, size, dest,
+                 f" (pokus {attempt}/{attempts})" if attempt > 1 else "")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                cfg.rclone, "copyto" if keep else "moveto", str(src), dest,
+                "--retries", "3", "--low-level-retries", "10", "--timeout", "2m", "--contimeout", "30s",
+                "--drive-chunk-size", "16M", "--log-level", "NOTICE",
+                "--stats", "1m", "--stats-one-line", "--stats-log-level", "NOTICE",
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE, creationflags=NO_WINDOW)
+        except Exception as ex:
+            log.warning("@%s: rclone se nepodařilo spustit: %s", streamer, ex)
+            return False
+        err_tail = []
+
+        async def read() -> None:
+            async for raw in proc.stderr:
+                line = raw.decode(errors="replace").strip()
+                if not line:
+                    continue
+                if "%" in line and ("ETA" in line or "/s" in line):   # průběh (jednou za minutu)
+                    log.info("@%s: nahrávání %s – %s", streamer, src.name, line.split(": ", 2)[-1][:120])
+                else:
+                    err_tail.append(line[-300:])
+                    del err_tail[:-8]
+
+        try:
+            await asyncio.wait_for(asyncio.gather(read(), proc.wait()), timeout=limit)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            log.warning("@%s: nahrávání %s se zaseklo (přes %.0f min) – ukončuji a zkusím znovu", streamer,
+                        src.name, limit / 60)
+            continue
+        if proc.returncode == 0:
+            log.info("@%s: nahráno na Drive: %s", streamer, dest)
+            return True
         log.warning("@%s: nahrání %s selhalo (rclone kód %s): %s", streamer, src.name, proc.returncode,
-                    err.decode(errors="replace").strip()[-500:])
-        return False
-    log.info("@%s: nahráno na Drive: %s", streamer, dest)
-    return True
+                    " | ".join(err_tail)[-500:])
+        if attempt < attempts:
+            await asyncio.sleep(30 * attempt)
+    return False
 
 
 GITHUB_API = "https://api.github.com"
@@ -2154,7 +2258,15 @@ async def run(usernames: list[str], interval: int) -> None:
     feed = [store.feed_writer()] if env_feed() else []
     if not feed:
         log.info("Živé dění pro web (komentáře, dary, duely) vypnuto (LIVE_FEED=0)")
-    await asyncio.gather(store.writer(), store.image_worker(), store.comment_writer(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed,
+    async def resume_later() -> None:                    # nedokončené nahrávání z minula (restart, pád)
+        await asyncio.sleep(30)
+        try:
+            await resume_uploads(rec_cfg, store)
+        except Exception as ex:
+            log.warning("Dohrání starých záznamů selhalo: %s", ex)
+
+    resume = [resume_later()] if rec_cfg and rec_cfg.upload else []
+    await asyncio.gather(store.writer(), store.image_worker(), store.comment_writer(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed, *resume,
                          weekly_visits_report(store),
                          youtube_sync(store, norm(os.getenv("YOUTUBE_STREAMER") or streamers[0])),
                          og_worker(store, streamers[0]),
