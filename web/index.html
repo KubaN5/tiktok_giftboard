@@ -13,7 +13,7 @@
   :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --fg:#e8eaed; --muted:#8b919c; --acc:#fe2c55; --acc2:#25f4ee;
           --strong:#fff; --soft:rgba(0,0,0,.35); --dash:rgba(255,255,255,.14); --tab:#2a1820; --panel:#12141a; --up:#4ade80; --down:#ff6b86;
           color-scheme:dark; }
-  :root[data-theme="light"] { --bg:#f3f4f7; --card:#fff; --line:#e1e4ea; --fg:#16181d; --muted:#626976; --acc:#e8194a; --acc2:#0aa8a3;
+  :root[data-theme="light"] { --bg:#e6e9ef; --card:#fff; --line:#c9cfd9; --fg:#14161b; --muted:#555c69; --acc:#e8194a; --acc2:#0aa8a3;
           --strong:#16181d; --soft:rgba(255,255,255,.75); --dash:rgba(0,0,0,.12); --tab:#ffe3ea; --panel:#f6f7f9; --up:#15934a; --down:#d6264d;
           color-scheme:light; }
   * { box-sizing:border-box; }
@@ -210,9 +210,19 @@
   .cov .okfold .row:first-of-type { border-top:1px solid var(--line); margin-top:8px; }
   :root[data-theme="light"] .cov .bad { color:#c2410c; } :root[data-theme="light"] .cov .ok { color:#15803d; }
   :root[data-theme="light"] .pill.on { color:#15803d; } :root[data-theme="light"] .pill.off, :root[data-theme="light"] .pill .rec { color:#d6264d; }
+  /* světlý vzhled: výraznější okraje, stíny bloků a tónovaná hlavička tabulky */
+  :root[data-theme="light"] .stat, :root[data-theme="light"] table, :root[data-theme="light"] .cov, :root[data-theme="light"] .ho,
+  :root[data-theme="light"] .hero, :root[data-theme="light"] .lp { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
+  :root[data-theme="light"] .hero { border-color:#b9c0cc; }
+  :root[data-theme="light"] thead th { background:#eef1f6; color:#3f4652; font-weight:600; border-bottom:1px solid var(--line); }
+  :root[data-theme="light"] select, :root[data-theme="light"] button, :root[data-theme="light"] .search input,
+  :root[data-theme="light"] .range input { border-color:#bcc3ce; }
+  :root[data-theme="light"] .dd-st div, :root[data-theme="light"] .dd-gi { background:#f1f3f7; }
+  :root[data-theme="light"] .hos h2, :root[data-theme="light"] .cov h2 { color:#0f1115; }
+  :root[data-theme="light"] .rank.r1 { color:#c48a00; } :root[data-theme="light"] .rank.r2 { color:#6f7a87; } :root[data-theme="light"] .rank.r3 { color:#a8601f; }
   :root[data-theme="light"] .gapnote { background:#fff4e8; border-color:#f0b67a; color:#8a4a10; }
-  :root[data-theme="light"] .hero { background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.16), transparent 55%),
-                     radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.18), transparent 55%), var(--card); }
+  :root[data-theme="light"] .hero { background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.24), transparent 55%),
+                     radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.28), transparent 55%), var(--card); }
   :root[data-theme="light"] .av-s { background:linear-gradient(145deg,#e4e7ec,#cfd4db); color:#4a505b; }
   /* přepínač vzhledu */
   .themebtn { position:absolute; top:12px; right:12px; z-index:2; width:36px; height:36px; padding:0; border-radius:50%; cursor:pointer;
