@@ -513,8 +513,8 @@ class Ass:
         self.chapters: list[dict] = []                   # kapitoly pro YouTube {t, title, prio}
         self.stats: dict = {}                            # rekord, nováčci (od sběrače)
         self.new_ids: set[str] = set()
-        self.assets: dict[str, Path] = {}                # výsledek duelu → obrázek / GIF
-        self.asset_spans: dict[str, list] = {}           # výsledek → [(od, do, x, y, š, v)]
+        self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
+        self.asset_spans: dict[Path, list] = {}          # soubor → [(od, do, x, y, š, v)]
         self.slots: list[tuple[float, float]] = []       # obsazené časy oznámení uprostřed
         self.totals_final: dict[str, dict] = {}          # dárci vysílání na konci (závěrečná karta)
         self.battle_results: list[dict] = []
@@ -992,19 +992,20 @@ def build_center(ass: Ass, video_end: float) -> None:
                                  f" ({num(m['total'])} mincí)", "prio": m["prio"]})
 
 
-def find_assets() -> dict[str, Path]:
-    """Obrázek / GIF / krátké video pro konec duelu: vyhra.*, prohra.*, remiza.* v OVERLAY_ASSETS
-    (výchozí collector/assets). Na GitHubu je render_job stáhne z <cíl>/_assety na Drivu."""
+def find_assets() -> dict[str, list[Path]]:
+    """Obrázky / GIFy / krátká videa pro konec duelu v OVERLAY_ASSETS (výchozí collector/assets; na GitHubu je
+    render_job stáhne z <cíl>/_assety na Drivu): vyhra.*, vyhra1.*, vyhra2.* … (stejně prohra*, remiza*).
+    Když je jich víc, po každém duelu se vybere náhodně."""
     folder = Path(os.getenv("OVERLAY_ASSETS") or Path(__file__).resolve().with_name("assets"))
-    out: dict[str, Path] = {}
+    out: dict[str, list[Path]] = {}
     if not folder.is_dir():
         return out
     for res, name in ASSET_NAMES.items():
-        for ext in ASSET_EXT:
-            f = folder / f"{name}{ext}"
-            if f.exists() and f.stat().st_size > 0:
-                out[res] = f
-                break
+        pat = re.compile(rf"^{name}[ _\-]*\d*$", re.I)
+        files = sorted(f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in ASSET_EXT
+                       and pat.match(unicodedata.normalize("NFC", f.stem)) and f.stat().st_size > 0)
+        if files:
+            out[res] = files
     return out
 
 
@@ -1034,6 +1035,9 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         return
     px, py, pw, ph = ass.geo.board
     windows = []
+    import random
+    rng = random.Random(int(ass.battle_results[0]["start"]) if ass.battle_results else 0)   # stejné při opakování
+    decks: dict[str, list[Path]] = {}                    # zamíchaný balíček – opakuje se až po vystřídání všech
     for i, b in enumerate(ass.battle_results):
         res = {True: "win", False: "lose", None: "draw"}[b["won"]]
         if res not in ass.assets or not b.get("finish"):
@@ -1056,13 +1060,16 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         if b.get("opp"):
             ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + ph - 34})\fs24\c&HAAAAAA&{fade}}}"
                                     rf"duel s @{clean(b['opp'], 28)}", 11)
-        size = asset_size(ass.assets[res])
+        if not decks.get(res):
+            decks[res] = rng.sample(ass.assets[res], len(ass.assets[res]))
+        pick = decks[res].pop()
+        size = asset_size(pick)
         if not size:
             continue
         bx, by, bw, bh = px + 20, py + 150, pw - 40, ph - 150 - 70
         k = min(bw / size[0], bh / size[1])
         dw, dh = even(size[0] * k), even(size[1] * k)
-        ass.asset_spans.setdefault(res, []).append((s0 + 0.15, s1 - 0.15, bx + (bw - dw) // 2, by + (bh - dh) // 2, dw, dh))
+        ass.asset_spans.setdefault(pick, []).append((s0 + 0.15, s1 - 0.15, bx + (bw - dw) // 2, by + (bh - dh) // 2, dw, dh))
     if ass.pics:
         ass.pics.cut(windows)                            # profilovky žebříčku pod kartou schovat
 
@@ -1462,7 +1469,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     if not geo.short:
         ass.assets = find_assets()
         if ass.assets:
-            print("Obrázky po duelu: " + ", ".join(f"{k} = {v.name}" for k, v in ass.assets.items()))
+            print("Obrázky po duelu: " + "; ".join(f"{k} = {', '.join(f.name for f in v)}" for k, v in ass.assets.items()))
 
     def vt(t: float) -> float:
         return t - t0 + delay - offset
@@ -1677,9 +1684,9 @@ def main() -> None:
             cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
             layers.append({"idx": idx, "x": 0, "y": 0, "enable": fx_spans})
             idx += 1
-        for res, spans_ in ass.asset_spans.items():      # obrázek / GIF Adél po duelu (přes kartu s výsledkem)
+        for path, spans_ in ass.asset_spans.items():     # obrázek / GIF Adél po duelu (přes kartu s výsledkem)
             _, _, x, y, dw, dh = spans_[0]
-            cmd += asset_input(ass.assets[res])
+            cmd += asset_input(path)
             layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1) for s0, s1, *_ in spans_]})
             idx += 1
         cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro), "-map", "[out]"]

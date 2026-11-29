@@ -384,3 +384,5 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   `YouTube/<účet>_<base>_short.mp4` + `.txt` (#shorts) + Telegram.
 - Otestováno: syntetické video s duelem, velkými dary, nováčky, rekordem a GIFem; celé `render_overlays` (JobStore jako
   na GitHubu) → overlay + .txt s kapitolami + short + zprávy. **Na ostrém záznamu zatím ne.**
+- Víc variant (29. 11.): `vyhra1.mp4`, `vyhra2.gif`, `vyhra 3.png` … (název + volitelně číslo) – po každém duelu náhodně,
+  zamíchaný balíček (opakuje se až po vystřídání všech), seed = začátek prvního duelu (opakovaná výroba dá stejný výběr).
