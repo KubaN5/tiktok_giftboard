@@ -195,16 +195,21 @@ def part_start(events: list[dict], video: Path) -> float:
     sys.exit("Nevím, kdy video začalo (chybí záznam 'part' v událostech). Použij --start-time.")
 
 
-def gifts_from_db(streamer: str, t0: float, duration: float) -> list[dict]:
-    """Dary ze Supabase pro časový úsek videa (pro záznamy pořízené před ukládáním událostí)."""
-    import httpx
-    from datetime import timezone
+def load_env() -> None:
+    """Hodnoty z collector/.env (když overlay.py běží ručně, ne ze sběrače) – nepřepisuje už nastavené."""
     env = Path(__file__).resolve().with_name(".env")
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def gifts_from_db(streamer: str, t0: float, duration: float) -> list[dict]:
+    """Dary ze Supabase pro časový úsek videa (pro záznamy pořízené před ukládáním událostí)."""
+    import httpx
+    from datetime import timezone
+    load_env()
     url, key = os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_SECRET_KEY")
     if not url or not key or key == "sb_secret_...":
         sys.exit("--from-db potřebuje SUPABASE_URL a SUPABASE_SECRET_KEY v collector/.env")
@@ -257,6 +262,115 @@ def rrect(w: float, h: float, r: float) -> str:
 
 
 AVATAR_COLORS = ["&H7A5CFF&", "&HE0A33D&", "&H5BC86B&", "&HD86FD6&", "&H3FB3FF&", "&HB07BFF&", "&H6BD4F5&"]
+
+
+# ---------------------------------------------------------------- obrázky: profilovky jako vrstva PNG nad titulky
+# ASS (libass) obrázky kreslit neumí. Profilovky se proto předkreslí do průhledných PNG (jeden obrázek na každý stav
+# žebříčku), ffmpeg je přečte jako sekvenci (concat demuxer s délkami) a položí přes hotové titulky. Pod každou
+# profilovkou zůstává barevné kolečko s iniciálou z titulků – když fotka chybí, je vidět to.
+def avatar_base() -> str | None:
+    """Kde jsou profilovky: veřejný bucket avatars v Supabase (avatars/<user_id>), sběrač je tam nahrává."""
+    base = (os.getenv("OVERLAY_AVATAR_BASE") or "").strip()
+    if base:
+        return base.rstrip("/") + "/"
+    url = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+    return f"{url}/storage/v1/object/public/avatars/" if url else None
+
+
+def fetch_avatars(uids: list[str]) -> dict:
+    """Stáhne profilovky (PIL obrázky) podle user_id; co chybí nebo nejde stáhnout, se vynechá."""
+    base = avatar_base()
+    uids = sorted({u for u in uids if u and u.isdigit()})
+    if not base or not uids or os.getenv("OVERLAY_AVATARS", "1").strip().lower() in ("0", "off", "no", "ne"):
+        return {}
+    try:
+        import httpx
+        from PIL import Image
+    except ImportError as ex:
+        print(f"Profilovky přeskočeny (chybí {ex.name}) – v žebříčku zůstanou iniciály.")
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+
+    def get(uid: str):
+        try:
+            r = httpx.get(base + uid, timeout=15, follow_redirects=True)
+            if r.status_code != 200 or not r.content:
+                return uid, None
+            im = Image.open(BytesIO(r.content))
+            im.load()
+            return uid, im.convert("RGB")
+        except Exception:
+            return uid, None
+
+    with ThreadPoolExecutor(8) as pool:
+        got = {u: im for u, im in pool.map(get, uids) if im is not None}
+    print(f"Profilovky: {len(got)} z {len(uids)} dárců")
+    return got
+
+
+def round_avatar(im, size: int):
+    """Čtvercový výřez fotky jako kolečko (vyhlazený okraj: maska kreslená 4× větší)."""
+    from PIL import Image, ImageDraw
+    w, h = im.size
+    side = min(w, h)
+    sq = im.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2)).resize((size, size), Image.LANCZOS)
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+    out = sq.convert("RGBA")
+    out.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return out
+
+
+class Pics:
+    """Obrázky v jednom obdélníku snímku (box = x, y, š, v) v čase: [(od, do, x, y, klíč, obrázek)]."""
+
+    def __init__(self, box: tuple[int, int, int, int]):
+        self.box, self.items = box, []
+        self._round: dict[tuple, object] = {}
+
+    def avatar(self, start: float, end: float, x: int, y: int, uid: str, photo, size: int) -> None:
+        key = (uid, size)
+        if key not in self._round:
+            self._round[key] = round_avatar(photo, size)
+        self.items.append((start, end, x - self.box[0], y - self.box[1], key, self._round[key]))
+
+    def write(self, folder: Path, end: float) -> Path | None:
+        """Vyrobí PNG pro každý stav a seznam pro concat demuxer; None, když není co kreslit."""
+        items = [it for it in self.items if it[1] > 0 and it[0] < end]
+        if not items:
+            return None
+        from PIL import Image
+        cuts = sorted({0.0, end, *(min(max(it[0], 0.0), end) for it in items), *(min(max(it[1], 0.0), end) for it in items)})
+        segs: list[list] = []                            # [od, do, klíč stavu]
+        for a, b in zip(cuts, cuts[1:]):
+            if b - a < 0.001:
+                continue
+            state = tuple(sorted((it[2], it[3], it[4]) for it in items if it[0] < b and it[1] > a))
+            if segs and segs[-1][2] == state:
+                segs[-1][1] = b
+            else:
+                segs.append([a, b, state])
+        files: dict[tuple, str] = {}
+        lookup = {(it[2], it[3], it[4]): it[5] for it in items}
+        for _, _, state in segs:
+            if state in files:
+                continue
+            img = Image.new("RGBA", (self.box[2], self.box[3]), (0, 0, 0, 0))
+            for x, y, key in state:
+                pic = lookup[(x, y, key)]
+                img.alpha_composite(pic, (x, y))
+            name = f"pic{len(files):05d}.png"
+            img.save(folder / name, compress_level=1)
+            files[state] = name
+        lst = folder / "pics.txt"
+        lines = ["ffconcat version 1.0"]
+        for a, b, state in segs:
+            lines += [f"file {files[state]}", f"duration {b - a:.3f}"]
+        lines.append(f"file {files[segs[-1][2]]}")       # poslední obrázek ještě jednou (jinak se jeho délka nepočítá)
+        lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"Obrázková vrstva: {len(files)} různých stavů, {len(segs)} změn")
+        return lst
 
 
 # ---------------------------------------------------------------- stavba titulků
@@ -312,6 +426,8 @@ class Ass:
     def __init__(self, geo: Geo):
         w, h = geo.cw, geo.ch
         self.geo, self.w, self.h, self.lines = geo, w, h, []
+        self.avatars: dict = {}                          # user_id → fotka (PIL)
+        self.pics = Pics(geo.board)                      # profilovky v žebříčku vlevo
         u = geo.u
         self.u = u
         o, s = max(1, round(2 * u)), max(1, round(1 * u))
@@ -466,6 +582,9 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         col = AVATAR_COLORS[sum(map(ord, d["key"])) % len(AVATAR_COLORS)]
         ass.shape(start, end, ax, cy - av // 2, rrect(av, av, av / 2), col, layer=2)
         ass.add(start, end, "Text", rf"{{\an5\pos({ax + av // 2},{cy})\b1\fs22}}{initial(d['who'])}", 3)
+        photo = ass.avatars.get(d["key"])
+        if photo is not None:                           # fotka přes kolečko s iniciálou (vrstva PNG nad titulky)
+            ass.pics.avatar(start, end, ax, cy - av // 2, d["key"], photo, av)
         cnt = num(d["coins"])
         cnt_w = text_w(cnt, fs_cnt, True)
         ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy})\b1\fs{fs_cnt}\c&H4AD5FF&}}{cnt}", 3)
@@ -879,9 +998,13 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
 
 
 def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: float, offset: float = 0.0,
-              alltime: list[dict] | None = None) -> str:
+              alltime: list[dict] | None = None, avatars: bool = True) -> Ass:
     streamer = next((e.get("streamer") for e in events if e.get("type") == "meta"), "") or ""
     ass = Ass(geo)
+    if avatars:                                          # dárci z videa + celkové top 3 před vysíláním
+        uids = [str(e.get("uid") or "") for e in events if e.get("type") == "gift"]
+        uids += [str(r.get("user_id") or "") for r in (alltime or [])[:3]]
+        ass.avatars = fetch_avatars(uids)
 
     def vt(t: float) -> float:
         return t - t0 + delay - offset
@@ -893,10 +1016,10 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
-    return ass.dump()
+    return ass
 
 
-def compose_graph(geo: Geo) -> str:
+def compose_graph(geo: Geo, pics: tuple[int, int] | None = None) -> str:
     """filter_complex: pozadí 1920×1080, na něm video (mimo co-host) a výřezy s okny (během co-hostu), pak titulky."""
     groups: list[tuple[tuple, tuple, list]] = []         # (výřez, kam, [(od, do)])
     for s, e, box, dest in geo.crops:
@@ -919,7 +1042,11 @@ def compose_graph(geo: Geo) -> str:
     parts.append(f"[bg][v0]overlay=x={vx}:y={vy}:shortest=1{hide}[o0]")
     for i, (_, dest, lst) in enumerate(groups, 1):
         parts.append(f"[o{i - 1}][c{i}]overlay=x={dest[0]}:y={dest[1]}:enable='{spans(lst)}'[o{i}]")
-    parts.append(f"[o{n}]ass=overlay.ass[out]")
+    if pics:                                             # profilovky (vstup 1 = sekvence PNG) až přes titulky
+        parts.append(f"[o{n}]ass=overlay.ass[t]")
+        parts.append(f"[t][1:v]overlay=x={pics[0]}:y={pics[1]}:shortest=1:eof_action=repeat[out]")
+    else:
+        parts.append(f"[o{n}]ass=overlay.ass[out]")
     return ";".join(parts)
 
 
@@ -947,6 +1074,7 @@ def main() -> None:
     p.add_argument("--ffmpeg")
     a = p.parse_args()
 
+    load_env()                                           # SUPABASE_URL → profilovky (veřejný bucket avatars)
     video = a.video.resolve()
     if not video.exists():
         sys.exit(f"Video nenalezeno: {video}")
@@ -991,7 +1119,8 @@ def main() -> None:
             alltime = json.loads(a.alltime.read_text(encoding="utf-8"))
         except (OSError, ValueError) as ex:
             print(f"Celkový žebříček se nepodařilo načíst ({ex}) – jen žebříček vysílání.")
-    ass_text = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime)
+    ass = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime, avatars=not a.ass_only)
+    ass_text = ass.dump()
     counts = {k: sum(1 for e in events if e.get("type") == k) for k in ("gift", "comment", "battle", "score")}
     crop_s = sum(e - s for s, e, _, _ in geo.crops)
     print(f"Události: {counts['gift']} darů, {counts['comment']} komentářů, "
@@ -1024,7 +1153,13 @@ def main() -> None:
         # znovu, setpts začne od nuly (N=0, STARTPTS) a všechny další snímky zahodí jako „pozdě“ – obraz skončil.
         # Takhle filtry zůstanou, scale si každý snímek sám zmenší/doplní na pevný rozměr w×h.
         # Složení snímku 1920×1080 (pozadí, video / výřez co-hostu, titulky) viz compose_graph().
-        cmd += ["-reinit_filter", "0", "-i", str(video), "-filter_complex", compose_graph(geo), "-map", "[out]"]
+        out_len = (lead + 60) if a.frame is not None else (a.duration or max(duration - offset, 0.0))
+        # vrstva radši o hodinu delší než video (délka z ffprobe nemusí sedět) – overlay končí s videem (shortest=1)
+        pics = ass.pics.write(Path(tmp), out_len + 3600) if ass.avatars else None
+        cmd += ["-reinit_filter", "0", "-i", str(video)]
+        if pics:
+            cmd += ["-f", "concat", "-safe", "0", "-i", str(pics)]
+        cmd += ["-filter_complex", compose_graph(geo, ass.pics.box[:2] if pics else None), "-map", "[out]"]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
         else:

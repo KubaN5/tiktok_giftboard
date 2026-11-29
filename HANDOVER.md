@@ -343,3 +343,15 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   gifts, battles, donor_comments, coverage, pole v collectors a collector_tokens; data pod novým jménem sloučí.
   Pak `STREAMERS=nové` v `.env` + restart. Staré odkazy `?u=staré` přestanou fungovat (obrázek `og/staré.png` zůstane ve Storage).
 - Otestováno: jednotkové testy AccountHealth, `watch()` s falešným TikTokLive klientem, SQL na lokálním Postgres 16.
+
+## Overlay: profilovky v žebříčku (29. 11. 2026)
+- ASS obrázky neumí → `Pics` v `overlay.py` předkreslí profilovky do průhledných PNG (jeden obrázek na stav žebříčku,
+  oblast `geo.board`), ffmpeg je čte jako 2. vstup (`-f concat`, `pics.txt` s délkami) a `overlay` je položí **přes** titulky.
+  Pod fotkou zůstává kolečko s iniciálou z ASS → když fotka chybí (404), je vidět iniciála.
+- Fotky: veřejný bucket `avatars/<user_id>` (`SUPABASE_URL` z prostředí / `.env`, nebo `OVERLAY_AVATAR_BASE`); stahuje se
+  dárce z videa + celkové top 3 (8 vláken). `OVERLAY_AVATARS=0` vypne. GitHub Actions: `SUPABASE_URL` ve workflow (var nebo
+  výchozí adresa projektu), `pip install pillow`.
+- Vrstva je o 3600 s delší než video, overlay má `shortest=1` (délka z ffprobe nemusí sedět).
+- Bubliny darů ve videu a komentáře zatím s iniciálami (animace posunu by s PNG vrstvou nešla jednoduše).
+- Otestováno: syntetické video 720×1280 + události (12 dárců, 2 bez fotky), lokální HTTP místo Supabase; snímek, úsek
+  `--start/--duration`, celé video (délka sedí), bez profilovek, `--ass-only`. **Na ostrém záznamu zatím ne.**
