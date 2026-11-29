@@ -1376,6 +1376,16 @@ def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
     return min(stop, video_end, nxt["start"] if nxt is not None else stop)
 
 
+def duel_view_end(crops: list[tuple], t: float, gap: float = 3.0) -> float:
+    """Do kdy (s výstupu) jsou od času t na obraze okna co-hostu / duelu (navazující úseky s mezerou do gap s).
+    Když v čase t okna nejsou, vrátí t."""
+    end = t
+    for s, e, *_ in sorted(crops, key=lambda c: c[0]):
+        if s - gap <= end < e + gap and e > end:
+            end = e
+    return end if end > t else t
+
+
 def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float) -> None:
     u = ass.u
     bh = round(30 * u)
@@ -1383,7 +1393,17 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
     PINK_C, BLUE_C = "&H552CFE&", "&HF6B34F&"            # #FE2C55, #4FB3F6
     for i, b in enumerate(battles):
         stop = battle_window(b, battles[i + 1] if i + 1 < len(battles) else None, video_end)
+        # vítězné kolo jen dokud jsou na obraze okna duelu: po odpojení soupeře pruh, skóre a WIN/LOSE zmizí
+        # (29. 11.: duel skončil a pruh visel přes obraz Adél samotné až do konce videa – RESULT_HOLD 180 s).
+        # Když se okna v tomhle videu nenašla vůbec, zůstane pevná doba.
+        if b["finish"] and ass.geo.crops:
+            cut = duel_view_end(ass.geo.crops, max(vt(b["finish"]), 0.0))
+            if cut < vt(stop):
+                stop = max(b["finish"], stop + (cut - vt(stop)))
         s0, s1 = vt(b["start"]), vt(stop)
+        if os.getenv("OVERLAY_DEBUG"):
+            print(f"Duel {i + 1}: začátek {s0:.1f} s, konec {vt(b['finish']) if b['finish'] else None} s, "
+                  f"pruh do {s1:.1f} s; okna duelu: {[(round(c[0], 1), round(c[1], 1)) for c in ass.geo.crops]}")
         for probe_t in (s0 + min(10.0, max(s1 - s0, 0) / 2), max(s0, 0.0) + 0.5, s0 + 1.0):
             (rx, ry, rw, rh), cropped = ass.geo.at(probe_t)
             if cropped:
