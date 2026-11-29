@@ -59,6 +59,7 @@
   @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
   .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   select, button { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+  .tabs { flex:1 1 auto; } .tabs button { flex:1 1 auto; } #stream { flex:1 1 210px; }   /* řádek filtrů až k pravému okraji */
   .tabs button.on { border-color:var(--acc); color:var(--strong); background:var(--tab); }
   .range[hidden], select[hidden] { display:none; }
   .range label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
@@ -66,10 +67,10 @@
                  font:inherit; }
   main { max-width:900px; margin:auto; padding:8px 20px 40px; }
   .stats { display:flex; gap:10px; margin:12px 0; flex-wrap:wrap; }
-  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }
+  .stat { flex:1 1 130px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }   /* roztáhnou se na celou šířku */
   .stat b { display:block; font-size:20px; }
   .stat small { color:var(--muted); }
-  .stat-top { min-width:170px; } .stat-top b { display:flex; align-items:center; gap:5px; }
+  .stat-top { min-width:170px; flex:1.7 1 250px; } .stat-top b { display:flex; align-items:center; gap:5px; }
   .stat-top .sub { display:block; color:var(--muted); font-size:12px; margin-top:1px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stat-top .sub a { color:var(--fg); text-decoration:none; }
   .stat-top { position:relative; padding-right:96px; }
