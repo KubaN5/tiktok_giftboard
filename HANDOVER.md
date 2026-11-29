@@ -403,3 +403,4 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - `resume_uploads()` – 30 s po startu sběrače (s `RECORD_UPLOAD`): pro každý `<base>.events.jsonl`, u kterého zůstala lokální MP4
   (a žádné .ts), dohraje díly a události, díly už na Drivu (`rclone lsf`) přidá, vysílání dohledá podle času (±20 min)
   a založí úlohu + spustí GitHub. Otestováno s falešným rclone (díl na Drivu + 2 lokální, zaseknutí → 3 pokusy).
+- Pak (29. 11. večer): stejná smyčka i u dohrávání – soubor 100 %, ~1–2 min ticho, znovu od nuly. Změna: `copyto` + smazání na Pi až po úspěchu (místo `moveto`), výchozí velikost kousků (jako ruční test, který prošel), `--timeout 5m`, chyby hned do logu, při zaseknutí i poslední chyby rclone.

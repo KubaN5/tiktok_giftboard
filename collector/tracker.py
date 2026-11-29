@@ -993,9 +993,9 @@ async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, 
                  f" (pokus {attempt}/{attempts})" if attempt > 1 else "")
         try:
             proc = await asyncio.create_subprocess_exec(
-                cfg.rclone, "copyto" if keep else "moveto", str(src), dest,
-                "--retries", "3", "--low-level-retries", "10", "--timeout", "2m", "--contimeout", "30s",
-                "--drive-chunk-size", "16M", "--log-level", "NOTICE",
+                cfg.rclone, "copyto", str(src), dest,           # smazání na Pi až po úspěchu (níž), ne moveto
+                "--retries", "3", "--low-level-retries", "10", "--timeout", "5m", "--contimeout", "30s",
+                "--log-level", "NOTICE",
                 "--stats", "1m", "--stats-one-line", "--stats-log-level", "NOTICE",
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE, creationflags=NO_WINDOW)
@@ -1022,11 +1022,16 @@ async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, 
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
-            log.warning("@%s: nahrávání %s se zaseklo (přes %.0f min) – ukončuji a zkusím znovu", streamer,
-                        src.name, limit / 60)
+            log.warning("@%s: nahrávání %s se zaseklo (přes %.0f min) – ukončuji a zkusím znovu%s", streamer,
+                        src.name, limit / 60, (": " + " | ".join(err_tail)[-500:]) if err_tail else "")
             continue
         if proc.returncode == 0:
             log.info("@%s: nahráno na Drive: %s", streamer, dest)
+            if not keep:
+                try:
+                    src.unlink()
+                except OSError as ex:
+                    log.warning("@%s: %s je na Drivu, ale na Pi ho nejde smazat: %s", streamer, src.name, ex)
             return True
         log.warning("@%s: nahrání %s selhalo (rclone kód %s): %s", streamer, src.name, proc.returncode,
                     " | ".join(err_tail)[-500:])
