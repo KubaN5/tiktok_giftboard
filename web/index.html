@@ -140,7 +140,22 @@
   .sec h2 { margin:0 0 2px; font-family:var(--display); font-size:19px; font-weight:900; letter-spacing:-.01em; }
   .sec .hint { color:var(--muted); font-size:13px; }
   :root[data-theme="light"] .sec h2 { color:#0f1115; }
-  .sec + .cov { margin-top:10px; }
+  .mon-now { margin-top:10px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:11px 14px;
+             font-size:14px; line-height:1.5; }
+  .mon-now .live { margin-left:0; margin-right:6px; }
+  .mon-now .ok { color:var(--up); } .mon-now .bad { color:var(--down); }
+  .mon-stats { display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; margin-top:10px; }
+  .mon-stats div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 12px; min-width:0; }
+  .mon-stats b { display:block; font-size:19px; font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .mon-stats small { color:var(--muted); font-size:12px; }
+  .mon-stats b .coin { margin-right:5px; vertical-align:-2px; }
+  .mon-cap { color:var(--muted); font-size:12px; margin:12px 0 0; }
+  @media (max-width:560px) { .mon-stats { grid-template-columns:1fr 1fr; } .mon-stats div:first-child { grid-column:1 / -1; } }
+  .news ul { margin:4px 0 0; padding:0; list-style:none; }
+  .news li { padding:6px 0; border-top:1px solid var(--line); font-size:14px; }
+  .news li:first-child { border-top:0; }
+  .news time { display:inline-block; min-width:52px; color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; }
+  :root[data-theme="light"] .mon-now, :root[data-theme="light"] .mon-stats div { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
   .cov { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
   .cov h2 { margin:0 0 4px; font-size:16px; }
   .cov .hint { color:var(--muted); font-size:12px; margin-bottom:8px; }
@@ -439,11 +454,18 @@
   <div class="sec" id="mon">
     <h2>📡 Monitoring</h2>
     <div class="hint">Technický přehled pro kontrolu – jestli sběrač při vysílání běžel a nechybí dary.</div>
+    <div class="mon-now" id="mon-now">Načítám…</div>
+    <p class="mon-cap" id="mon-cap">Zachyceno od 24. 11. 2026</p>
+    <div class="mon-stats" id="mon-stats"></div>
   </div>
   <section class="cov" id="cov">
     <h2>Výpadky sběru</h2>
     <div class="hint">Kdy během vysílání sběrač nesbíral (pád PC, výpadek internetu, pozdní spuštění) – dary z té doby chybí. Řídí se zvoleným obdobím nebo vysíláním. Zelená = sbíralo se, červená = výpadek (od 1 min).</div>
     <div id="covlist"></div>
+  </section>
+  <section class="cov news" id="news">
+    <h2>Co je nového</h2>
+    <ul id="news-list"></ul>
   </section>
   <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = mince, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/minci, aktuální kurz) – před daní a poplatky.</p>
     <p class="meta">Data sbíráme od <b>24. 11. 2026</b><br>Kontakt: <a id="mail" href="#">e-mail</a><span id="ver"></span></p></footer>
@@ -616,11 +638,56 @@ function renderCoverage(streams) {
   }
 }
 
+// ---------------------------------------------------------------- Monitoring: stav teď, kolik dat máme, co je nového
+let collectors = null, allTot = null, allTotAt = 0, allTotFor = "";
+// Novinky na webu pro návštěvníky (nejnovější nahoře, ukazuje se prvních 5) – doplnit při každé viditelné změně
+const CHANGES = [
+  ["29. 11.", "Monitoring: jestli Adél vysílá, jestli sběr běží a kolik dat už máme"],
+  ["29. 11.", "Síň hanby: nová dlaždice Nejlepší debut"],
+  ["29. 11.", "Komentáře dárců – odkaz 💬 u dárce v žebříčku"],
+  ["29. 11.", "Detail dárce po kliknutí, profilovky, posun v žebříčku a štítek NOVÁČEK"],
+  ["29. 11.", "Světlý vzhled – přepínač vpravo nahoře"],
+  ["25. 11.", "Živé vysílání přímo na webu (filtr Poslední LIVE)"],
+];
+function renderNews() {
+  const html = CHANGES.slice(0, 5).map(([d, t]) => `<li><time>${esc(d)}</time>${esc(t)}</li>`).join("");
+  if ($("#news-list").innerHTML !== html) $("#news-list").innerHTML = html;
+}
+async function renderMonitor(s, streams) {
+  const cur = streams.find(x => !x.ended_at), last = streams.find(x => x.ended_at);
+  const on = (collectors || []).filter(c => c.online);
+  const catching = on.some(c => (c.live || []).includes(s));
+  let html;
+  if (cur) {
+    const since = (Date.now() - new Date(cur.started_at).getTime()) / 1000;
+    html = `<span class="live">LIVE</span><b>Adél právě vysílá</b> · od ${hm(cur.started_at)} (${dur(since)}) · `
+      + (catching || on.length ? '<span class="ok">✓ dary se zapisují</span>'
+                               : '<span class="bad">⚠️ sběr teď neběží – dary se nezapisují</span>');
+  } else {
+    html = "<b>Teď nevysílá</b>" + (last ? ` · naposledy ${dayTime(last.started_at)}–${hm(last.ended_at)}`
+      + ` (${dur((new Date(last.ended_at) - new Date(last.started_at)) / 1000)})` : "") + " · "
+      + (collectors === null ? "" : on.length ? '<span class="ok">✓ sběr je připravený na další LIVE</span>'
+                                              : '<span class="bad">⚠️ sběr je teď offline</span>');
+  }
+  if ($("#mon-now").innerHTML !== html) $("#mon-now").innerHTML = html;
+  if (s !== allTotFor || Date.now() - allTotAt > 60000) {          // souhrn za celou dobu stačí obnovit jednou za minutu
+    try { allTot = (await rpc("leaderboard_totals", { p_streamer: s, p_period: "all" }))[0] || {}; allTotAt = Date.now(); allTotFor = s; }
+    catch (e) { console.warn(e); }
+  }
+  const secs = streams.reduce((a, x) => a + ((x.ended_at ? new Date(x.ended_at) : Date.now()) - new Date(x.started_at)) / 1000, 0);
+  const t = allTot || {};
+  const tiles = [[fmt(streams.length), "vysílání"], [dur(secs), "délka vysílání"], [fmt(t.gifts), "darů"],
+                 [`<i class="coin" aria-hidden="true"></i>${fmt(t.diamonds)}`, "mincí"], [fmt(t.donors), "dárců"]];
+  const sh = tiles.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join("");
+  if ($("#mon-stats").innerHTML !== sh) $("#mon-stats").innerHTML = sh;
+}
+
 // Stav sběračů (heartbeat každých 30 s; online = zpráva za poslední 2 min)
 async function loadCollectors() {
   const box = $("#collectors");
   let list;
   try { list = await rpc("collector_status"); } catch (e) { console.warn(e); box.innerHTML = ""; return; }
+  collectors = list;
   if (!list.length) { box.innerHTML = '<span class="pill">Sběrač zatím nehlásil stav</span>'; return; }
   box.innerHTML = list.map(c => {
     const name = `Sběrač <b>${esc(c.name)}</b>`;
@@ -1141,6 +1208,8 @@ async function refresh() {
     localStorage.setItem("streamer", s);
     const streams = await loadStreams();
     renderCoverage(streams);
+    renderMonitor(s, streams);
+    renderNews();
     renderLive(s, streams);
     const live = streams.some(x => !x.ended_at);
     $("#who").innerHTML = "@" + esc(s) + (live ? '<span class="live">LIVE</span>' : "");
