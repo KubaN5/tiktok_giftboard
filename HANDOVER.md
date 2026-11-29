@@ -404,3 +404,4 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   (a žádné .ts), dohraje díly a události, díly už na Drivu (`rclone lsf`) přidá, vysílání dohledá podle času (±20 min)
   a založí úlohu + spustí GitHub. Otestováno s falešným rclone (díl na Drivu + 2 lokální, zaseknutí → 3 pokusy).
 - Pak (29. 11. večer): stejná smyčka i u dohrávání – soubor 100 %, ~1–2 min ticho, znovu od nuly. Změna: `copyto` + smazání na Pi až po úspěchu (místo `moveto`), výchozí velikost kousků (jako ruční test, který prošel), `--timeout 5m`, chyby hned do logu, při zaseknutí i poslední chyby rclone.
+- Příčina (29. 11. 20:30, ladicí výpis): `Error 403: Quota exceeded … Requests per minute … project_number:202264815644` = sdílené client ID rclone (používají ho všichni). Po 10 neúspěšných pokusech o poslední požadavek rclone začal soubor znovu. `--low-level-retries 60` + doporučeno vlastní client ID Google (rclone config, i GitHub secret RCLONE_CONF).

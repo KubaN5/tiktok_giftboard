@@ -994,7 +994,9 @@ async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, 
         try:
             proc = await asyncio.create_subprocess_exec(
                 cfg.rclone, "copyto", str(src), dest,           # smazání na Pi až po úspěchu (níž), ne moveto
-                "--retries", "3", "--low-level-retries", "10", "--timeout", "5m", "--contimeout", "30s",
+                # 29. 11.: Drive API hlásí „Quota exceeded … Requests per minute“ (sdílené client ID rclone) – s 10
+                # opakováními rclone po nahrání celého souboru vzdal poslední požadavek a začal znovu od nuly
+                "--retries", "3", "--low-level-retries", "60", "--timeout", "5m", "--contimeout", "30s",
                 "--log-level", "NOTICE",
                 "--stats", "1m", "--stats-one-line", "--stats-log-level", "NOTICE",
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
