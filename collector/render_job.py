@@ -85,6 +85,35 @@ async def send(messages: list[str]) -> None:
             await tracker.TELEGRAM.send(m, retries=2)
 
 
+async def fill_from_db(job: dict) -> None:
+    """Úloha bez údajů z databáze (např. dohraná po restartu, kdy se vysílání nespárovalo): dohledá vysílání
+    a celkový žebříček / rekord / top dárce přes veřejné funkce webu (publishable klíč, jen čtení)."""
+    url = (os.getenv("SUPABASE_URL") or "").strip()
+    key = (os.getenv("SUPABASE_PUBLISHABLE_KEY") or "").strip()
+    if not url or not key or (job.get("stream_id") and job.get("stats") and job.get("alltime")):
+        return
+    store = tracker.Store(url, key)
+    s, base = job["streamer"], job.get("base") or ""
+    try:
+        if not job.get("stream_id"):
+            rows = await store.public_rpc("list_streams", p_streamer=s) or []
+            job["stream_id"] = tracker.match_stream(rows, base)
+            log.info("Vysílání k úloze dohledáno: %s", job["stream_id"])
+        sid = job.get("stream_id")
+        if not sid:
+            return
+        if not job.get("alltime"):
+            job["alltime"] = await store.alltime_before(s, sid)
+        if not job.get("stats"):
+            job["stats"] = await store.overlay_stats(s, sid)
+        if job.get("youtube") and not job.get("top"):
+            job["top"], job["totals"] = await store.stream_top(s, sid)
+    except Exception as ex:
+        log.warning("Údaje z databáze pro úlohu se nepodařilo doplnit: %s", ex)
+    finally:
+        await store.http.aclose()
+
+
 async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     r = rclone("cat", f"{remote}/{QUEUE}/{name}", capture=True)
     if r.returncode != 0:
@@ -99,6 +128,7 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         return False
 
     log.info("=== Úloha %s: @%s, %s video/a", name, streamer, len(videos))
+    await fill_from_db(job)
     shutil.rmtree(work, ignore_errors=True)
     src, out, up = work / "src", work / "out", work / "up"
     ok = True

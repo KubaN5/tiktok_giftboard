@@ -38,6 +38,8 @@ jobs:
       OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}
       # profilovky dárců v žebříčku overlaye: veřejný bucket avatars (adresa projektu není tajná, je i na webu)
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rkyewweuirnnzrfpazbf.supabase.co' }}
+      # veřejný klíč webu (jen čtení) – doplnění chybějících údajů úlohy z databáze
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_sqHEZ6m0Wi-9Ae5vbhlZQQ_aGTFKzvP' }}
     steps:
       - name: Kontrola nastavení
         id: cfg

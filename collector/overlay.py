@@ -56,6 +56,9 @@ PANEL_W = 540            # šířka panelu komentářů vpravo
 PANEL_GAP = 28           # mezera mezi videem a panely
 BOARD_ROWS = 10          # kolik dárců žebříček ukazuje
 WATERMARK = os.getenv("OVERLAY_WATERMARK", "galeriehanby.netlify.app")   # prázdné = bez vodoznaku
+YT_NAME = os.getenv("OVERLAY_YT_NAME", "Galerie hanby").strip()   # název YouTube kanálu na závěrečné kartě
+USD_PER_COIN = 0.005     # odhad výdělku tvůrce za minci (jako na webu)
+CZK_PER_USD = 22.35      # záložní kurz; aktuální se načte v main() (frankfurter.dev), OVERLAY_USD_CZK přepíše
 SINCE = os.getenv("OVERLAY_SINCE", "24. 11. 2026").strip()   # odkdy se sbírá (u celkového top 3; prázdné = skrýt)
 TITLES = {1: "RICO", 2: "PONGO", 3: "CHARLEY"}  # tituly podle umístění (jako na webu)
 MEDALS = {1: ("&H30C2F2&", "&H00648A&"), 2: ("&HDFD6CF&", "&H74685E&"), 3: ("&H5A94D9&", "&H143D6E&")}  # (pozadí, text)
@@ -138,6 +141,28 @@ def ass_time(sec: float) -> str:
 
 def num(n: int) -> str:
     return f"{n:,}".replace(",", " ")                    # 1 820 jako na TikToku
+
+
+def kc(coins: int) -> str:
+    """Přibližná hodnota v Kč (jako na webu: mince × 0,005 USD × kurz)."""
+    return f"≈ {num(round(coins * USD_PER_COIN * CZK_PER_USD))} Kč"
+
+
+def load_rate() -> None:
+    global CZK_PER_USD
+    env = (os.getenv("OVERLAY_USD_CZK") or "").strip().replace(",", ".")
+    if env:
+        try:
+            CZK_PER_USD = float(env)
+            return
+        except ValueError:
+            pass
+    try:
+        import httpx
+        r = httpx.get("https://api.frankfurter.dev/v1/latest", params={"base": "USD", "symbols": "CZK"}, timeout=10)
+        CZK_PER_USD = float(r.json()["rates"]["CZK"])
+    except Exception as ex:
+        print(f"Kurz USD/CZK se nepodařilo načíst ({ex}) – použit záložní {CZK_PER_USD}")
 
 
 def rect(w: float, h: float) -> str:
@@ -687,9 +712,10 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         photo = ass.avatars.get(d["key"])
         if photo is not None and ass.pics:              # fotka přes kolečko s iniciálou (vrstva PNG nad titulky)
             ass.pics.avatar(start, end, ax, cy - av // 2, d["key"], photo, av)
-        cnt = num(d["coins"])
-        cnt_w = text_w(cnt, fs_cnt, True)
-        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy})\b1\fs{fs_cnt}\c&H4AD5FF&}}{cnt}", 3)
+        cnt, czk_txt = num(d["coins"]), kc(d["coins"])
+        cnt_w = max(text_w(cnt, fs_cnt, True), text_w(czk_txt, 17))
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy - 9})\b1\fs{fs_cnt}\c&H4AD5FF&}}{cnt}", 3)
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy + 15})\fs17\c&HAAAAAA&}}{czk_txt}", 3)
         nx = ax + av + 12
         name_w = px + pw - 22 - cnt_w - 14 - nx
         name = d["who"]
@@ -893,7 +919,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         over = record and v > record
         ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c&HAAAAAA&}}Dnes vybráno", 2)
         ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{GOLD}}}{num(v)}"
-                                rf"{{\b0\fs20\c&HAAAAAA&}} mincí", 2)
+                                rf"{{\b0\fs20\c&HAAAAAA&}} mincí · {kc(v)}", 2)
         if record:
             frac = min(v / record, 1.0)
             ass.shape(s0, s1, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&H3A3A3A&", layer=2)
@@ -972,7 +998,7 @@ def build_center(ass: Ass, video_end: float) -> None:
                              ("gift", str(m["gift_id"]), gs), lambda g=gimg, gs=gs: fit_image(g, gs), z=2)
         if m["kind"] == "gift":
             text = (rf"{{\an8\pos({cx},{text_y})\fad(200,400){pop}}}{m['who']}\N{{\c{GOLD}}}{m['gift']} x{m['count']}"
-                    rf"{{\fs{round(26*u)}\c&HFFFFFF&}}\N{num(m['total'])} mincí")
+                    rf"{{\fs{round(26*u)}\c&HFFFFFF&}}\N{num(m['total'])} mincí {kc(m['total'])}")
             ass.add(start, end, "Big", text, layer=8)
         elif m["kind"] == "title":
             ttl = TITLES[m["rank"]]
@@ -1124,9 +1150,11 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 34})\b1\fs40\c{medal_bg}\fad(250,400)}}{rank}.", 23)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 80})\b1\fs34\fad(250,400)}}{clean(d['who'], 22)}", 23)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 120})\b1\fs30\c{GOLD}\fad(250,400)}}{num(d['coins'])} mincí", 23)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 154})\fs24\c&HAAAAAA&\fad(250,400)}}{kc(d['coins'])}", 23)
     total = sum(d["coins"] for d in ass.totals_final.values())
     donors = len(ass.totals_final)
-    tiles = [(num(total), cz(total, "mince", "mince", "mincí")), (num(donors), cz(donors, "dárce", "dárci", "dárců"))]
+    tiles = [(num(total), cz(total, "mince", "mince", "mincí") + f" · {kc(total)}"),
+             (num(donors), cz(donors, "dárce", "dárci", "dárců"))]
     if ass.new_ids:
         nn = len(ass.new_ids)
         tiles.append((num(nn), cz(nn, "nováček", "nováčci", "nováčků")))
@@ -1151,11 +1179,13 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
         line = ""
     if line:
         ass.add(start + 1.8, end, "Text", rf"{{\an5\pos({cx},{ty + 168})\fs28\c&HAAAAAA&\fad(250,400)}}{line}", 22)
-    ass.add(start + 2.2, end, "Text", rf"{{\an5\pos({cx},{ch - 92})\b1\fs34\fad(300,400)}}Díky za podporu! ♥", 22)
     site = clean(WATERMARK, 60)
-    if site:
-        ass.add(start + 2.4, end, "Text", rf"{{\an5\pos({cx},{ch - 46})\fs28\c&HAAAAAA&\fad(300,400)}}"
-                                          f"Celý žebříček dárců: {site}", 22)
+    if site:                                             # odkaz na web a YouTube kanál místo poděkování
+        ass.add(start + 2.2, end, "Text", rf"{{\an5\pos({cx},{ch - 96})\fs28\c&HAAAAAA&\fad(300,400)}}"
+                                          rf"Celý žebříček dárců: {{\b1\fs36\c{GOLD}}}{site}", 22)
+    if YT_NAME:
+        ass.add(start + 2.4, end, "Text", rf"{{\an5\pos({cx},{ch - 46})\fs30\c&HDDDDDD&\fad(300,400)}}"
+                                          rf"YouTube: {{\b1}}{clean(YT_NAME, 40)}", 22)
 
 
 def our_side(events: list[dict], streamer: str) -> str | None:
@@ -1497,14 +1527,17 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     return ass
 
 
-def asset_input(path: Path) -> list[str]:
-    """Vstup pro ffmpeg, který se opakuje dokola (GIF / obrázek / krátké video)."""
+def asset_input(path: Path, start: float, length: float) -> list[str]:
+    """Vstup pro ffmpeg pro jedno okno karty po duelu: GIF / video začne od začátku přesně v čase start
+    (-itsoffset) a skončí po length s (-t); když je kratší, opakuje se. Dřív běželo jedno video dokola
+    od začátku záznamu a karta ho jen odkryla – začínalo uprostřed (29. 11.)."""
     ext = path.suffix.lower()
+    win = ["-itsoffset", f"{max(start, 0.0):.3f}", "-t", f"{max(length, 0.1):.3f}"]
     if ext == ".gif":
-        return ["-ignore_loop", "0", "-i", str(path)]
+        return ["-ignore_loop", "0", *win, "-i", str(path)]
     if ext in (".png", ".jpg", ".jpeg"):
-        return ["-loop", "1", "-framerate", "30", "-i", str(path)]
-    return ["-stream_loop", "-1", "-i", str(path)]
+        return ["-loop", "1", "-framerate", "30", *win, "-i", str(path)]
+    return ["-stream_loop", "-1", *win, "-i", str(path)]
 
 
 def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False) -> str:
@@ -1542,7 +1575,9 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
             src = f"[l{j}]"
         en = f":enable='{spans(L['enable'])}'" if L.get("enable") else ""
         last = j == len(layers) - 1
-        parts.append(f"[t{j}]{src}overlay=x={L['x']}:y={L['y']}:shortest=1:eof_action=repeat{en}"
+        # konečný vstup (karta po duelu): po jeho konci jen propouštět obraz; jinak vrstva končí s videem
+        mode = "eof_action=pass" if L.get("finite") else "shortest=1:eof_action=repeat"
+        parts.append(f"[t{j}]{src}overlay=x={L['x']}:y={L['y']}:{mode}{en}"
                      + ("[out]" if last else f"[t{j + 1}]"))
     return ";".join(parts)
 
@@ -1577,6 +1612,7 @@ def main() -> None:
     a = p.parse_args()
 
     load_env()                                           # SUPABASE_URL → profilovky (veřejný bucket avatars)
+    load_rate()                                          # kurz USD/CZK pro „≈ Kč“
     video = a.video.resolve()
     if not video.exists():
         sys.exit(f"Video nenalezeno: {video}")
@@ -1685,10 +1721,10 @@ def main() -> None:
             layers.append({"idx": idx, "x": 0, "y": 0, "enable": fx_spans})
             idx += 1
         for path, spans_ in ass.asset_spans.items():     # obrázek / GIF Adél po duelu (přes kartu s výsledkem)
-            _, _, x, y, dw, dh = spans_[0]
-            cmd += asset_input(path)
-            layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1) for s0, s1, *_ in spans_]})
-            idx += 1
+            for s0, s1, x, y, dw, dh in spans_:          # každé okno vlastní vstup – video vždy od začátku
+                cmd += asset_input(path, s0, s1 - s0)
+                layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True})
+                idx += 1
         cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro), "-map", "[out]"]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
@@ -1698,7 +1734,9 @@ def main() -> None:
             # -bf 0: bez B-snímků je pts == dts. Záznam z TikToku má občas skok v časových značkách; s B-snímky pak
             # rozdíl pts/dts přeteče a muxer MP4 skončí chybou „pts/dts pair unsupported“ → „Not yet implemented“.
             cmd += ["-map", "0:a?", "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
-                    "-af", "aresample=48000,asetpts=N/SR/TB" + (f",apad=pad_dur={OUTRO_LEN:g}" if outro else ""),
+                    # zvuk přesně na délku obrazu (apad + -shortest): díly se pak spojí bez posunu zvuku
+                    # (29. 11.: díl 1 měl zvuk jinak dlouhý než obraz → od napojení dílu 2 byl zvuk posunutý)
+                    "-af", "aresample=48000,asetpts=N/SR/TB,apad", "-shortest",
                     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
         print("Vyrábím:", out)

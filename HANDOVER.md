@@ -405,3 +405,15 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   a založí úlohu + spustí GitHub. Otestováno s falešným rclone (díl na Drivu + 2 lokální, zaseknutí → 3 pokusy).
 - Pak (29. 11. večer): stejná smyčka i u dohrávání – soubor 100 %, ~1–2 min ticho, znovu od nuly. Změna: `copyto` + smazání na Pi až po úspěchu (místo `moveto`), výchozí velikost kousků (jako ruční test, který prošel), `--timeout 5m`, chyby hned do logu, při zaseknutí i poslední chyby rclone.
 - Příčina (29. 11. 20:30, ladicí výpis): `Error 403: Quota exceeded … Requests per minute … project_number:202264815644` = sdílené client ID rclone (používají ho všichni). Po 10 neúspěšných pokusech o poslední požadavek rclone začal soubor znovu. `--low-level-retries 60` + doporučeno vlastní client ID Google (rclone config, i GitHub secret RCLONE_CONF).
+
+## Opravy po prvním ostrém záznamu (29. 11. 2026 večer)
+- **≈ Kč** u mincí v overlayi (žebříček pod mincemi, „Dnes vybráno“, velké dary, závěrečná karta): `kc()` = mince × 0,005 USD × kurz
+  (`load_rate()` z frankfurter.dev, záloha 22,35, `OVERLAY_USD_CZK` přepíše).
+- **Posun zvuku po napojení dílů**: díly se spojují `-c copy`, zvuk byl jinak dlouhý než obraz → posun od 2. dílu.
+  Teď `-af …,apad` + `-shortest` → zvuk přesně na délku obrazu (test: 40 s obraz / 37 s zvuk → výstup 52,000 / 51,989 s).
+- **Video po duelu od začátku**: každé okno karty vlastní vstup `-itsoffset <start> -t <délka>` (+ `-stream_loop -1`),
+  overlay `eof_action=pass` bez `shortest` (dřív jedna smyčka od začátku záznamu → klip začínal uprostřed).
+- **Závěrečná karta**: místo „Díky za podporu“ „Celý žebříček dárců: galeriehanby.netlify.app“ + „YouTube: Galerie hanby“ (`OVERLAY_YT_NAME`).
+- **27. 11. bez celkového top 3 a rekordu**: názvy záznamů do 29. 11. byly v UTC (Docker bez TZ), dohrávání bralo čas jako místní
+  → ±20 min nespárovalo vysílání. `match_stream()`: vysílání, během kterého nahrávání začalo, jinak nejbližší začátek do 3 h.
+  `render_job.fill_from_db()`: chybí-li v úloze stream_id / alltime / stats / top, doplní je přes veřejné RPC (publishable klíč ve workflow).

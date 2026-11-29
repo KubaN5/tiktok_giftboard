@@ -862,6 +862,23 @@ def part_key(p: str) -> tuple:
     return (int(m.group(1)) if m else 0, p)
 
 
+def match_stream(rows: list[dict], base: str) -> int | None:
+    """Vysílání v DB k záznamu <base> (RRRR-MM-DD_HH-MM, místní čas začátku nahrávání). Nahrávání může začít
+    i později než vysílání (restart sběrače uprostřed LIVE – 27. 11. tak overlay neměl celkové top 3 ani rekord):
+    přednost má vysílání, během kterého nahrávání začalo, jinak nejbližší začátek do 3 h."""
+    try:
+        start = datetime.strptime(base[:16], "%Y-%m-%d_%H-%M").astimezone()
+    except ValueError:
+        return None
+    ts = lambda v: datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    inside = [r for r in rows if r.get("started_at") and ts(r["started_at"]) - timedelta(minutes=5) <= start
+              and (not r.get("ended_at") or start <= ts(r["ended_at"]) + timedelta(minutes=5))]
+    if inside:
+        return int(max(inside, key=lambda r: ts(r["started_at"]))["id"])
+    near = [r for r in rows if r.get("started_at") and abs(ts(r["started_at"]) - start) < timedelta(hours=3)]
+    return int(min(near, key=lambda r: abs(ts(r["started_at"]) - start))["id"]) if near else None
+
+
 async def resume_uploads(cfg: RecordConfig, store: "Store | None") -> None:
     """Po restartu sběrače: záznamy, které se nestihly nahrát na Drive (zůstala lokální MP4), dohraje
     a založí pro ně úlohu pro overlay. Díly, které už na Drivu jsou, se jen přidají do úlohy."""
@@ -903,17 +920,15 @@ async def resume_uploads(cfg: RecordConfig, store: "Store | None") -> None:
         if not cfg.remote_overlay:
             continue
         stream_id = None
-        if store is not None:                            # vysílání podle času začátku záznamu (±20 min)
+        if store is not None:
             try:
-                start = datetime.strptime(base[:16], "%Y-%m-%d_%H-%M").astimezone()
                 rows = await store.public_rpc("list_streams", p_streamer=s) or []
-                best = min(rows, key=lambda r: abs(datetime.fromisoformat(r["started_at"].replace("Z", "+00:00"))
-                                                   - start), default=None)
-                if best and abs(datetime.fromisoformat(best["started_at"].replace("Z", "+00:00")) - start) \
-                        < timedelta(minutes=20):
-                    stream_id = int(best["id"])
+                stream_id = match_stream(rows, base)
             except Exception as ex:
                 log.warning("@%s: vysílání k záznamu %s se nepodařilo dohledat: %s", s, base, ex)
+            if stream_id is None:
+                log.warning("@%s: k záznamu %s jsem nenašel vysílání v databázi – overlay bude bez celkového žebříčku "
+                            "a rekordu", s, base)
         videos = [f"{s}/{n}" for n in sorted(set(done), key=part_key)]
         await queue_overlay_job(cfg, store, s, base, stream_id, videos, events_remote, folder)
 
