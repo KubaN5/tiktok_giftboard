@@ -1395,8 +1395,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         stop = battle_window(b, battles[i + 1] if i + 1 < len(battles) else None, video_end)
         # vítězné kolo jen dokud jsou na obraze okna duelu: po odpojení soupeře pruh, skóre a WIN/LOSE zmizí
         # (29. 11.: duel skončil a pruh visel přes obraz Adél samotné až do konce videa – RESULT_HOLD 180 s).
-        # Když se okna v tomhle videu nenašla vůbec, zůstane pevná doba.
-        if b["finish"] and ass.geo.crops:
+        # Duel skončený už v předchozím dílu se přenese jen s okny na začátku dílu (29. 11. díl 4 byl celý bez oken).
+        # Když duel skončil v tomhle videu a okna se v něm nenašla vůbec (detekce selhala), zůstane pevná doba.
+        if b["finish"] and (ass.geo.crops or vt(b["finish"]) < 0):
             cut = duel_view_end(ass.geo.crops, max(vt(b["finish"]), 0.0))
             if cut < vt(stop):
                 stop = max(b["finish"], stop + (cut - vt(stop)))
