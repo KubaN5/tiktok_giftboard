@@ -56,7 +56,7 @@ PANEL_W = 540            # šířka panelu komentářů vpravo
 PANEL_GAP = 28           # mezera mezi videem a panely
 BOARD_ROWS = 10          # kolik dárců žebříček ukazuje
 WATERMARK = os.getenv("OVERLAY_WATERMARK", "galeriehanby.netlify.app")   # prázdné = bez vodoznaku
-YT_NAME = os.getenv("OVERLAY_YT_NAME", "Galerie hanby").strip()   # název YouTube kanálu na závěrečné kartě
+YT_NAME = os.getenv("OVERLAY_YT_NAME", "@Galeriehanby").strip()   # YouTube kanál na závěrečné kartě (handle – podle něj se kanál najde)
 USD_PER_COIN = 0.005     # odhad výdělku tvůrce za minci (jako na webu)
 CZK_PER_USD = 22.35      # záložní kurz; aktuální se načte v main() (frankfurter.dev), OVERLAY_USD_CZK přepíše
 SINCE = os.getenv("OVERLAY_SINCE", "24. 11. 2026").strip()   # odkdy se sbírá (u celkového top 3; prázdné = skrýt)

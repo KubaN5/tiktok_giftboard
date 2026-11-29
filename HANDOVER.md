@@ -413,7 +413,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Teď `-af …,apad` + `-shortest` → zvuk přesně na délku obrazu (test: 40 s obraz / 37 s zvuk → výstup 52,000 / 51,989 s).
 - **Video po duelu od začátku**: každé okno karty vlastní vstup `-itsoffset <start> -t <délka>` (+ `-stream_loop -1`),
   overlay `eof_action=pass` bez `shortest` (dřív jedna smyčka od začátku záznamu → klip začínal uprostřed).
-- **Závěrečná karta**: místo „Díky za podporu“ „Celý žebříček dárců: galeriehanby.netlify.app“ + „YouTube: Galerie hanby“ (`OVERLAY_YT_NAME`).
+- **Závěrečná karta**: místo „Díky za podporu“ „Celý žebříček dárců: galeriehanby.netlify.app“ + „YouTube: @Galeriehanby“ (`OVERLAY_YT_NAME`, handle – podle názvu YouTube kanál nenajde).
 - **27. 11. bez celkového top 3 a rekordu**: názvy záznamů do 29. 11. byly v UTC (Docker bez TZ), dohrávání bralo čas jako místní
   → ±20 min nespárovalo vysílání. `match_stream()`: vysílání, během kterého nahrávání začalo, jinak nejbližší začátek do 3 h.
   `render_job.fill_from_db()`: chybí-li v úloze stream_id / alltime / stats / top, doplní je přes veřejné RPC (publishable klíč ve workflow).
