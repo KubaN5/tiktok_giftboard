@@ -317,6 +317,7 @@
   .dd-ch .b { fill:url(#ddg); } .dd-ch .b.z { fill:var(--line); } .dd-ch .b.lv { fill:var(--acc); }
   .dd-ch text { fill:var(--muted); font-size:14px; font-family:inherit; }
   .dd-ch text.v { fill:var(--fg); font-weight:700; }
+  .dd-ch text.t { font-size:12px; opacity:.8; }
   .dd-load { padding:40px 0; text-align:center; color:var(--muted); }
   /* komentáře dárce */
   .cmt { display:inline-flex; align-items:center; gap:3px; margin:2px 0 0; padding:1px 7px; border-radius:999px; font-size:11.5px; font-weight:700;
@@ -1034,17 +1035,18 @@ function donorHtml(d) {
 }
 function chartSvg(list) {
   if (!list.length) return '<div class="dd-load">Žádná data.</div>';
-  const W = 520, H = 190, top = 22, bottom = 26, n = list.length, gap = n > 20 ? 2 : 5;
+  const W = 520, H = 206, top = 22, bottom = 42, n = list.length, gap = n > 20 ? 2 : 5;   // popisek: datum + čas
   const bw = Math.max(3, (W - gap * (n - 1)) / n), maxV = Math.max(...list.map(x => Number(x.diamonds)), 1);
   const every = Math.ceil(n / 8);                      // popisek data jen u každého x-tého sloupce
   const bars = list.map((x, i) => {
     const v = Number(x.diamonds), h = v ? Math.max(3, (H - top - bottom) * v / maxV) : 2;
     const xx = i * (bw + gap), y = H - bottom - h;
-    const d = new Date(x.started_at), lbl = `${d.getDate()}. ${d.getMonth() + 1}.`;
+    const d = new Date(x.started_at), lbl = `${d.getDate()}. ${d.getMonth() + 1}.`, tm = hm(x.started_at);
     const tip = `${dayTime(x.started_at)}${x.live ? " (LIVE)" : ""} · ${fmt(v)} mincí${x.rank ? ` · ${x.rank}. místo` : " · bez daru"}`;
     return `<g><title>${esc(tip)}</title><rect class="b${v ? "" : " z"}${x.live ? " lv" : ""}" x="${xx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2"/>
       ${v === maxV ? `<text class="v" x="${(xx + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${fmt(v)}</text>` : ""}
-      ${i % every === 0 || i === n - 1 ? `<text x="${(xx + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${lbl}</text>` : ""}</g>`;
+      ${i % every === 0 || i === n - 1 ? `<text x="${(xx + bw / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle">${lbl}</text>
+        <text class="t" x="${(xx + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${tm}</text>` : ""}</g>`;
   }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mince po vysíláních"><defs><linearGradient id="ddg" x1="0" y1="1" x2="0" y2="0">
       <stop offset="0" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${bars}</svg>`;
