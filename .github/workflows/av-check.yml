@@ -1,0 +1,42 @@
+# Diagnostika synchronizace zvuku a obrazu: stáhne zadaná videa z Drivu a spustí collector/av_check.py.
+# Jen čte – na Drivu nic nemění. Ručně: Actions → Kontrola zvuku → Run (cesty relativně k cíli, oddělené mezerou).
+name: Kontrola zvuku
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Videa na Drivu (relativně k cíli, oddělená mezerou)"
+        required: true
+      remote:
+        description: "rclone cíl"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+      DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
+      FILES: ${{ inputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalace
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg rclone
+          umask 077
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: Kontrola
+        run: |
+          mkdir -p "$RUNNER_TEMP/av"
+          for f in $FILES; do
+            rclone copyto "$DRIVE_REMOTE/$f" "$RUNNER_TEMP/av/$(basename "$f")" || echo "Nepodařilo se stáhnout $f"
+          done
+          python collector/av_check.py "$RUNNER_TEMP"/av/*
