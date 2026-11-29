@@ -1014,6 +1014,8 @@ async def rclone_upload(cfg: RecordConfig, src: Path, dest: str, streamer: str, 
                 else:
                     err_tail.append(line[-300:])
                     del err_tail[:-8]
+                    if "ERROR" in line:                  # chybu hned do logu (rclone pak zkouší znovu sám)
+                        log.warning("@%s: rclone %s: %s", streamer, src.name, line.split(": ", 1)[-1][:300])
 
         try:
             await asyncio.wait_for(asyncio.gather(read(), proc.wait()), timeout=limit)
