@@ -930,7 +930,7 @@ function donorHtml(d) {
       ${gi("První dar", d.first, d.first ? dayTime(d.first.ts) : "")}
       ${gi("Poslední dar", d.last, d.last ? `před ${ago(d.last.ts)} · ${dayTime(d.last.ts)}` : "")}
     </div>
-    ${cmtCounts[d.user_id] ? `<button type="button" class="dd-cbtn" data-cuid="${esc(d.user_id)}">💬 Komentáře z vysílání (${fmt(cmtCounts[d.user_id])})</button>` : ""}
+    ${d.comments ? `<button type="button" class="dd-cbtn" data-cuid="${esc(d.user_id)}">💬 Komentáře z vysílání (${fmt(d.comments)})</button>` : ""}
     <h3>Mince po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
 }
 function chartSvg(list) {
@@ -952,29 +952,36 @@ function chartSvg(list) {
 }
 
 // ---------------------------------------------------------------- komentáře dárců (sběrač je ukládá jen od dárců)
-let cmtCounts = {}, cmtAt = 0, cmtFor = "";
-async function loadCmtCounts(s) {
-  if (s === cmtFor && Date.now() - cmtAt < 60000) return;
+// počty i komentáře se řídí filtrem žebříčku (poslední LIVE / vysílání / období / celkem)
+let cmtCounts = {}, cmtAt = 0, cmtFor = "", cmtArgs = { p_period: "all" };
+async function loadCmtCounts(s, args) {
+  const key = JSON.stringify(args);
+  if (key === cmtFor && Date.now() - cmtAt < 60000) return;
   try {
-    const list = await rpc("donor_comment_counts", { p_streamer: s });
+    const list = await rpc("donor_comment_counts", args);
     cmtCounts = Object.fromEntries(list.map(x => [x.user_id, Number(x.n)]));
-    cmtAt = Date.now(); cmtFor = s;
+    cmtAt = Date.now(); cmtFor = key; cmtArgs = args;
   } catch (e) { console.warn(e); }
 }
+const cmtScope = () => streamId ? "v tomto vysílání" : period === "last" ? "v posledním LIVE"
+  : period === "all" ? "z vysílání" : periodLabel().toLowerCase().replace(/^za /, "za ");
 async function openComments(uid, back = false) {
+  // z řádku žebříčku = podle filtru; z detailu dárce (back) = za celou dobu
   const s = $("#streamer").value, dlg = $("#dd"), body = $("#dd-body"), my = ++ddSeq;
+  const args = back ? { p_streamer: s, p_period: "all" } : { ...cmtArgs, p_streamer: s };
+  const scope = back ? "z vysílání" : cmtScope();
   body.innerHTML = '<div class="dd-load">Načítám komentáře…</div>';
   if (!dlg.open) dlg.showModal();
   try {
-    const [list, d] = await Promise.all([rpc("donor_comments", { p_streamer: s, p_user_id: uid }),
+    const [list, d] = await Promise.all([rpc("donor_comments", { ...args, p_user_id: uid }),
                                          rpc("donor_detail", { p_streamer: s, p_user_id: uid })]);
     if (my !== ddSeq) return;
     const name = d?.unique_id || uid;
     let html = (back ? `<button type="button" class="cm-back" data-duid="${esc(uid)}">← Zpět na detail</button>` : "")
       + `<div class="dd-h">${avS(avUrl(uid, d?.avatar_ver), name)}<div style="min-width:0">
           <div class="nm">${tiktok(d?.unique_id, "@" + esc(name))}</div>
-          <div class="sub">💬 ${fmt(list.length)} ${list.length === 1 ? "komentář" : list.length < 5 ? "komentáře" : "komentářů"} z vysílání (od prvního daru)</div></div></div>`;
-    if (!list.length) html += '<div class="dd-load">Zatím žádné komentáře.</div>';
+          <div class="sub">💬 ${fmt(list.length)} ${list.length === 1 ? "komentář" : list.length && list.length < 5 ? "komentáře" : "komentářů"} ${esc(scope)}</div></div></div>`;
+    if (!list.length) html += `<div class="dd-load">${back ? "Zatím žádné komentáře." : "V tomhle filtru žádné komentáře."}</div>`;
     let cur = null;
     for (const c of list) {                             // nejnovější vysílání nahoře, v něm komentáře popořadě
       if (c.stream_id !== cur) { cur = c.stream_id; html += `<div class="cm-st">LIVE ${dayTime(c.started_at)}</div>`; }
@@ -1135,7 +1142,7 @@ async function refresh() {
         : "@" + esc(tg.user_id)}` : "";
     $("#qinfo").textContent = query ? (rows.length >= PAGE ? `prvních ${PAGE}` : `nalezeno ${rows.length}`) : "";
     if (!query && start && start >= rows.length) start = Math.max(0, Math.floor((rows.length - 1) / PAGE) * PAGE);  // ubylo dárců
-    await loadCmtCounts(s);
+    await loadCmtCounts(s, args);
     if (my !== seq) return;
     const view = query ? rows : rows.slice(start);       // stránka žebříčku (pódium bere top 3 z celých dat)
     const single = !!streamId || period === "last";      // jedno vysílání: posun oproti „před posledním LIVE“ nedává smysl

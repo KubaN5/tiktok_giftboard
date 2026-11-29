@@ -1185,21 +1185,55 @@ language sql stable security definer set search_path = public as $$
     select distinct user_id from gifts where streamer = lower(ltrim(p_streamer, '@'));
 $$;
 
--- Pro web: počty komentářů dárců (odkaz „💬 N“ v žebříčku)
-create or replace function public.donor_comment_counts(p_streamer text)
-returns table (user_id text, n bigint)
+-- Pro web: komentáře dárců podle filtru (stejné p_period / p_stream_id / p_from / p_to jako žebříček)
+--   last / konkrétní vysílání = jen to vysílání; 24h, 7d, 30d, today, range = podle času komentáře; all = vše
+drop function if exists public.donor_comment_counts(text);
+drop function if exists public.donor_comments(text, text, int);
+create or replace function public._comment_filter(p_streamer text, p_period text, p_stream_id bigint, p_from date, p_to date)
+returns table (streamer text, stream_id bigint, since timestamptz, until timestamptz)
 language sql stable security definer set search_path = public as $$
-    select c.user_id, count(*)::bigint from donor_comments c
-    where c.streamer = lower(ltrim(p_streamer, '@')) group by c.user_id;
+    select lower(ltrim(p_streamer, '@')),
+           coalesce(p_stream_id,
+                    case when p_period = 'last' then
+                        coalesce((select id from streams where streamer = lower(ltrim(p_streamer, '@'))
+                                  order by started_at desc limit 1), -1) end),
+           case p_period
+               when '24h' then now() - interval '24 hours'
+               when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+               when '7d'  then now() - interval '7 days'
+               when '30d' then now() - interval '30 days'
+               when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+           end,
+           case when p_period = 'range' and p_to is not null then (p_to + 1)::timestamp at time zone 'Europe/Prague' end;
 $$;
 
--- Pro web: komentáře jednoho dárce po vysíláních (se začátkem vysílání pro seskupení)
-create or replace function public.donor_comments(p_streamer text, p_user_id text, p_limit int default 1000)
+create or replace function public.donor_comment_counts(p_streamer text, p_period text default 'all',
+                                                       p_stream_id bigint default null,
+                                                       p_from date default null, p_to date default null)
+returns table (user_id text, n bigint)
+language sql stable security definer set search_path = public as $$
+    select c.user_id, count(*)::bigint
+    from donor_comments c, _comment_filter(p_streamer, p_period, p_stream_id, p_from, p_to) f
+    where c.streamer = f.streamer
+      and (f.stream_id is null or c.stream_id = f.stream_id)
+      and (f.stream_id is not null or f.since is null or c.ts >= f.since)
+      and (f.stream_id is not null or f.until is null or c.ts < f.until)
+    group by c.user_id;
+$$;
+
+create or replace function public.donor_comments(p_streamer text, p_user_id text, p_period text default 'all',
+                                                 p_stream_id bigint default null,
+                                                 p_from date default null, p_to date default null,
+                                                 p_limit int default 1000)
 returns table (stream_id bigint, started_at timestamptz, ts timestamptz, text text)
 language sql stable security definer set search_path = public as $$
     select c.stream_id, s.started_at, c.ts, c.text
-    from donor_comments c join streams s on s.id = c.stream_id
-    where c.streamer = lower(ltrim(p_streamer, '@')) and c.user_id = p_user_id
+    from donor_comments c join streams s on s.id = c.stream_id,
+         _comment_filter(p_streamer, p_period, p_stream_id, p_from, p_to) f
+    where c.streamer = f.streamer and c.user_id = p_user_id
+      and (f.stream_id is null or c.stream_id = f.stream_id)
+      and (f.stream_id is not null or f.since is null or c.ts >= f.since)
+      and (f.stream_id is not null or f.until is null or c.ts < f.until)
     order by s.started_at desc, c.ts            -- nejnovější vysílání první, v něm komentáře popořadě
     limit least(greatest(coalesce(p_limit, 1000), 1), 5000);
 $$;
@@ -1208,10 +1242,69 @@ revoke all on function public._add_comments(jsonb)                    from publi
 revoke all on function public.add_comments(jsonb)                     from public, anon, authenticated;
 revoke all on function public.collector_add_comments(text, jsonb)     from public, anon, authenticated;
 revoke all on function public.donor_ids(text)                         from public, anon, authenticated;
-revoke all on function public.donor_comment_counts(text)              from public, anon, authenticated;
-revoke all on function public.donor_comments(text, text, int)         from public, anon, authenticated;
+revoke all on function public._comment_filter(text, text, bigint, date, date) from public, anon, authenticated;
+revoke all on function public.donor_comment_counts(text, text, bigint, date, date) from public, anon, authenticated;
+revoke all on function public.donor_comments(text, text, text, bigint, date, date, int) from public, anon, authenticated;
 grant execute on function public.add_comments(jsonb)                  to service_role;
 grant execute on function public.collector_add_comments(text, jsonb)  to anon;
 grant execute on function public.donor_ids(text)                      to anon, service_role;
-grant execute on function public.donor_comment_counts(text)           to anon, authenticated, service_role;
-grant execute on function public.donor_comments(text, text, int)      to anon, authenticated, service_role;
+grant execute on function public.donor_comment_counts(text, text, bigint, date, date) to anon, authenticated, service_role;
+grant execute on function public.donor_comments(text, text, text, bigint, date, date, int) to anon, authenticated, service_role;
+
+-- Detail dárce: navíc počet komentářů (tlačítko „💬 Komentáře“ v okně detailu)
+create or replace function public.donor_detail(p_streamer text, p_user_id text)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+    with s as (select lower(ltrim(p_streamer, '@')) as streamer),
+    g as (select g.* from gifts g, s where g.streamer = s.streamer and g.user_id = p_user_id),
+    tot as (select sum(diamonds)::bigint as diamonds, sum(count)::bigint as gifts,
+                   count(distinct stream_id)::bigint as streams, min(ts) as first_ts, max(ts) as last_ts from g),
+    totals as (select gg.user_id, sum(gg.diamonds) as d, max(gg.ts) as lt
+               from gifts gg, s where gg.streamer = s.streamer group by gg.user_id),
+    gj as (   -- dar jako JSON (s verzí obrázku daru)
+        select g.id, jsonb_build_object('ts', g.ts, 'gift_name', g.gift_name, 'gift_id', g.gift_id, 'count', g.count,
+               'diamonds', g.diamonds, 'image_ver', extract(epoch from gi.updated_at)::bigint) as j, g.ts, g.diamonds
+        from g left join gift_images gi on gi.gift_id = g.gift_id
+    ),
+    fav as (
+        select g.gift_id, max(g.gift_name) as gift_name, sum(g.count)::bigint as pieces, count(*)::bigint as times,
+               sum(g.diamonds)::bigint as diamonds
+        from g group by g.gift_id order by sum(g.count) desc, sum(g.diamonds) desc limit 1
+    ),
+    sts as (  -- vysílání od jeho prvního daru
+        select st.id, st.started_at, st.ended_at from streams st, s, tot
+        where st.streamer = s.streamer and tot.first_ts is not null
+          and st.started_at >= (select min(st2.started_at) from streams st2 join g on g.stream_id = st2.id)
+        order by st.started_at desc limit 40
+    ),
+    per as (  -- pořadí všech dárců v těchto vysíláních
+        select gg.stream_id, gg.user_id, sum(gg.diamonds)::bigint as d,
+               row_number() over (partition by gg.stream_id order by sum(gg.diamonds) desc, max(gg.ts)) as rk
+        from gifts gg join sts on sts.id = gg.stream_id
+        group by gg.stream_id, gg.user_id
+    ),
+    latest as (select unique_id, nickname from g order by ts desc limit 1)
+    select case when (select diamonds from tot) is null then null else jsonb_build_object(
+        'user_id', p_user_id,
+        'unique_id', (select unique_id from latest),
+        'nickname', (select nickname from latest),
+        'avatar_ver', (select extract(epoch from updated_at)::bigint from avatars where user_id = p_user_id),
+        'diamonds', tot.diamonds, 'gifts', tot.gifts, 'streams', tot.streams,
+        'donors', (select count(*) from totals),
+        'comments', (select count(*) from donor_comments c, s where c.streamer = s.streamer and c.user_id = p_user_id),
+        'rank', (select count(*) + 1 from totals t, totals me
+                 where me.user_id = p_user_id and (t.d > me.d or (t.d = me.d and t.lt < me.lt))),
+        'first', (select j from gj order by ts limit 1),
+        'last', (select j from gj order by ts desc limit 1),
+        'biggest', (select j from gj order by diamonds desc, ts limit 1),
+        'favorite', (select jsonb_build_object('gift_id', f.gift_id, 'gift_name', f.gift_name, 'pieces', f.pieces,
+                            'times', f.times, 'diamonds', f.diamonds,
+                            'image_ver', (select extract(epoch from updated_at)::bigint from gift_images where gift_id = f.gift_id))
+                     from fav f),
+        'per_stream', (select coalesce(jsonb_agg(jsonb_build_object(
+                            'stream_id', sts.id, 'started_at', sts.started_at, 'live', sts.ended_at is null,
+                            'diamonds', coalesce(per.d, 0), 'rank', per.rk) order by sts.started_at), '[]'::jsonb)
+                       from sts left join per on per.stream_id = sts.id and per.user_id = p_user_id)
+    ) end
+    from tot;
+$$;
