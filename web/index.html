@@ -60,7 +60,7 @@
   .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   select, button { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
   .tabs button.on { border-color:var(--acc); color:var(--strong); background:var(--tab); }
-  .range[hidden] { display:none; }
+  .range[hidden], select[hidden] { display:none; }
   .range label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
   .range input { background:var(--card); color:var(--fg); border:1px solid var(--acc); border-radius:8px; padding:7px 8px;
                  font:inherit; }
@@ -490,6 +490,7 @@ async function loadStreamers() {
             || sel.value || localStorage.getItem("streamer");
   sel.innerHTML = list.map(x => `<option value="${esc(x.name)}">@${esc(x.name)}${x.live ? " 🔴" : ""}</option>`).join("");
   if (want && names.includes(want)) sel.value = want;
+  sel.hidden = list.length < 2;                         // jen jeden účet → výběr není potřeba (s dalším se ukáže sám)
 }
 
 let coverage = [];   // výpadky sběru po vysíláních (stream_coverage)
