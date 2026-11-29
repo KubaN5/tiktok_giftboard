@@ -59,11 +59,14 @@ def list_jobs(remote: str) -> list[str]:
 class JobStore:
     """Náhrada tracker.Store pro popis videa: top dárce už do úlohy uložil sběrač (po konci vysílání)."""
 
-    def __init__(self, top: list, totals: dict):
-        self.top, self.totals = top or [], totals or {}
+    def __init__(self, top: list, totals: dict, alltime: list | None = None):
+        self.top, self.totals, self.alltime = top or [], totals or {}, alltime or []
 
     async def stream_top(self, streamer: str, stream_id: int, limit: int = 10):
         return self.top[:limit], self.totals
+
+    async def alltime_before(self, streamer: str, stream_id: int, limit: int = 100):
+        return self.alltime[:limit]                     # celkový žebříček před vysíláním (pro overlay)
 
 
 def run_url() -> str:
@@ -122,7 +125,8 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         (out / streamer).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
         done = await tracker.render_overlays(
-            streamer, local, ev, cfg, JobStore(job.get("top"), job.get("totals")), job.get("stream_id"),
+            streamer, local, ev, cfg, JobStore(job.get("top"), job.get("totals"), job.get("alltime")),
+            job.get("stream_id"),
             combine=job.get("combine"), cleanup=[])
         log.info("Výroba trvala %.1f min", (time.monotonic() - started) / 60)
         ok = bool(done)

@@ -4,11 +4,13 @@ Překryvná vrstva do záznamu LIVE
 --------------------------------
 Video z TikToku obsahuje jen obraz a zvuk – skóre bitvy, dary ani komentáře v něm nejsou (kreslí je až
 aplikace). Sběrač si je ale během nahrávání ukládá do <záznam>.events.jsonl. Tenhle skript z nich udělá
-titulky ve formátu ASS a vypálí je do kopie videa (<video>_overlay.mp4):
+titulky ve formátu ASS a vypálí je do kopie videa (<video>_overlay.mp4).
 
-  * nahoře pruh bitvy se skóre obou stran a odpočtem, po konci VÝHRA / PROHRA,
-  * vlevo dole oznámení darů (průběh série x1 → x12), velké dary i uprostřed,
-  * pod nimi posledních pár komentářů.
+Výstup je 1920×1080 (klasické video na šířku, jako přehrávač na webu u „Poslední LIVE“):
+  * uprostřed video na výšku přes celou výšku snímku, vlevo zatím volné místo,
+  * vpravo panel „Komentáře“ – nové komentáře přibývají dole, starší se posouvají nahoru,
+  * ve videu pruh bitvy se skóre a odpočtem (po konci WIN / LOSE), oznámení darů vlevo dole, velké dary uprostřed,
+  * co-host / duel: černé pruhy nad a pod okny se oříznou a obraz se roztáhne do šířky (jako na webu).
 
 Použití (ve složce collector):
     .venv\\Scripts\\python.exe overlay.py "cesta\\k\\video.mp4"            celé video
@@ -44,9 +46,21 @@ TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
 BIG_GIFT = 99            # mincí – od kolika se dar ukáže i velký uprostřed
-COMMENTS = 5             # kolik komentářů je vidět (nejvýš – musí se vejít pod okna bitvy)
-COMMENT_TTL = 45.0       # s – po jaké době komentář zmizí
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
+
+# rozvržení snímku 1920×1080: [žebříček dárců] [video] [panel komentářů]
+CANVAS_W, CANVAS_H = 1920, 1080
+MARGIN = 40              # okraj snímku
+BOARD_W = 420            # šířka žebříčku vlevo
+PANEL_W = 540            # šířka panelu komentářů vpravo
+PANEL_GAP = 28           # mezera mezi videem a panely
+BOARD_ROWS = 10          # kolik dárců žebříček ukazuje
+WATERMARK = os.getenv("OVERLAY_WATERMARK", "galeriehanby.netlify.app")   # prázdné = bez vodoznaku
+TITLES = {1: "RICO", 2: "PONGO", 3: "CHARLEY"}  # tituly podle umístění (jako na webu)
+MEDALS = {1: ("&H30C2F2&", "&H00648A&"), 2: ("&HDFD6CF&", "&H74685E&"), 3: ("&H5A94D9&", "&H143D6E&")}  # (pozadí, text)
+BG_COLOR = "0x0F0F12"    # pozadí snímku (ffmpeg)
+MIN_CROP = 6.0           # s – nejkratší úsek s černými pruhy (co-host / duel), který se ořízne
+MAX_CROPS = 4            # kolik různých výřezů nejvýš (každý = jedna větev ve filtru ffmpeg)
 
 
 # ---------------------------------------------------------------- pomocné funkce
@@ -237,18 +251,68 @@ def rrect(w: float, h: float, r: float) -> str:
     r = max(0, min(round(r), w // 2, h // 2))
     if r == 0:
         return rect(w, h)
-    return (f"m {r} 0 l {w - r} 0 b {w} 0 {w} 0 {w} {r} l {w} {h - r} b {w} {h} {w} {h} {w - r} {h} "
-            f"l {r} {h} b 0 {h} 0 {h} 0 {h - r} l 0 {r} b 0 0 0 0 {r} 0")
+    c = round(r * 0.448)                                # řídicí body Bézierovy křivky pro kruhový oblouk (1 − 0,552)
+    return (f"m {r} 0 l {w - r} 0 b {w - c} 0 {w} {c} {w} {r} l {w} {h - r} b {w} {h - c} {w - c} {h} {w - r} {h} "
+            f"l {r} {h} b {c} {h} 0 {h - c} 0 {h - r} l 0 {r} b 0 {c} {c} 0 {r} 0")
 
 
 AVATAR_COLORS = ["&H7A5CFF&", "&HE0A33D&", "&H5BC86B&", "&HD86FD6&", "&H3FB3FF&", "&HB07BFF&", "&H6BD4F5&"]
 
 
 # ---------------------------------------------------------------- stavba titulků
-class Ass:
+def even(x: float) -> int:
+    return max(2, int(round(x / 2)) * 2)
+
+
+class Geo:
+    """Rozvržení výstupního snímku: vlevo žebříček dárců, uprostřed sloupec s videem, vpravo komentáře.
+    Video (w×h = sjednocený rozměr zdroje) se zmenší na celou výšku snímku. Během co-hostu / duelu (černé pruhy
+    nad a pod okny) se místo celého videa ukáže jen výřez s okny, roztažený na celou šířku sloupce."""
+
     def __init__(self, w: int, h: int):
-        self.w, self.h, self.lines = w, h, []
-        u = h / 1280 if h / w >= 1.4 else w / 720       # měřítko vůči 720×1280
+        self.w, self.h = w, h
+        self.cw, self.ch = CANVAS_W, CANVAS_H
+        self.board = (MARGIN, MARGIN, BOARD_W, CANVAS_H - 2 * MARGIN)
+        self.panel = (CANVAS_W - MARGIN - PANEL_W, MARGIN, PANEL_W, CANVAS_H - 2 * MARGIN)
+        self.col = (MARGIN + BOARD_W + PANEL_GAP, self.panel[0] - PANEL_GAP)   # sloupec videa (od, do)
+        self.video = self.fit((0, 0, w, h))
+        self.u = self.video[3] / 1280                    # měřítko prvků ve videu vůči 720×1280
+        self.crops: list[tuple[float, float, tuple, tuple]] = []   # (od, do [s výstupu], výřez ve w×h, kam na snímku)
+
+    def fit(self, box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        """Kam na snímek patří obraz / výřez: co největší ve sloupci videa, na střed."""
+        col_w = self.col[1] - self.col[0]
+        k = min(col_w / box[2], CANVAS_H / box[3])
+        dw, dh = even(box[2] * k), even(box[3] * k)
+        return self.col[0] + (col_w - dw) // 2, (CANVAS_H - dh) // 2, dw, dh
+
+    place = fit
+
+    def spans(self, end: float) -> list[tuple[float, float, tuple[int, int, int, int]]]:
+        """Časová osa [(od, do, kde je obraz)] – mimo co-host celé video, během něj výřez."""
+        out, t = [], 0.0
+        for s, e, _, dest in sorted(self.crops):
+            if s > t:
+                out.append((t, s, self.video))
+            out.append((max(s, 0.0), e, dest))
+            t = max(t, e)
+        if t < end:
+            out.append((t, end, self.video))
+        return out
+
+    def at(self, t: float) -> tuple[tuple[int, int, int, int], bool]:
+        """Kde je v čase t (s výstupu) obraz na snímku a jestli je to výřez s okny co-hostu / duelu."""
+        for s, e, _, dest in self.crops:
+            if s <= t < e:
+                return dest, True
+        return self.video, False
+
+
+class Ass:
+    def __init__(self, geo: Geo):
+        w, h = geo.cw, geo.ch
+        self.geo, self.w, self.h, self.lines = geo, w, h, []
+        u = geo.u
         self.u = u
         o, s = max(1, round(2 * u)), max(1, round(1 * u))
         self.header = f"""[Script Info]
@@ -270,7 +334,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
     def add(self, start: float, end: float, style: str, text: str, layer: int = 0) -> None:
-        if end - start >= 0.02:
+        if end - start >= 0.02 and end > 0:
             self.lines.append((start, f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},{style},,0,0,0,,{text}"))
 
     def shape(self, start, end, x, y, drawing, color, alpha="&H00&", layer=1, extra=""):
@@ -299,19 +363,19 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         if not e.get("streak"):
             open_.pop(key, None)                        # série skončila
 
-    u, h = ass.u, ass.h
+    u = ass.u
     ph, pad, av = round(62 * u), round(5 * u), round(52 * u)
     fs_name, fs_sub, fs_cnt = round(23 * u), round(20 * u), round(48 * u)
     lane_free = [-1e9] * TOAST_LANES
-    lane_y = [round(h * 0.575 - i * (ph + 12 * u)) for i in range(TOAST_LANES)]
-    x = round(14 * u)
     for c in sorted(combos, key=lambda c: c["steps"][0][0]):
         start, end = vt(c["steps"][0][0]), vt(c["last"]) + TOAST_HOLD
         lane = next((i for i in range(TOAST_LANES) if lane_free[i] <= start), None)
         if lane is None:
             lane = min(range(TOAST_LANES), key=lambda i: lane_free[i])
         lane_free[lane] = end
-        e, y = c["ev"], lane_y[lane]
+        (rx, ry, rw, rh), _ = ass.geo.at(start)          # bubliny vlevo dole v obraze (i ve výřezu duelu)
+        x = rx + round(14 * u)
+        e, y = c["ev"], round(ry + rh - 28 * u - ph - lane * (ph + 12 * u))
         who, gift = name_of(e), clean(e.get("gift"), 22) or "dárek"
         sub = f"poslal(a) {gift}"
         pw = pad + av + round(10 * u) + max(text_w(who, fs_name, True), text_w(sub, fs_sub)) + round(20 * u)
@@ -343,7 +407,7 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
                                         rf"\shad0{pop}{f}}}x{count}", 6)
         total = int(e.get("unit") or 0) * steps[-1][1]
         if total >= BIG_GIFT:
-            text = (rf"{{\pos({ass.w // 2},{round(h * 0.36)})\fad(200,400)\fscx60\fscy60\t(0,250,\fscx110\fscy110)"
+            text = (rf"{{\pos({rx + rw // 2},{round(ry + rh * 0.36)})\fad(200,400)\fscx60\fscy60\t(0,250,\fscx110\fscy110)"
                     rf"\t(250,450,\fscx100\fscy100)}}{who}\N{{\c{GOLD}}}{gift} x{steps[-1][1]}"
                     rf"{{\fs{round(26*u)}\c&HFFFFFF&}}\N{total} mincí")
             ass.add(start, start + 4.0, "Big", text, layer=7)
@@ -375,69 +439,175 @@ def initial(name: str) -> str:
     return next((ch for ch in name if ch.isalnum()), "?").upper()
 
 
-def build_comments(ass: Ass, comments: list[dict], vt, video_len: float,
-                   layout: tuple[int, int, int, int] | None = None) -> None:
-    """Komentáře jako v aplikaci: bublina s iniciálou, jméno šedě, text bíle; nové přijíždí zespodu."""
+def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
+    """Tmavý panel s rámečkem a hlavičkou (jako karta na webu)."""
+    px, py, pw, ph = box
+    ass.shape(0, until, px, py, rrect(pw, ph, 16), "&H3A3A3A&", layer=0)
+    ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), "&H221E1E&", layer=0)
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c&HAAAAAA&}}{title}", 1)
+    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, 2), "&H3A3A3A&", layer=1)
+
+
+def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,
+               titles: bool) -> None:
+    """Řádky žebříčku: pořadí (medaile), avatar s iniciálou, jméno (u top 3 celkově titul), mince vpravo."""
+    px, _, pw, _ = ass.geo.board
+    av, fs_name, fs_cnt = 44, 26, 26
+    for rank, d in enumerate(order, 1):
+        y = y0 + (rank - 1) * row_h
+        cy = y + row_h // 2
+        if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
+            ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12), "&H5A3DFF&",
+                      "&HB0&", layer=1, extra=r"\fad(150,600)")
+        medal = MEDALS.get(rank)
+        ass.add(start, end, "Text", rf"{{\an5\pos({px + 38},{cy})\b1\fs28"
+                                    rf"\c{medal[0] if medal else '&HBEBEBE&'}}}{rank}", 3)
+        ax = px + 62
+        col = AVATAR_COLORS[sum(map(ord, d["key"])) % len(AVATAR_COLORS)]
+        ass.shape(start, end, ax, cy - av // 2, rrect(av, av, av / 2), col, layer=2)
+        ass.add(start, end, "Text", rf"{{\an5\pos({ax + av // 2},{cy})\b1\fs22}}{initial(d['who'])}", 3)
+        cnt = num(d["coins"])
+        cnt_w = text_w(cnt, fs_cnt, True)
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy})\b1\fs{fs_cnt}\c&H4AD5FF&}}{cnt}", 3)
+        nx = ax + av + 12
+        name_w = px + pw - 22 - cnt_w - 14 - nx
+        name = d["who"]
+        while len(name) > 2 and text_w(name, fs_name, True) > name_w:
+            name = name[:-2].rstrip() + "…"
+        if titles and medal:                            # titul (RICO / PONGO / CHARLEY) nad jménem
+            ttl = TITLES[rank]
+            tw = text_w(ttl, 16, True) + 14
+            ass.shape(start, end, nx, cy - 30, rrect(tw, 22, 6), medal[0], layer=2)
+            ass.add(start, end, "Text", rf"{{\an5\pos({round(nx + tw / 2)},{cy - 19})\b1\fs16\c{medal[1]}}}{ttl}", 3)
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy + 12})\b1\fs{fs_name}}}{name}", 3)
+        else:
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy})\b1\fs{fs_name}}}{name}", 3)
+
+
+def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list[dict] | None = None) -> None:
+    """Vlevo průběžný žebříček dárců tohoto vysílání; pod ním (když jsou data z databáze) celkové top 3
+    s tituly RICO / PONGO / CHARLEY = stav před vysíláním + dary z videa. Po každém dokončeném daru se přepočítá."""
+    px, py, pw, ph = ass.geo.board
+    forever = video_end + 60
+    draw_panel(ass, ass.geo.board, "Top dárci vysílání", forever)
+    top = py + 76
+    before: dict[str, dict] = {}                        # celkem před vysíláním (z databáze)
+    for r in alltime or []:
+        key = str(r.get("user_id") or "")
+        if key and int(r.get("diamonds") or 0) > 0:
+            before[key] = {"key": key, "who": clean(r.get("nickname")) or clean(r.get("unique_id")) or "?",
+                           "coins": int(r["diamonds"]), "first": 0.0}
+    live_n = BOARD_ROWS if not before else BOARD_ROWS - 1
+    live_h = 84 if not before else 64
+    sec_y = top + live_n * live_h + 10                  # oddíl „Celkově“
+    if before:
+        ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), "&H3A3A3A&", layer=1)
+        ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c&HAAAAAA&}}Celkově – top 3", 1)
+    totals: dict[str, dict] = {}
+    states: list[tuple[float, list[dict], list[dict], str]] = []   # (čas, vysílání, celkově, kdo právě daroval)
+
+    def overall() -> list[dict]:
+        merged = {k: dict(v) for k, v in before.items()}
+        for k, d in totals.items():
+            m = merged.setdefault(k, {"key": k, "who": d["who"], "coins": 0, "first": d["first"]})
+            m["coins"] += d["coins"]
+            m["who"] = d["who"]
+        return sorted(merged.values(), key=lambda d: (-d["coins"], d["first"]))[:3]
+
+    if before:
+        states.append((float("-inf"), [], overall(), ""))
+    for e in gifts:
+        if e.get("streak"):
+            continue                                    # série ještě běží – počítá se až její konec
+        coins = int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
+        if coins <= 0:
+            continue
+        key = str(e.get("uid") or e.get("user") or name_of(e))
+        d = totals.setdefault(key, {"key": key, "who": name_of(e), "coins": 0, "first": e["t"]})
+        d["coins"] += coins
+        d["who"] = name_of(e)
+        order = sorted(totals.values(), key=lambda d: (-d["coins"], d["first"]))[:live_n]
+        states.append((e["t"], [dict(d) for d in order], overall() if before else [], key))
+    first_gift = next((vt(s[0]) for s in states if s[1]), forever)
+    ass.add(0, first_gift, "Text", rf"{{\an5\pos({px + pw // 2},{top + live_n * live_h // 2})\fs26\c&H808080&}}"
+                                   "Zatím žádné dary", 1)
+    for i, (t, order, best, who_now) in enumerate(states):
+        start = vt(t) if t != float("-inf") else -1.0
+        end = vt(states[i + 1][0]) if i + 1 < len(states) else vt(video_end)
+        if end - start < 0.02:
+            continue
+        board_rows(ass, start, end, order, top, live_h, who_now, titles=False)
+        if best:
+            board_rows(ass, start, end, best, sec_y + 58, 84, who_now, titles=True)
+
+
+def build_watermark(ass: Ass, video_end: float) -> None:
+    """Adresa webu průhledně v pravém dolním rohu obrazu (i ve výřezu duelu)."""
+    text = clean(WATERMARK, 60)
+    if not text:
+        return
+    u = ass.u
+    for s, e, (rx, ry, rw, rh) in ass.geo.spans(video_end + 60):
+        ass.add(s, e, "Shadowed", rf"{{\an3\pos({rx + rw - round(16 * u)},{ry + rh - round(14 * u)})\b1\fs{round(24 * u)}"
+                                  rf"\1a&H50&\3a&H90&\4a&HB0&}}{text}", 6)
+
+
+def build_comments(ass: Ass, comments: list[dict], vt, video_end: float) -> None:
+    """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text bíle.
+    Nový komentář přibude dole, ostatní se posunou nahoru; co přeteče nad hlavičku panelu, zmizí."""
+    px, py, pw, ph = ass.geo.panel
+    forever = video_end + 60
+    draw_panel(ass, ass.geo.panel, "Komentáře", forever)
+    top, bottom = py + 70, py + ph - 16                  # oblast seznamu
+    clip = rf"\clip({px},{top},{px + pw},{py + ph - 4})"
+
+    first = vt(comments[0]["t"]) if comments else forever
+    ass.add(0, first, "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs26\c&H808080&}}"
+                              "Zatím žádné komentáře", 1)
     if not comments:
         return
-    u, w, h = ass.u, ass.w, ass.h
-    # komentáře jen pod okny bitvy (nebo do spodní třetiny), ať nepřekrývají obličeje a dary
-    min_y = max(round(h * 0.60), layout[1] + layout[3] + round(10 * u)) if layout else round(h * 0.62)
-    top = max(min_y - round(30 * u), round(h * 0.55))   # jemný tmavý přechod dole
-    for k in range(10):
-        y = top + k * (h - top) // 10
-        ass.shape(0, video_len + 60, 0, y, rect(w, h - y), "&H000000&", "&HEE&", layer=0)
 
-    fs_n, fs_t, av, pad, gap = round(19 * u), round(23 * u), round(34 * u), round(8 * u), round(6 * u)
-    line_h = round(fs_t * 1.18)
-    max_text_w = w * 0.66
-    x0, bottom = round(12 * u), round(h * 0.975)
+    fs_n, fs_t, av, pad, gap = 24, 30, 48, 8, 10
+    line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)   # řádkování, jak ho kreslí libass
+    ax = px + 22                                         # avatar
+    tx = ax + av + 14                                    # jméno a text
+    max_text_w = px + pw - 24 - tx
 
     def row(c: dict) -> dict:
         who = name_of(c)
-        lines = wrap(clean(c.get("text"), 120) or "(emoji)", fs_t, max_text_w)
-        bh = pad + round(fs_n * 1.15) + line_h * len(lines) + pad
-        bw = pad + av + round(9 * u) + 1.08 * max(text_w(who, fs_n, True), max(text_w(l, fs_t) for l in lines)) + pad + round(8 * u)
+        lines = wrap(clean(c.get("text"), 220) or "(emoji)", fs_t, max_text_w, max_lines=4)
+        h = max(pad + name_h + line_h * len(lines) + pad, av + 2 * pad)
         col = AVATAR_COLORS[sum(map(ord, str(c.get("user") or who))) % len(AVATAR_COLORS)]
-        return {"who": who, "lines": lines, "h": bh, "w": bw, "col": col}
+        return {"who": who, "lines": lines, "h": h, "col": col}
 
     rows = [row(c) for c in comments]
-    alphas = ["&H00&", "&H00&", "&H00&", "&H30&", "&H70&", "&HA0&"]  # nejstarší nahoře blednou
     for i, e in enumerate(comments):
         start = vt(e["t"])
-        end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else start + COMMENT_TTL
-        end = min(end, start + COMMENT_TTL)
-        idx = [j for j in range(max(0, i - COMMENTS + 1), i + 1) if e["t"] - comments[j]["t"] <= COMMENT_TTL]
-        shift = rows[i]["h"] + gap                      # o kolik se ostatní posunou nahoru
+        end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else vt(video_end)
+        if end - start < 0.02:
+            continue
+        shift = rows[i]["h"] + gap                      # o kolik se starší posunou nahoru
         y = bottom
-        for depth, j in enumerate(reversed(idx)):       # odspodu: nejnovější první
+        for depth, j in enumerate(range(i, max(-1, i - 30), -1)):   # odspodu: nejnovější první
             r = rows[j]
-            if y - r["h"] < min_y:
-                break                                   # nevejde se – starší komentáře už se neukážou
             y -= r["h"]
-            fa = alphas[min(depth, len(alphas) - 1)]
-            ta = {"&H00&": "&H00&", "&H30&": "&H40&", "&H70&": "&H80&", "&HA0&": "&HB0&"}[fa]
-            if depth == 0:
-                mv = lambda yy: rf"\move({x0},{yy + 20},{x0},{yy},0,180)\fad(150,0)"
-            else:
-                mv = lambda yy, s=shift: rf"\move({x0},{yy + s},{x0},{yy},0,180)"
-            # bublina
-            box_a = "&H50&" if fa == "&H00&" else ("&H78&" if fa == "&H30&" else "&HB0&")   # šedá – vidět i na černé
-            ass.add(start, end, "Shape", rf"{{\an7{mv(y)}\p1\bord0\shad0\c&H2A2A2A&\1a{box_a}}}{rrect(r['w'], r['h'], round(14*u))}", 2)
-            # avatar s iniciálou
-            ay = y + (r["h"] - av) // 2
-            ass.add(start, end, "Shape", rf"{{\an7\move({x0 + pad},{ay + (20 if depth == 0 else shift)},{x0 + pad},{ay},0,180)"
-                                         rf"\p1\bord0\shad0\c{r['col']}\1a{fa}}}{rrect(av, av, av / 2)}", 3)
-            ass.add(start, end, "Text", rf"{{\an5\move({x0 + pad + av // 2},{ay + av // 2 + (20 if depth == 0 else shift)},"
-                                        rf"{x0 + pad + av // 2},{ay + av // 2},0,180)\b1\fs{round(18*u)}\1a{ta}}}"
-                                        rf"{initial(r['who'])}", 4)
-            # jméno a text
-            tx = x0 + pad + av + round(9 * u)
-            dy = 20 if depth == 0 else shift
-            ass.add(start, end, "Text", rf"{{\an7\move({tx},{y + pad + dy},{tx},{y + pad},0,180)\b1\fs{fs_n}\c&HBEBEBE&\1a{ta}}}"
-                                        rf"{r['who']}", 4)
-            ass.add(start, end, "Text", rf"{{\an7\move({tx},{y + pad + round(fs_n*1.15) + dy},{tx},{y + pad + round(fs_n*1.15)},0,180)"
-                                        rf"\fs{fs_t}\1a{ta}}}" + r"\N".join(r["lines"]), 4)
+            if y + r["h"] < top:
+                break                                   # celý nad hlavičkou – starší už nejsou vidět
+            dy = 24 if depth == 0 else shift
+            fx = r"\fad(150,0)" if depth == 0 else ""
+            r_end = end
+            if y < top:                                 # nevejde se celý → při posunu nahoru plynule zmizí
+                if y + shift < top:
+                    break                               # nebyl celý vidět už předtím
+                r_end, fx = min(end, start + 0.25), r"\fad(0,200)"
+            ay = y + pad
+            ass.add(start, r_end, "Shape", rf"{{\an7\move({ax},{ay + dy},{ax},{ay},0,180){clip}\p1\bord0\shad0"
+                                         rf"\c{r['col']}{fx}}}{rrect(av, av, av / 2)}", 2)
+            ass.add(start, r_end, "Text", rf"{{\an5\move({ax + av // 2},{ay + av // 2 + dy},{ax + av // 2},{ay + av // 2},0,180)"
+                                        rf"{clip}\b1\fs22{fx}}}{initial(r['who'])}", 3)
+            body = r"\N".join(r["lines"])
+            ass.add(start, r_end, "Text", rf"{{\an7\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180){clip}{fx}"
+                                        rf"\b1\fs{fs_n}\c&HBEBEBE&}}{r['who']}\N{{\b0\fs{fs_t}\c&HFFFFFF&}}{body}", 3)
             y -= gap
 
 
@@ -503,32 +673,93 @@ def parse_battles(events: list[dict]) -> list[dict]:
     return battles
 
 
-def detect_layout(ffmpeg: str, video: Path, times: list[float], w: int, h: int) -> tuple[int, int, int, int] | None:
-    """Kde jsou v obraze okna bitvy (černé pruhy nad/pod nimi) – ffmpeg cropdetect v několika okamžicích bitvy."""
-    # TikTok během duelu posílá obraz v jiném rozlišení (24. 11.: video 640×1280, při duelu 720×1280) – rozměr
-    # snímku v tu chvíli zjistí showinfo a okna se přepočítají do výstupního obrazu (w×h) stejně, jako ho
-    # zmenší/doplní filtr scale+pad v main(). Jinak pruh bitvy přesahoval vpravo z obrazu (chyběly body a „WIN“).
-    boxes = []
-    for t in times[:4]:
-        r = subprocess.run([ffmpeg, "-hide_banner", "-ss", f"{max(t, 0):.2f}", "-i", str(video), "-t", "2",
-                            "-vf", "showinfo,cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"],
-                           capture_output=True, text=True, errors="replace")
-        found = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", r.stderr)
-        sizes = re.findall(r"\bs:(\d+)x(\d+)", r.stderr)
-        if found:
-            cw, ch, cx, cy = map(int, found[-1])
-            fw, fh = map(int, sizes[-1]) if sizes else (w, h)
-            if ch < fh * 0.92 and cw > fw * 0.6 and ch > fh * 0.2:
-                k = min(w / fw, h / fh)
-                ox, oy = (w - fw * k) / 2, (h - fh * k) / 2
-                boxes.append((cx * k + ox, cy * k + oy, cw * k, ch * k))
-    if not boxes:
-        return None
-    x0 = max(0, round(min(b[0] for b in boxes)))
-    y0 = max(0, round(min(b[1] for b in boxes)))
-    x1 = min(w, round(max(b[0] + b[2] for b in boxes)))
-    y1 = min(h, round(max(b[1] + b[3] for b in boxes)))
-    return x0, y0, x1 - x0, y1 - y0
+# Časové značky: záznam z TikToku umí uprostřed „resetovat hodiny“ (skok o dny, snímky bez pts, zvuk mírně
+# pozpátku) – přehrávač to přejde, ale kodér/muxer MP4 skončí chybou („Packet duration … out of range“).
+# Obraz: čas běží dál o skutečný rozdíl mezi snímky, nesmyslný skok (záporný, > max_gap s, chybějící pts)
+# nebo podezřele malý (< 5 ms) se nahradí jedním snímkem (1/30 s).
+# První snímek se pozná podle N, ne podle isnan(PREV_INPTS): po snímku bez pts je PREV_INPTS taky NaN
+# a výraz by se „resetoval“ zpět na původní (rozbitý) čas → ffmpeg zahodil desítky sekund obrazu.
+def fix_pts(max_gap: float = 5.0) -> str:
+    return ("setpts='if(eq(N,0),PTS-STARTPTS,"
+            f"if(gt(PTS-PREV_INPTS,0.005/TB)*lt(PTS-PREV_INPTS,{max_gap:g}/TB),PREV_OUTPTS+PTS-PREV_INPTS,"
+            "PREV_OUTPTS+1/(30*TB)))'")
+
+
+def normalize_vf(w: int, h: int) -> str:
+    """Obraz v pevném rozměru w×h (při změně rozlišení uprostřed videa se zmenší a doplní okraji)."""
+    return (f"scale={w}:{h}:force_original_aspect_ratio=decrease:eval=frame,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:eval=frame,setsar=1")
+
+
+def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length: float) -> list[tuple]:
+    """Úseky, kdy má obraz nahoře a dole černé pruhy (co-host / duel – TikTok posílá vždy 9:16 a okna jsou
+    uprostřed). Projde jen klíčové snímky (rychlé i u dvouhodinového videa) přes cropdetect.
+    Vrací [(od, do, (x, y, šířka, výška))] v sekundách výstupu a v souřadnicích obrazu w×h."""
+    cmd = [ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey", "-reinit_filter", "0"]
+    if offset:
+        cmd += ["-ss", f"{offset:.3f}"]
+    cmd += ["-i", str(video)]
+    if length:
+        cmd += ["-t", f"{length:.3f}"]
+    # klíčové snímky bývají po 2–4 s → skok do 30 s je skutečná mezera, ne rozbitá časová značka
+    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(30)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=1800)
+    except (subprocess.TimeoutExpired, OSError) as ex:
+        print(f"Hledání oken co-hostu přeskočeno ({ex}) – video bude bez ořezu.")
+        return []
+    samples: list[tuple[float, tuple | None]] = []
+    for m in re.finditer(r"\bt:(-?[\d.]+).*?crop=(\d+):(\d+):(\d+):(\d+)", r.stderr):
+        t = float(m.group(1))
+        cw, ch, cx, cy = map(int, m.groups()[1:])
+        mid = cy + ch / 2
+        ok = 0.2 * h < ch < 0.92 * h and cw > 0.6 * w and abs(mid - h / 2) < 0.15 * h
+        samples.append((t, (cx, cy, cw, ch) if ok else None))
+    samples.sort(key=lambda s: s[0])
+    tol = 0.03 * h
+
+    def similar(a: tuple, b: tuple) -> bool:
+        return all(abs(p - q) <= tol for p, q in zip(a, b))
+
+    def union(boxes: list[tuple]) -> tuple[int, int, int, int]:
+        x0 = min(b[0] for b in boxes) // 2 * 2
+        y0 = min(b[1] for b in boxes) // 2 * 2
+        x1 = min(w, max(b[0] + b[2] for b in boxes))
+        y1 = min(h, max(b[1] + b[3] for b in boxes))
+        return x0, y0, (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
+
+    # Přesnost hranic = rozestup klíčových snímků (pár sekund). Konec se bere u posledního snímku s pruhy (+0,5 s):
+    # radši chvilku černé pruhy navíc, než aby po konci co-hostu zůstal přiblížený výřez obrazu jedné osoby.
+    runs: list[dict] = []
+    cur: dict | None = None
+    for i, (t, box) in enumerate(samples):
+        nxt = min(samples[i + 1][0] if i + 1 < len(samples) else t + 2.0, t + 0.5)
+        if box and cur and similar(box, cur["last"]):
+            cur["end"], cur["last"] = nxt, box
+            cur["boxes"].append(box)
+            continue
+        if cur:
+            runs.append(cur)
+        cur = {"start": t, "end": nxt, "boxes": [box], "last": box} if box else None
+    if cur:
+        runs.append(cur)
+    runs = [r for r in runs if r["end"] - r["start"] >= MIN_CROP and len(r["boxes"]) >= 2]
+    # podobné výřezy sloučit (každý jiný výřez = další větev filtru); nejvýš MAX_CROPS nejdelších
+    groups: list[dict] = []
+    for r in runs:
+        box = union(r["boxes"])
+        g = next((g for g in groups if similar(box, g["box"])), None)
+        if g is None:
+            groups.append({"box": box, "boxes": [box], "runs": [r]})
+        else:
+            g["boxes"].append(box)
+            g["box"] = union(g["boxes"])
+            g["runs"].append(r)
+    groups.sort(key=lambda g: -sum(r["end"] - r["start"] for r in g["runs"]))
+    out = []
+    for g in groups[:MAX_CROPS]:
+        out += [(max(r["start"], 0.0), r["end"], g["box"]) for r in g["runs"]]
+    return sorted(out)
 
 
 def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
@@ -541,21 +772,23 @@ def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
     return min(stop, video_end, nxt["start"] if nxt is not None else stop)
 
 
-def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float,
-                  layout: tuple[int, int, int, int] | None) -> None:
-    u, w, h = ass.u, ass.w, ass.h
+def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float) -> None:
+    u = ass.u
     bh = round(30 * u)
-    if layout:                                           # pruh přímo nad okny bitvy jako v aplikaci
-        bx, bw = layout[0], layout[2]
-        by = max(layout[1] - bh, 0)
-        panel_top = by + bh
-    else:
-        bx, bw, by = 0, w, round(h * 0.035)
-        panel_top = by + bh
     fs = round(24 * u)
     PINK_C, BLUE_C = "&H552CFE&", "&HF6B34F&"            # #FE2C55, #4FB3F6
     for i, b in enumerate(battles):
         stop = battle_window(b, battles[i + 1] if i + 1 < len(battles) else None, video_end)
+        s0, s1 = vt(b["start"]), vt(stop)
+        for probe_t in (s0 + min(10.0, max(s1 - s0, 0) / 2), max(s0, 0.0) + 0.5, s0 + 1.0):
+            (rx, ry, rw, rh), cropped = ass.geo.at(probe_t)
+            if cropped:
+                break
+        if cropped:                                      # výřez s okny duelu: pruh přes horní okraj oken (jako web)
+            bx, bw, by = rx + round(6 * u), rw - round(12 * u), ry + round(6 * u)
+        else:                                            # okna nenalezena: pruh nahoře v obraze
+            bx, bw, by = rx, rw, ry + round(rh * 0.035)
+        panel_top = by + bh
         timeline: list[tuple[float, int, int]] = [(b["start"], 0, 0)]
         for t, sc in b["scores"]:
             me = ours if ours in sc else (next(iter(sc)) if sc else None)
@@ -595,7 +828,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 t += 1
         # odznaky v rozích oken: během duelu série výher („WIN x8“), po konci WIN xN / LOSE
         fsb, bdh = round(22 * u), round(32 * u)
-        by2 = (layout[1] + round(10 * u)) if layout else panel_top + ph + round(8 * u)
+        by2 = panel_top + round(10 * u) if cropped else panel_top + ph + round(8 * u)
 
         def badge(s0: float, s1: float, side: int, label: str, col: str) -> None:
             if s1 <= s0:
@@ -639,37 +872,55 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 badge(vt(b["finish"]), vt(stop), side, text, GOLD if lab == "WIN" else "&HDDDDDD&")
             # velký nápis uprostřed na pár sekund (jako animace v aplikaci)
             big = "WIN" if labels[0] == "WIN" else ("DRAW" if labels[0] == "DRAW" else "LOSE")
-            ymid = (layout[1] + layout[3] // 2) if layout else h // 2
+            ymid = ry + rh // 2
             ass.add(vt(b["finish"]), vt(b["finish"]) + 3.0, "Big",
                     rf"{{\pos({cx},{ymid})\fs{round(72*u)}\i1\c{GOLD if big == 'WIN' else '&HDDDDDD&'}"
                     rf"\fscx40\fscy40\t(0,250,\fscx115\fscy115)\t(250,450,\fscx100\fscy100)\fad(100,400)}}{big}", 8)
 
 
-def build_ass(events: list[dict], t0: float, delay: float, w: int, h: int, duration: float,
-              offset: float = 0.0, layout: tuple[int, int, int, int] | None = None) -> str:
+def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: float, offset: float = 0.0,
+              alltime: list[dict] | None = None) -> str:
     streamer = next((e.get("streamer") for e in events if e.get("type") == "meta"), "") or ""
-    ass = Ass(w, h)
+    ass = Ass(geo)
 
     def vt(t: float) -> float:
         return t - t0 + delay - offset
 
     video_end = t0 + duration if duration else max((e["t"] for e in events), default=t0)
-    build_gifts(ass, [e for e in events if e.get("type") == "gift"], vt)
-    build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, vt(video_end), layout)
-    build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end, layout)
+    gifts = [e for e in events if e.get("type") == "gift"]
+    build_board(ass, gifts, vt, video_end, alltime)
+    build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, video_end)
+    build_gifts(ass, gifts, vt)
+    build_watermark(ass, vt(video_end))
+    build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     return ass.dump()
 
 
-def battle_sample_times(events: list[dict], t0: float, delay: float, duration: float) -> list[float]:
-    """Okamžiky (v sekundách videa) uprostřed bitev – pro zjištění, kde jsou okna bitvy."""
-    out = []
-    for b in parse_battles(events):
-        end = b["finish"] or b["end_at"] or (b["scores"][-1][0] if b["scores"] else b["start"])
-        for frac in (0.3, 0.7):
-            v = b["start"] + (end - b["start"]) * frac - t0 + delay
-            if 0 <= v <= max(duration - 2, 0):
-                out.append(v)
-    return out
+def compose_graph(geo: Geo) -> str:
+    """filter_complex: pozadí 1920×1080, na něm video (mimo co-host) a výřezy s okny (během co-hostu), pak titulky."""
+    groups: list[tuple[tuple, tuple, list]] = []         # (výřez, kam, [(od, do)])
+    for s, e, box, dest in geo.crops:
+        g = next((g for g in groups if g[0] == box), None)
+        if g is None:
+            groups.append((box, dest, [(s, e)]))
+        else:
+            g[2].append((s, e))
+    n = len(groups)
+    vx, vy, vw, vh = geo.video
+    head = f"[0:v]{normalize_vf(geo.w, geo.h)},{fix_pts()},fps=30"
+    parts = [head + (f",split={n + 1}" + "".join(f"[s{i}]" for i in range(n + 1)) if n else "[s0]")]
+    parts.append(f"[s0]scale={vw}:{vh}[v0]")
+    for i, (box, dest, _) in enumerate(groups, 1):
+        parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
+    parts.append(f"color=c={BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
+    spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
+    every = [se for g in groups for se in g[2]]
+    hide = f":enable='not({spans(every)})'" if every else ""
+    parts.append(f"[bg][v0]overlay=x={vx}:y={vy}:shortest=1{hide}[o0]")
+    for i, (_, dest, lst) in enumerate(groups, 1):
+        parts.append(f"[o{i - 1}][c{i}]overlay=x={dest[0]}:y={dest[1]}:enable='{spans(lst)}'[o{i}]")
+    parts.append(f"[o{n}]ass=overlay.ass[out]")
+    return ";".join(parts)
 
 
 # ---------------------------------------------------------------- CLI
@@ -691,6 +942,8 @@ def main() -> None:
     p.add_argument("--streamer", help="účet (pro --from-db; výchozí = název složky s videem)")
     p.add_argument("--size", help="pevný rozměr výstupu ŠxV (např. 720x1280) – sběrač tak sjednotí díly vysílání, "
                                   "aby šly spojit bez překódování; menší obraz se zmenší/doplní okraji")
+    p.add_argument("--alltime", type=Path, help="JSON s celkovým žebříčkem před vysíláním (sběrač ho stáhne z databáze) "
+                                                "→ pod žebříčkem vysílání celkové top 3")
     p.add_argument("--ffmpeg")
     a = p.parse_args()
 
@@ -716,23 +969,35 @@ def main() -> None:
 
     lead = min(2.0, a.frame) if a.frame is not None else 0.0
     offset = (a.frame - lead) if a.frame is not None else a.start
-    times = battle_sample_times(events, t0, a.delay, duration)
-    layout = detect_layout(ffmpeg, video, times, w, h) if times else None
     if a.size:                                           # sjednocený rozměr (díly jednoho vysílání)
         try:
-            tw, th = (int(x) for x in a.size.lower().split("x"))
+            w, h = (int(x) for x in a.size.lower().split("x"))
         except ValueError:
             sys.exit(f"--size musí být ve tvaru ŠxV, např. 720x1280 (je: {a.size})")
-        k = min(tw / w, th / h)
-        ox, oy = (tw - round(w * k)) // 2, (th - round(h * k)) // 2
-        if layout:
-            layout = (round(layout[0] * k) + ox, round(layout[1] * k) + oy, round(layout[2] * k), round(layout[3] * k))
-        w, h = tw, th
-    ass_text = build_ass(events, t0, a.delay, w, h, duration, offset=offset, layout=layout)
+    geo = Geo(w, h)
+    # úseky co-hostu / duelu; u jednoho snímku se prohledá i okolí (úsek musí trvat aspoň MIN_CROP)
+    scan_from = max(0.0, offset - 60) if a.frame is not None else offset
+    if a.frame is not None:
+        length = offset - scan_from + lead + 60
+    else:
+        length = a.duration or max(duration - offset, 0.0)
+    shift = offset - scan_from
+    for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length):
+        if e - shift > 0:
+            geo.crops.append((s - shift, e - shift, box, geo.place(box)))
+    alltime = None
+    if a.alltime:
+        try:
+            alltime = json.loads(a.alltime.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as ex:
+            print(f"Celkový žebříček se nepodařilo načíst ({ex}) – jen žebříček vysílání.")
+    ass_text = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime)
     counts = {k: sum(1 for e in events if e.get("type") == k) for k in ("gift", "comment", "battle", "score")}
+    crop_s = sum(e - s for s, e, _, _ in geo.crops)
     print(f"Události: {counts['gift']} darů, {counts['comment']} komentářů, "
           f"{counts['battle']} zpráv o bitvě, {counts['score']} změn skóre; video {w}×{h}, {duration/60:.1f} min"
-          + (f"; okna bitvy {layout[2]}×{layout[3]} od y={layout[1]}" if layout else ""))
+          f" → výstup {geo.cw}×{geo.ch}"
+          + (f"; co-host / duel (ořez pruhů) {len(geo.crops)}× celkem {crop_s/60:.1f} min" if geo.crops else ""))
 
     suffix = "_overlay" if a.frame is None else f"_overlay_{int(a.frame)}s"
     out = (a.out or video.with_name(video.stem + suffix + (".png" if a.frame is not None else ".mp4"))).resolve()
@@ -751,23 +1016,15 @@ def main() -> None:
         # frekvence při bitvě / co-hostu, výjimečně i rozměr obrazu). Kopírování zvuku do MP4 pak novější ffmpeg
         # odmítne („Error muxing a packet … Not yet implemented“) → zvuk se znovu kóduje do jednotného AAC
         # a obraz se drží v pevném rozměru (při změně se zmenší a doplní okraji, nedeformuje se).
-        # Časové značky: záznam z TikToku umí uprostřed „resetovat hodiny“ (skok o dny, snímky bez pts, zvuk mírně
-        # pozpátku) – přehrávač to přejde, ale kodér/muxer MP4 skončí chybou („Packet duration … out of range“).
-        # Obraz: čas běží dál o skutečný rozdíl mezi snímky, nesmyslný skok (záporný, > 5 s, chybějící pts)
-        # nebo podezřele malý (< 5 ms) se nahradí jedním snímkem (1/30 s). Zvuk: čas podle počtu vzorků (souvislý, bez skoků).
-        # První snímek se pozná podle N, ne podle isnan(PREV_INPTS): po snímku bez pts je PREV_INPTS taky NaN
-        # a výraz by se „resetoval“ zpět na původní (rozbitý) čas → ffmpeg zahodil desítky sekund obrazu.
-        fix_pts = ("setpts='if(eq(N,0),PTS-STARTPTS,"
-                   "if(gt(PTS-PREV_INPTS,0.005/TB)*lt(PTS-PREV_INPTS,5/TB),PREV_OUTPTS+PTS-PREV_INPTS,PREV_OUTPTS+1/(30*TB)))'")
+        # Časové značky viz fix_pts(). Zvuk: čas podle počtu vzorků (souvislý, bez skoků).
         # fps=30: setpts mění jen čas snímku, ne jeho délku – a novější ffmpeg nesmyslnou délku z poškozeného snímku
         # předá kodéru („Application provided duration … invalid“). Filtr fps skládá výstup jen podle času
         # a každému snímku nastaví délku přesně 1/30 s (zároveň srovná proměnlivou snímkovou frekvenci TikToku).
         # -reinit_filter 0 + scale eval=frame: při změně rozlišení uprostřed videa (duel) ffmpeg jinak filtry sestaví
         # znovu, setpts začne od nuly (N=0, STARTPTS) a všechny další snímky zahodí jako „pozdě“ – obraz skončil.
         # Takhle filtry zůstanou, scale si každý snímek sám zmenší/doplní na pevný rozměr w×h.
-        vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease:eval=frame,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:eval=frame,"
-              f"setsar=1,{fix_pts},fps=30,ass=overlay.ass")
-        cmd += ["-reinit_filter", "0", "-i", str(video), "-vf", vf]
+        # Složení snímku 1920×1080 (pozadí, video / výřez co-hostu, titulky) viz compose_graph().
+        cmd += ["-reinit_filter", "0", "-i", str(video), "-filter_complex", compose_graph(geo), "-map", "[out]"]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
         else:
@@ -775,7 +1032,7 @@ def main() -> None:
                 cmd += ["-t", f"{a.duration:.3f}"]
             # -bf 0: bez B-snímků je pts == dts. Záznam z TikToku má občas skok v časových značkách; s B-snímky pak
             # rozdíl pts/dts přeteče a muxer MP4 skončí chybou „pts/dts pair unsupported“ → „Not yet implemented“.
-            cmd += ["-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
+            cmd += ["-map", "0:a?", "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
                     "-af", "aresample=48000,asetpts=N/SR/TB", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
         print("Vyrábím:", out)

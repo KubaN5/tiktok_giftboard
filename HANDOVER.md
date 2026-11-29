@@ -119,11 +119,28 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   `meta`, `owner` (id hostitelky z room info), `part` (čas spuštění ffmpeg = čas 0 dílu), `gift` (každá zpráva vč.
   `streak` pro průběh série), `comment`, `battle` (LinkMicBattleEvent: action OPEN/FINISH…, start_ms, duration,
   anchors, scores, result), `score` (LinkMicArmiesEvent: hostscore podle anchor id); `st` = čas serveru TikTok (ms).
-- `collector/overlay.py`: ASS titulky (libass) + `ffmpeg -vf ass=… -c:v libx264` → `<video>_overlay.mp4`. Volby
+- `collector/overlay.py`: ASS titulky (libass) + `ffmpeg -filter_complex … -c:v libx264` → `<video>_overlay.mp4`. Volby
   `--start/--duration` (ukázka), `--frame` (PNG), `--delay`, `--from-db` (dary ze Supabase pro staré záznamy),
-  `--ass-only`. `overlay.bat` = přetažení MP4. `RECORD_OVERLAY=1` → po vysílání automaticky (BELOW_NORMAL priorita,
+  `--alltime` (celkový žebříček před vysíláním), `--ass-only`. `overlay.bat` = přetažení MP4. `RECORD_OVERLAY=1` → po vysílání automaticky (BELOW_NORMAL priorita,
   jedno video po druhém, výsledek do `RECORD_SHARE_DIR`).
 - Přezdívky: NFKC + vyhození emoji (font je nemá). Naše strana v bitvě: `owner` → display_id v anchors → heuristika.
+- **Rozvržení 1920×1080 (od 29. 11. 2026, jako přehrávač na webu):** vlevo panel „Top dárci vysílání“ (průběžně
+  po každém dokončeném daru, 9 řádků) + „Celkově – top 3“ s tituly RICO / PONGO / CHARLEY; uprostřed sloupec s videem
+  (9:16 na celou výšku); vpravo panel „Komentáře“ (nové dole, starší se posouvají nahoru a nahoře plynule mizí).
+  Ve videu zůstává pruh duelu, bubliny darů (vlevo dole), velké dary a vodoznak `OVERLAY_WATERMARK`
+  (výchozí galeriehanby.netlify.app, prázdné = vypnuto). Geometrie v `Geo`, skládání `compose_graph()` (filter_complex:
+  pozadí `color` → video `overlay` → výřezy → `ass`).
+- **Co-host / duel:** `detect_crops()` projde jen klíčové snímky (`-skip_frame nokey` + cropdetect, rychlé i u 2 h)
+  a najde úseky s černými pruhy (≥ `MIN_CROP` 6 s, okna svisle na středu); místo videa se ukáže výřez s okny roztažený
+  na šířku sloupce (`overlay` s `enable='between(t,…)'`, nejvýš `MAX_CROPS` různých výřezů). Hranice ± rozestup
+  klíčových snímků, konec úseku = poslední snímek s pruhy + 0,5 s (radši chvíli pruhy než přiblížený obraz jedné osoby).
+  Pruh duelu se kreslí přes horní okraj výřezu. Riziko: tmavá scéna se světlým středem by se mohla splést s co-hostem.
+- **Celkové top 3:** `Store.alltime_before()` = RPC `leaderboard` all (limit 150) mínus totéž pro `p_stream_id`;
+  `render_overlays` ho uloží do `<base>.alltime.json` a předá `--alltime`; v Actions jde v úloze (`"alltime"` v JSON
+  fronty, `JobStore.alltime_before`). Overlay přičítá dary z událostí (klíč `uid` = `gifts.user_id`). Bez dat se oddíl
+  nekreslí a žebříček vysílání má 10 řádků. **Na ostrém LIVE zatím neověřeno.**
+- Výstup má ~2× víc pixelů než dřív → výroba v Actions zhruba 1,5–2× delší. Díly jednoho vysílání mají vždy 1920×1080
+  (`--size` sjednocuje jen rozměr zdrojového obrazu) → spojení `-c copy` funguje dál.
 - Otestováno jen s ukázkovými daty (skutečné dary + vymyšlené komentáře/bitva). **Komentáře a bitvy z ostrého LIVE zatím
   neověřené** – parsování LinkMic zpráv v TikTokLive 7.0.1 může selhat (viz HashtagNamespace).
 

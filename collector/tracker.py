@@ -324,6 +324,18 @@ class Store:
             "p_streamer": streamer, "p_stream_id": stream_id})).json() or []
         return top, (totals[0] if totals else {})
 
+    async def alltime_before(self, streamer: str, stream_id: int, limit: int = 100) -> list[dict]:
+        """Celkový žebříček bez tohoto vysílání (pro overlay: celkové top 3 se ve videu průběžně dopočítá
+        z darů vysílání). Vrací [{user_id, unique_id, nickname, diamonds}] seřazené sestupně."""
+        everyone = (await self._req("POST", "/rpc/leaderboard", json={
+            "p_streamer": streamer, "p_period": "all", "p_limit": limit + 50})).json() or []
+        this = (await self._req("POST", "/rpc/leaderboard", json={
+            "p_streamer": streamer, "p_stream_id": stream_id, "p_limit": 5000})).json() or []
+        minus = {str(r.get("user_id")): int(r.get("diamonds") or 0) for r in this}
+        rows = [{"user_id": str(r.get("user_id")), "unique_id": r.get("unique_id"), "nickname": r.get("nickname"),
+                 "diamonds": int(r.get("diamonds") or 0) - minus.get(str(r.get("user_id")), 0)} for r in everyone]
+        return sorted((r for r in rows if r["diamonds"] > 0), key=lambda r: -r["diamonds"])[:limit]
+
     def add_gift(self, row: dict) -> None:
         row.setdefault("ts", now_iso())
         self.queue.put_nowait(row)
@@ -756,18 +768,23 @@ class Recorder:
             return
         if not gh:
             return
-        top, totals = [], {}
+        top, totals, alltime = [], {}, []
         if cfg.youtube and self.store is not None and self.stream_id is not None:
             try:
                 top, totals = await self.store.stream_top(s, self.stream_id)
             except Exception as ex:
                 log.warning("@%s: top dárce pro popis videa se nepodařilo načíst: %s", s, ex)
+        if self.store is not None and self.stream_id is not None:
+            try:
+                alltime = await self.store.alltime_before(s, self.stream_id)
+            except Exception as ex:
+                log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", s, ex)
         job = {"v": 1, "streamer": s, "base": self.base, "stream_id": self.stream_id,
                "videos": work or uploaded, "events": events_remote,
                "combine": self.base if len(work or uploaded) > 1 else None,
                "cleanup": [f"_prace/{self.base}"] if work else [],
                "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
-               "top": top, "totals": totals, "created": now_iso(), "attempts": 0}
+               "top": top, "totals": totals, "alltime": alltime, "created": now_iso(), "attempts": 0}
         name = f"{s}_{self.base}.json"
         path = self.folder / name
         try:
@@ -931,6 +948,16 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
     cleanup = pracovní soubory (díly), které se po úspěchu smažou. Vrací hotová videa (prázdné = nepovedlo se)."""
     script = Path(__file__).resolve().with_name("overlay.py")
     size = None
+    alltime_file: Path | None = None                     # celkový žebříček před vysíláním → celkové top 3 v overlayi
+    if store is not None and stream_id is not None and hasattr(store, "alltime_before"):
+        try:
+            rows = await store.alltime_before(streamer, stream_id)
+            if rows:
+                alltime_file = events.with_name(events.name.replace(".events.jsonl", "") + ".alltime.json")
+                alltime_file.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        except Exception as ex:
+            log.warning("@%s: celkový žebříček pro overlay se nepodařilo načíst: %s", streamer, ex)
+            alltime_file = None
     if combine:                                          # rozměr nejdelšího dílu (největší soubor)
         info = await media_info(cfg.ffmpeg, max(videos, key=lambda v: v.stat().st_size))
         if info.get("video"):
@@ -944,7 +971,8 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
             try:
                 proc = await asyncio.create_subprocess_exec(
                     sys.executable, str(script), str(video), "--events", str(events), "--out", str(out),
-                    "--ffmpeg", cfg.ffmpeg, *(["--size", size] if size else []), stdin=asyncio.subprocess.DEVNULL,
+                    "--ffmpeg", cfg.ffmpeg, *(["--size", size] if size else []),
+                    *(["--alltime", str(alltime_file)] if alltime_file else []), stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
                     creationflags=NO_WINDOW | BELOW_NORMAL)
                 _, err = await proc.communicate()
