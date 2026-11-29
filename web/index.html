@@ -419,7 +419,9 @@ function renderCoverage(streams) {
     : '<span class="ok">✓ bez výpadku</span>';
   let html = `<div class="row sum"><div class="head"><span><b>${label}</b>: ${n} vysílání · ${dur(total)}</span>${head}</div></div>`;
   html += bad.map(covRow).join("");
-  if (ok.length) html += `<details class="row okfold"><summary class="ok">✓ ${ok.length} vysílání bez výpadku</summary>${ok.map(covRow).join("")}</details>`;
+  // obnova každých 10 s překreslí seznam – rozbalený přehled musí zůstat rozbalený
+  const wasOpen = !!box.querySelector("details.okfold")?.open;
+  if (ok.length) html += `<details class="row okfold"${wasOpen ? " open" : ""}><summary class="ok">✓ ${ok.length} vysílání bez výpadku</summary>${ok.map(covRow).join("")}</details>`;
   box.innerHTML = html;
   if (miss) {
     note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct.toFixed(0)} %) – dary z té doby v žebříčku chybí. Podrobnosti dole.`;
