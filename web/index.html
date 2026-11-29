@@ -135,6 +135,12 @@
   footer .meta a { color:var(--muted); }
   .gapnote { display:none; margin:0 0 12px; padding:10px 14px; border-radius:10px; background:#2a1a12; border:1px solid #7a4a1f; color:#ffcf9a; font-size:14px; }
   .gapnote.show { display:block; }
+  /* oddíl Monitoring – oddělený od zábavy nahoře (čára + vlastní nadpis) */
+  .sec { margin-top:38px; padding-top:20px; border-top:1px solid var(--line); }
+  .sec h2 { margin:0 0 2px; font-family:var(--display); font-size:19px; font-weight:900; letter-spacing:-.01em; }
+  .sec .hint { color:var(--muted); font-size:13px; }
+  :root[data-theme="light"] .sec h2 { color:#0f1115; }
+  .sec + .cov { margin-top:10px; }
   .cov { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
   .cov h2 { margin:0 0 4px; font-size:16px; }
   .cov .hint { color:var(--muted); font-size:12px; margin-bottom:8px; }
@@ -430,6 +436,10 @@
     <div class="note" id="bt-note"></div>
     <div id="bt-body"></div>
   </section>
+  <div class="sec" id="mon">
+    <h2>📡 Monitoring</h2>
+    <div class="hint">Technický přehled pro kontrolu – jestli sběrač při vysílání běžel a nechybí dary.</div>
+  </div>
   <section class="cov" id="cov">
     <h2>Výpadky sběru</h2>
     <div class="hint">Kdy během vysílání sběrač nesbíral (pád PC, výpadek internetu, pozdní spuštění) – dary z té doby chybí. Řídí se zvoleným obdobím nebo vysíláním. Zelená = sbíralo se, červená = výpadek (od 1 min).</div>
