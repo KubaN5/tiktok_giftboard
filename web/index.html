@@ -549,7 +549,7 @@ async function loadStreams() {
   const sel = $("#stream"), cur = sel.value;
   sel.innerHTML = '<option value="">— konkrétní vysílání —</option>' + list.map(x => {
     const d = new Date(x.started_at).toLocaleString("cs-CZ", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
-    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} mincí${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
+    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} mincí ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
   }).join("");
   sel.value = cur;
   return list;
