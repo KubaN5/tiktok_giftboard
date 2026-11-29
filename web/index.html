@@ -333,6 +333,9 @@
   .ho small { display:block; color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; }
   .ho b.v { display:flex; align-items:center; gap:5px; font-size:22px; font-weight:900; margin:3px 0 2px; font-variant-numeric:tabular-nums; }
   .ho .d { color:var(--muted); font-size:12.5px; }
+  .ho b.v { flex-wrap:wrap; row-gap:0; } .ho b.v .coin { flex-shrink:0; }
+  .ho b.v .kc { color:var(--muted); font-size:12.5px; font-weight:600; margin-left:3px; white-space:nowrap; }   /* ≈ Kč (nevejde-li se, pod hodnotu) */
+  .ho .nw { white-space:nowrap; }
   .ho .p { display:flex; align-items:center; gap:7px; margin-top:8px; font-size:13.5px; font-weight:600; min-width:0; }
   .ho .p span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ho[data-uid] { cursor:pointer; } .ho[data-uid]:hover { border-color:var(--acc); }
@@ -1004,7 +1007,7 @@ async function loadShame(s) {
 }
 function shameTiles(h) {
   const who = p => p ? `<div class="p">${avS(avUrl(p.user_id, p.avatar_ver), p.unique_id || p.nickname)}<span>@${esc(p.unique_id || p.user_id)}</span></div>` : "";
-  const coins = v => `<i class="coin" aria-hidden="true"></i>${fmt(v)}`;
+  const coins = v => `<i class="coin" aria-hidden="true"></i>${fmt(v)}<span class="kc">≈ ${czk(v)}</span>`;
   const tile = (ic, title, value, desc, p, extra = "") =>
     `<div class="ho" data-ic="${ic}"${p ? ` data-uid="${esc(p.user_id)}"` : ""}><small>${title}</small><b class="v">${value}</b><div class="d">${desc}</div>${who(p)}${extra}</div>`;
   const t = [];
@@ -1014,8 +1017,8 @@ function shameTiles(h) {
   if (c && c.count > 1) t.push(tile("🔁", "Nejdelší série", "×" + fmt(c.count), `${esc(c.gift_name || "dar")} v kuse · ${dayTxt(c.ts)}`, c.who, `<span class="gim">${giftImg(c)}</span>`));
   if (bs) t.push(tile("🔥", "Nejšílenější LIVE", coins(bs.diamonds), `${dayTime(bs.started_at)} · ${fmt(bs.donors)} dárců · nejvíc:`, bs.top));
   if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
-  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · ${fmt(md.diamonds)} mincí`, null));
-  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem ${fmt(l.diamonds)} mincí`, l));
+  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} mincí</span> <span class="nw">≈ ${czk(md.diamonds)}</span>`, null));
+  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} mincí</span> <span class="nw">≈ ${czk(l.diamonds)}</span>`, l));
   return t.join("");
 }
 
