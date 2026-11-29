@@ -393,3 +393,4 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   karta Výpadky sběru, **Co je nového** = pole `CHANGES` (prvních 5).
 - **Pravidlo od Jakuba:** každou novou položku do „Co je nového“ nejdřív poslat Jakubovi ke schválení (potvrdí, přeformuluje,
   nebo nepřidávat). Bez schválení nic nepřidávat.
+- YouTube popis (29. 11.): na konci hashtagy `DEFAULT_YT_HASHTAGS` (#ShopaholicAdel #FashionAdel #AdellOfficial #AdelaPulcova #GalerieHanby #TikTokLive), u Shorts + #shorts; přepíše `YOUTUBE_HASHTAGS`.

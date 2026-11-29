@@ -489,6 +489,15 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32
 
 
 DEFAULT_YT_TITLE = "{ucet} – TikTok LIVE {datum}"
+DEFAULT_YT_HASHTAGS = "#ShopaholicAdel #FashionAdel #AdellOfficial #AdelaPulcova #GalerieHanby #TikTokLive"
+
+
+def yt_hashtags(short: bool = False) -> str:
+    """Hashtagy na konec popisu videa (YOUTUBE_HASHTAGS přepíše výchozí; YouTube jich u názvu ukáže max 3, nad 60 ignoruje)."""
+    tags = (os.getenv("YOUTUBE_HASHTAGS") or DEFAULT_YT_HASHTAGS).split()
+    if short and "#shorts" not in (t.lower() for t in tags):
+        tags.append("#shorts")
+    return " ".join(t if t.startswith("#") else "#" + t for t in tags[:15])
 
 
 class RecordConfig:
@@ -1177,6 +1186,8 @@ def youtube_description(streamer: str, start: datetime | None, part: int, durati
         lines += ["", "Kapitoly:", *chapters]
     if link:
         lines += ["", f"Celý žebříček dárců: {link}"]
+    if yt_hashtags():
+        lines += ["", yt_hashtags()]
     return yt_clean("\n".join(lines))[:4900]
 
 
@@ -1296,7 +1307,7 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
     when = f" {start_dt.day}. {start_dt.month}. {start_dt.year}" if start_dt else ""
     yt_title = yt_clean(f"{title} · @{streamer}{when} #shorts")[:100]
     desc = yt_clean(f"Moment z TikTok LIVE @{streamer}{when}." + (f"\nCelý žebříček dárců: {cfg.youtube_link}"
-                                                                   if cfg.youtube_link else "") + "\n#shorts")
+                                                                   if cfg.youtube_link else "") + "\n\n" + yt_hashtags(short=True))
     try:
         cfg.youtube_dir.mkdir(parents=True, exist_ok=True)
         dest = cfg.youtube_dir / f"{streamer}_{out.name}"
