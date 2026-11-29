@@ -5,8 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>">
 <title>Galerie hanby – Shopaholic Adel</title>
+<script>   // tmavý / světlý vzhled: uložená volba, jinak podle systému (nastavit před vykreslením, ať stránka nebliká)
+  (() => { let t = null; try { t = localStorage.getItem("gb_theme"); } catch {}
+    document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); })();
+</script>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --fg:#e8eaed; --muted:#8b919c; --acc:#fe2c55; --acc2:#25f4ee; }
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --fg:#e8eaed; --muted:#8b919c; --acc:#fe2c55; --acc2:#25f4ee;
+          --strong:#fff; --soft:rgba(0,0,0,.35); --dash:rgba(255,255,255,.14); --tab:#2a1820; --panel:#12141a; --up:#4ade80; --down:#ff6b86;
+          color-scheme:dark; }
+  :root[data-theme="light"] { --bg:#f3f4f7; --card:#fff; --line:#e1e4ea; --fg:#16181d; --muted:#626976; --acc:#e8194a; --acc2:#0aa8a3;
+          --strong:#16181d; --soft:rgba(255,255,255,.75); --dash:rgba(0,0,0,.12); --tab:#ffe3ea; --panel:#f6f7f9; --up:#15934a; --down:#d6264d;
+          color-scheme:light; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
   header { padding:20px 20px 8px; max-width:900px; margin:auto; }
@@ -14,15 +23,15 @@
           border-radius:14px; border:1px solid var(--line);
           background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.28), transparent 55%),
                      radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.22), transparent 55%), var(--card); }
-  .hero::before { content:""; position:absolute; inset:7px; border:1px dashed rgba(255,255,255,.14); border-radius:10px; pointer-events:none; }
+  .hero::before { content:""; position:absolute; inset:7px; border:1px dashed var(--dash); border-radius:10px; pointer-events:none; }
   .hero h1 { margin:0; font-size:clamp(30px, 7vw, 52px); line-height:1.05; font-weight:900; letter-spacing:.5px; text-transform:uppercase;
              background:linear-gradient(90deg, var(--acc), #ff9bb0 50%, var(--acc2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .hero .sub { margin-top:8px; font-size:clamp(17px, 3.6vw, 24px); font-weight:700; color:#fff; }
+  .hero .sub { margin-top:8px; font-size:clamp(17px, 3.6vw, 24px); font-weight:700; color:var(--strong); }
   .hero .sub::before, .hero .sub::after { content:"🛍️"; margin:0 8px; }
   .hero .who { margin-top:10px; color:var(--muted); font-size:14px; }
   .hero .who span { color:var(--fg); font-weight:600; }
   .status { position:relative; margin-top:12px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
-  .pill { font-size:13px; padding:4px 11px; border-radius:999px; background:rgba(0,0,0,.35); border:1px solid var(--line); color:var(--muted); }
+  .pill { font-size:13px; padding:4px 11px; border-radius:999px; background:var(--soft); border:1px solid var(--line); color:var(--muted); }
   .pill::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; background:currentColor; vertical-align:1px; }
   .pill b { color:var(--fg); font-weight:600; }
   .pill.on { color:#4ade80; border-color:rgba(74,222,128,.35); }
@@ -32,11 +41,11 @@
   @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
   .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   select, button { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
-  .tabs button.on { border-color:var(--acc); color:#fff; background:#2a1820; }
+  .tabs button.on { border-color:var(--acc); color:var(--strong); background:var(--tab); }
   .range[hidden] { display:none; }
   .range label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
   .range input { background:var(--card); color:var(--fg); border:1px solid var(--acc); border-radius:8px; padding:7px 8px;
-                 font:inherit; color-scheme:dark; }
+                 font:inherit; }
   main { max-width:900px; margin:auto; padding:8px 20px 40px; }
   .stats { display:flex; gap:10px; margin:12px 0; flex-wrap:wrap; }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }
@@ -64,7 +73,7 @@
   .tt { display:inline-block; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:.8px;
         vertical-align:2px; box-shadow:0 1px 3px rgba(0,0,0,.4); }   /* titul top 3 (RICO / PONGO / CHARLEY) */
   a.prof { color:var(--fg); text-decoration:none; border-bottom:1px dotted var(--muted); }
-  a.prof:hover, a.prof:active { color:#fff; border-bottom-color:var(--acc); }
+  a.prof:hover, a.prof:active { color:var(--strong); border-bottom-color:var(--acc); }
   a.prof::after { content:"↗"; font-size:11px; color:var(--muted); margin-left:3px; }
   .czk { display:block; white-space:nowrap; color:var(--muted); font-size:12px; font-weight:400; }
   .barfill { height:4px; background:linear-gradient(90deg,var(--acc),var(--acc2)); border-radius:2px; margin-top:4px; }
@@ -81,7 +90,7 @@
   .podium .av img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
   .podium .num { z-index:2; position:absolute; left:50%; bottom:1%; transform:translateX(-50%); width:30px; height:30px;
                  display:grid; place-items:center; box-sizing:border-box; border-radius:50%; font-size:15px; font-weight:900;
-                 line-height:1; color:#15161c; border:2px solid #0f1115; text-shadow:0 1px 0 rgba(255,255,255,.45); }
+                 line-height:1; color:#15161c; border:2px solid var(--bg); text-shadow:0 1px 0 rgba(255,255,255,.45); }
   .podium .p1 .num { width:34px; height:34px; font-size:17px; }
   .podium .num b { font-weight:900; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }  /* „1.“ jako celek uprostřed */
   .podium .nm { margin-top:4px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:14px; }
@@ -152,12 +161,12 @@
   .av-s { flex:none; width:28px; height:28px; border-radius:50%; overflow:hidden; display:grid; place-items:center; position:relative;
           background:linear-gradient(145deg,#3a3f4b,#262a33); color:#cfd3da; font-size:12px; font-weight:800; }
   .av-s img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-  .lp-chat { display:none; position:relative; min-height:200px; background:#12141a; border:1px solid var(--line); border-radius:8px; }
+  .lp-chat { display:none; position:relative; min-height:200px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
   .lp-chat h3 { margin:0; padding:8px 10px; font-size:13px; color:var(--muted); font-weight:600; border-bottom:1px solid var(--line); }
   .lp-chat ul { position:absolute; inset:35px 0 0; margin:0; padding:6px 8px; list-style:none; overflow-y:auto; scrollbar-width:thin; }
   .lp-chat .empty { padding:14px 4px; font-size:13px; }
   .cm { display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:13.5px; line-height:1.3; }
-  .cm .who { display:block; color:#a7adb8; font-weight:600; font-size:12.5px; overflow-wrap:anywhere; }
+  .cm .who { display:block; color:var(--muted); font-weight:600; font-size:12.5px; overflow-wrap:anywhere; }
   .cm .txt { display:block; color:var(--fg); overflow-wrap:anywhere; }
   .lp-ochat { display:none; position:absolute; left:8px; right:58px; bottom:8px; z-index:1; margin:0; padding:0; list-style:none; pointer-events:none;
               -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 28%); mask-image:linear-gradient(to bottom, transparent 0, #000 28%); }
@@ -199,11 +208,80 @@
     .gb { font-size:11.5px; } .gb .gi { width:28px; height:28px; } .gb .x { font-size:17px; } .gb .av-s { width:24px; height:24px; }
   }
   .cov .okfold .row:first-of-type { border-top:1px solid var(--line); margin-top:8px; }
+  :root[data-theme="light"] .cov .bad { color:#c2410c; } :root[data-theme="light"] .cov .ok { color:#15803d; }
+  :root[data-theme="light"] .pill.on { color:#15803d; } :root[data-theme="light"] .pill.off, :root[data-theme="light"] .pill .rec { color:#d6264d; }
+  :root[data-theme="light"] .gapnote { background:#fff4e8; border-color:#f0b67a; color:#8a4a10; }
+  :root[data-theme="light"] .hero { background:radial-gradient(120% 140% at 0% 0%, rgba(254,44,85,.16), transparent 55%),
+                     radial-gradient(120% 140% at 100% 100%, rgba(37,244,238,.18), transparent 55%), var(--card); }
+  :root[data-theme="light"] .av-s { background:linear-gradient(145deg,#e4e7ec,#cfd4db); color:#4a505b; }
+  /* přepínač vzhledu */
+  .themebtn { position:absolute; top:12px; right:12px; z-index:2; width:36px; height:36px; padding:0; border-radius:50%; cursor:pointer;
+              display:grid; place-items:center; font-size:17px; background:var(--soft); }
+  .themebtn:hover { border-color:var(--acc); }
+  /* řádky žebříčku: profilovka, posun, nováček, klik = detail dárce */
+  #rows tr[data-uid] { cursor:pointer; }
+  #rows tr[data-uid]:hover td { background:rgba(127,127,127,.06); }
+  .rank .mv { display:block; font-size:10.5px; font-weight:700; line-height:1.1; margin-top:1px; white-space:nowrap; }
+  .mv.up { color:var(--up); } .mv.down { color:var(--down); } .mv.nw { color:var(--acc2); }
+  .who-c { display:flex; align-items:center; gap:9px; min-width:0; }
+  .who-c .av-s { width:32px; height:32px; font-size:13px; }
+  .who-t { min-width:0; }
+  .newb { display:inline-block; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:.6px; vertical-align:2px;
+          background:linear-gradient(145deg,#7ff7f3,#25c9c4); color:#063a39; }
+  .podium .wr[data-uid] { cursor:pointer; }
+  /* detail dárce (okno) */
+  dialog.dd { width:min(560px, 100%); max-height:min(88vh, 900px); margin:auto; padding:0; border:1px solid var(--line); border-radius:16px;
+              background:var(--card); color:var(--fg); box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  dialog.dd::backdrop { background:rgba(0,0,0,.55); backdrop-filter:blur(2px); }
+  @media (max-width:560px) { dialog.dd { margin:auto 0 0; max-width:100%; border-radius:16px 16px 0 0; max-height:90vh; } }
+  .dd-in { padding:18px 18px 22px; }
+  .dd-x { position:sticky; top:0; float:right; width:34px; height:34px; padding:0; border-radius:50%; cursor:pointer; font-size:16px; z-index:2; }
+  .dd-h { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+  .dd-h .av-s { width:68px; height:68px; font-size:26px; box-shadow:0 0 0 3px var(--line); }
+  .dd-h .nm { font-size:18px; font-weight:800; overflow-wrap:anywhere; }
+  .dd-h .nm a { color:var(--fg); text-decoration:none; } .dd-h .nm a::after { content:" ↗"; font-size:12px; color:var(--muted); }
+  .dd-h .sub { color:var(--muted); font-size:13px; }
+  .dd-h .place { margin-top:3px; font-size:13px; font-weight:700; }
+  .dd-st { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:14px; }
+  .dd-st div { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; min-width:0; }
+  .dd-st small { display:block; color:var(--muted); font-size:11.5px; }
+  .dd-st b { display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:560px) { .dd-st { grid-template-columns:1fr 1fr; } }
+  .dd-g { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+  .dd-gi { display:flex; align-items:center; gap:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; min-width:0; }
+  .dd-gi .im { width:42px; height:42px; flex:none; display:grid; place-items:center; font-size:26px; }
+  .dd-gi .im img { width:100%; height:100%; object-fit:contain; }
+  .dd-gi small { display:block; color:var(--muted); font-size:11.5px; }
+  .dd-gi b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dd-gi span { display:block; color:var(--muted); font-size:12px; }
+  .dd h3 { margin:0 0 8px; font-size:14px; color:var(--muted); font-weight:600; }
+  .dd-ch svg { display:block; width:100%; height:auto; overflow:visible; }
+  .dd-ch .b { fill:url(#ddg); } .dd-ch .b.z { fill:var(--line); } .dd-ch .b.lv { fill:var(--acc); }
+  .dd-ch text { fill:var(--muted); font-size:14px; font-family:inherit; }
+  .dd-ch text.v { fill:var(--fg); font-weight:700; }
+  .dd-load { padding:40px 0; text-align:center; color:var(--muted); }
+  /* Síň hanby */
+  .hos { margin-top:22px; }
+  .hos h2 { margin:0 0 2px; font-size:20px; font-weight:900; letter-spacing:.3px; }
+  .hos .hint { color:var(--muted); font-size:13px; margin-bottom:10px; }
+  .hos-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
+  @media (max-width:560px) { .hos-grid { grid-template-columns:1fr 1fr; gap:8px; } .ho { padding:10px 11px; } .ho b.v { font-size:19px; }
+                             .ho::after { font-size:44px; } .ho .gim { width:30px; height:30px; right:8px; bottom:8px; } }
+  .ho { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; min-width:0; overflow:hidden; }
+  .ho::after { content:attr(data-ic); position:absolute; right:-6px; top:-10px; font-size:58px; opacity:.13; pointer-events:none; }
+  .ho small { display:block; color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; }
+  .ho b.v { display:flex; align-items:center; gap:5px; font-size:22px; font-weight:900; margin:3px 0 2px; font-variant-numeric:tabular-nums; }
+  .ho .d { color:var(--muted); font-size:12.5px; }
+  .ho .p { display:flex; align-items:center; gap:7px; margin-top:8px; font-size:13.5px; font-weight:600; min-width:0; }
+  .ho .p span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ho[data-uid] { cursor:pointer; } .ho[data-uid]:hover { border-color:var(--acc); }
+  .ho .gim { position:absolute; right:10px; bottom:10px; width:40px; height:40px; } .ho .gim img { width:100%; height:100%; object-fit:contain; }
 </style>
 </head>
 <body>
 <header>
   <div class="hero">
+    <button class="themebtn" id="themebtn" type="button" aria-label="Přepnout vzhled">🌙</button>
     <h1>Galerie hanby</h1>
     <div class="sub">Shopaholic Adel</div>
     <div class="who">🎁 Žebříček dárců <span id="who"></span></div>
@@ -257,6 +335,11 @@
     <tbody id="rows"><tr><td colspan="6" class="empty">Načítám…</td></tr></tbody>
   </table>
   <div class="more" id="more"></div>
+  <section class="hos" id="hos" hidden>
+    <h2>🏛️ Síň hanby</h2>
+    <div class="hint">Rekordy za celou dobu – kdo to tu nejvíc přehnal. Klepni na dárce pro detail.</div>
+    <div class="hos-grid" id="hos-grid"></div>
+  </section>
   <section class="cov" id="cov">
     <h2>Výpadky sběru</h2>
     <div class="hint">Kdy během vysílání sběrač nesbíral (pád PC, výpadek internetu, pozdní spuštění) – dary z té doby chybí. Řídí se zvoleným obdobím nebo vysíláním. Zelená = sbíralo se, červená = výpadek (od 1 min).</div>
@@ -265,12 +348,13 @@
   <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = mince, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/minci, aktuální kurz) – před daní a poplatky.</p>
     <p class="meta">Data sbíráme od <b>24. 11. 2026</b><br>Kontakt: <a id="mail" href="#">e-mail</a><span id="ver"></span></p></footer>
 </main>
+<dialog class="dd" id="dd" aria-label="Detail dárce"><div class="dd-in"><button class="dd-x" id="dd-x" type="button" aria-label="Zavřít">✕</button><div id="dd-body"></div></div></dialog>
 <script src="config.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const CFG = window.APP_CONFIG || {};
 const CONTACT = ["galeriehanby", "gmail.com"];   // kontakt v patičce (skládá se až v prohlížeči kvůli spamu)
-let period = "all", streamId = "";
+let period = "all", streamId = "", rowsCache = "";
 const PAGE = 25;          // dárců na stránku
 let start = 0, shown = PAGE, query = "", seq = 0;   // start = od kolikátého dárce (stránka), shown = kolik jich je vidět
 const fmt = n => Number(n || 0).toLocaleString("cs-CZ");
@@ -313,6 +397,7 @@ function trackView() {
 }
 
 function showError(msg) {
+  rowsCache = "";
   $("#rows").innerHTML = `<tr><td colspan="6" class="empty">⚠️ ${esc(msg)}</td></tr>`;
 }
 
@@ -482,9 +567,9 @@ function renderPodium(rows) {
   const html = query || !rows.length ? "" : rows.slice(0, 3).map(r => {
     const m = MEDAL[r.rank], name = r.unique_id || r.user_id;
     const ini = esc(([...(name || "?").replace(/^[^a-z0-9]+/i, "")][0] || "?").toUpperCase());
-    const img = r.avatar_ver ? `<img src="${CFG.supabaseUrl}/storage/v1/object/public/avatars/${encodeURIComponent(r.user_id)}?v=${r.avatar_ver}" alt="" loading="lazy" onerror="this.remove()">` : "";
+    const img = r.avatar_ver ? `<img src="${avUrl(r.user_id, r.avatar_ver)}" alt="" loading="lazy" onerror="this.remove()">` : "";
     return `<div class="p p${r.rank}">
-      <div class="wr">${wreath(r.rank)}<div class="av" style="background:${m.bg};box-shadow:0 0 0 2.5px ${m.b},0 6px 18px rgba(0,0,0,.45)">${ini}${img}</div>
+      <div class="wr" data-uid="${esc(r.user_id)}" title="Detail dárce">${wreath(r.rank)}<div class="av" style="background:${m.bg};box-shadow:0 0 0 2.5px ${m.b},0 6px 18px rgba(0,0,0,.45)">${ini}${img}</div>
         <span class="num" style="background:${m.bg};box-shadow:0 0 0 1.5px ${m.a},0 2px 6px rgba(0,0,0,.6)"><b>${r.rank}.</b></span></div>
       <div class="nm">${r.unique_id ? `<a href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer">@${esc(name)}</a>` : "@" + esc(name)}</div>
       <div class="ck"><i class="coin" aria-hidden="true"></i>${fmt(r.diamonds)}</div>
@@ -724,6 +809,121 @@ function feedTick() {
   });
 })();
 
+// ---------------------------------------------------------------- profilovky, obrázky darů, posun v žebříčku
+const avUrl = (uid, v) => v ? `${CFG.supabaseUrl}/storage/v1/object/public/avatars/${encodeURIComponent(uid)}?v=${v}` : "";
+const giftImg = g => g && g.gift_id != null && g.image_ver
+  ? `<img src="${CFG.supabaseUrl}/storage/v1/object/public/gifts/${encodeURIComponent(g.gift_id)}?v=${g.image_ver}" alt="" loading="lazy" onerror="this.replaceWith('🎁')">` : "🎁";
+const tiktok = (handle, text) => handle
+  ? `<a href="https://www.tiktok.com/@${encodeURIComponent(handle)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
+const dayTxt = t => new Date(t).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" });
+const dayTime = t => new Date(t).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" });
+// posun oproti stavu před posledním LIVE (prev_rank = pořadí ve stejném období bez posledního vysílání)
+function mv(r) {
+  if (r.prev_rank == null) return r.is_new ? "" : '<span class="mv nw" title="V tomto období nově díky poslednímu LIVE">nově</span>';
+  const d = Number(r.prev_rank) - Number(r.rank);
+  if (!d) return "";
+  return d > 0 ? `<span class="mv up" title="Před posledním LIVE ${r.prev_rank}. místo">▲${d}</span>`
+               : `<span class="mv down" title="Před posledním LIVE ${r.prev_rank}. místo">▼${-d}</span>`;
+}
+
+// ---------------------------------------------------------------- detail dárce (okno)
+let ddSeq = 0;
+async function openDonor(uid) {
+  const s = $("#streamer").value, dlg = $("#dd"), body = $("#dd-body"), my = ++ddSeq;
+  body.innerHTML = '<div class="dd-load">Načítám…</div>';
+  if (!dlg.open) dlg.showModal();
+  try {
+    const d = await rpc("donor_detail", { p_streamer: s, p_user_id: uid });
+    if (my !== ddSeq) return;
+    body.innerHTML = d ? donorHtml(d) : '<div class="dd-load">O tomhle dárci nemáme žádné dary.</div>';
+  } catch (e) { console.error(e); if (my === ddSeq) body.innerHTML = `<div class="dd-load">⚠️ Nepodařilo se načíst: ${esc(e.message)}</div>`; }
+}
+function donorHtml(d) {
+  const name = d.unique_id || d.user_id;
+  const gi = (label, g, extra) => g ? `<div class="dd-gi"><span class="im">${giftImg(g)}</span><div style="min-width:0">
+      <small>${label}</small><b>${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""}</b><span>${extra}</span></div></div>` : "";
+  const f = d.favorite, avg = d.streams ? Math.round(d.diamonds / d.streams) : 0;
+  return `<div class="dd-h">${avS(avUrl(d.user_id, d.avatar_ver), name)}<div style="min-width:0">
+      <div class="nm">${tiktok(d.unique_id, "@" + esc(name))}</div>
+      ${d.nickname && d.nickname !== name ? `<div class="sub">${esc(d.nickname)}</div>` : ""}
+      <div class="place">${d.rank <= 3 ? tt(d.rank) : ""}${fmt(d.rank)}. místo celkem <span class="sub">z ${fmt(d.donors)} dárců</span></div></div></div>
+    <div class="dd-st">
+      <div><small><i class="coin" aria-hidden="true"></i> Mincí</small><b>${fmt(d.diamonds)}</b><small>≈ ${czk(d.diamonds)}</small></div>
+      <div><small>Darů</small><b>${fmt(d.gifts)}</b></div>
+      <div><small>Vysílání</small><b>${fmt(d.streams)}</b></div>
+      <div><small>Průměr na LIVE</small><b>${fmt(avg)}</b></div></div>
+    <div class="dd-g">
+      ${f ? `<div class="dd-gi"><span class="im">${giftImg(f)}</span><div style="min-width:0"><small>Oblíbený dar</small>
+        <b>${esc(f.gift_name || "dar")} ×${fmt(f.pieces)}</b><span>${fmt(f.times)}× poslal(a) · ${fmt(f.diamonds)} mincí</span></div></div>` : ""}
+      ${gi("Největší dar", d.biggest, `${fmt(d.biggest?.diamonds)} mincí · ${d.biggest ? dayTxt(d.biggest.ts) : ""}`)}
+      ${gi("První dar", d.first, d.first ? dayTime(d.first.ts) : "")}
+      ${gi("Poslední dar", d.last, d.last ? `před ${ago(d.last.ts)} · ${dayTime(d.last.ts)}` : "")}
+    </div>
+    <h3>Mince po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
+}
+function chartSvg(list) {
+  if (!list.length) return '<div class="dd-load">Žádná data.</div>';
+  const W = 520, H = 190, top = 22, bottom = 26, n = list.length, gap = n > 20 ? 2 : 5;
+  const bw = Math.max(3, (W - gap * (n - 1)) / n), maxV = Math.max(...list.map(x => Number(x.diamonds)), 1);
+  const every = Math.ceil(n / 8);                      // popisek data jen u každého x-tého sloupce
+  const bars = list.map((x, i) => {
+    const v = Number(x.diamonds), h = v ? Math.max(3, (H - top - bottom) * v / maxV) : 2;
+    const xx = i * (bw + gap), y = H - bottom - h;
+    const d = new Date(x.started_at), lbl = `${d.getDate()}. ${d.getMonth() + 1}.`;
+    const tip = `${dayTime(x.started_at)}${x.live ? " (LIVE)" : ""} · ${fmt(v)} mincí${x.rank ? ` · ${x.rank}. místo` : " · bez daru"}`;
+    return `<g><title>${esc(tip)}</title><rect class="b${v ? "" : " z"}${x.live ? " lv" : ""}" x="${xx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2"/>
+      ${v === maxV ? `<text class="v" x="${(xx + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${fmt(v)}</text>` : ""}
+      ${i % every === 0 || i === n - 1 ? `<text x="${(xx + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${lbl}</text>` : ""}</g>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mince po vysíláních"><defs><linearGradient id="ddg" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${bars}</svg>`;
+}
+
+// ---------------------------------------------------------------- Síň hanby (rekordy za celou dobu, obnova á 60 s)
+let shameAt = 0, shameFor = "", shameHtml = "";
+async function loadShame(s) {
+  if (s === shameFor && Date.now() - shameAt < 60000) return;
+  shameAt = Date.now(); shameFor = s;
+  let h;
+  try { h = await rpc("hall_of_shame", { p_streamer: s }); } catch (e) { console.warn(e); return; }
+  const html = h && h.streams ? shameTiles(h) : "";
+  $("#hos").hidden = !html;
+  if (html !== shameHtml) $("#hos-grid").innerHTML = shameHtml = html;
+}
+function shameTiles(h) {
+  const who = p => p ? `<div class="p">${avS(avUrl(p.user_id, p.avatar_ver), p.unique_id || p.nickname)}<span>@${esc(p.unique_id || p.user_id)}</span></div>` : "";
+  const coins = v => `<i class="coin" aria-hidden="true"></i>${fmt(v)}`;
+  const tile = (ic, title, value, desc, p, extra = "") =>
+    `<div class="ho" data-ic="${ic}"${p ? ` data-uid="${esc(p.user_id)}"` : ""}><small>${title}</small><b class="v">${value}</b><div class="d">${desc}</div>${who(p)}${extra}</div>`;
+  const t = [];
+  const g = h.biggest_gift, c = h.longest_combo, sp = h.big_spender, bs = h.best_stream, bd = h.best_day, md = h.most_donors, l = h.loyal;
+  if (g) t.push(tile("💸", "Nejdražší ulet", coins(g.diamonds), `${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""} · ${dayTxt(g.ts)}`, g.who, `<span class="gim">${giftImg(g)}</span>`));
+  if (sp) t.push(tile("🛍️", "Největší nákupní horečka", coins(sp.diamonds), `za jedno vysílání · ${dayTxt(sp.started_at)}`, sp));
+  if (c && c.count > 1) t.push(tile("🔁", "Nejdelší série", "×" + fmt(c.count), `${esc(c.gift_name || "dar")} v kuse · ${dayTxt(c.ts)}`, c.who, `<span class="gim">${giftImg(c)}</span>`));
+  if (bs) t.push(tile("🔥", "Nejšílenější LIVE", coins(bs.diamonds), `${dayTime(bs.started_at)} · ${fmt(bs.donors)} dárců · nejvíc:`, bs.top));
+  if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
+  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · ${fmt(md.diamonds)} mincí`, null));
+  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem ${fmt(l.diamonds)} mincí`, l));
+  return t.join("");
+}
+
+// ---------------------------------------------------------------- tmavý / světlý vzhled
+(() => {
+  const root = document.documentElement, btn = $("#themebtn");
+  const sync = () => { const dark = root.dataset.theme !== "light";
+    btn.textContent = dark ? "☀️" : "🌙"; btn.title = btn.ariaLabel = dark ? "Světlý vzhled" : "Tmavý vzhled"; };
+  btn.addEventListener("click", () => {
+    root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+    try { localStorage.setItem("gb_theme", root.dataset.theme); } catch {}
+    sync();
+  });
+  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", e => {   // změna v systému, když si nic nevybral
+    let saved = null; try { saved = localStorage.getItem("gb_theme"); } catch {}
+    if (!saved) { root.dataset.theme = e.matches ? "light" : "dark"; sync(); }
+  });
+  sync();
+})();
+
 async function refresh() {
   try {
     const s = $("#streamer").value;
@@ -766,12 +966,13 @@ async function refresh() {
     $("#qinfo").textContent = query ? (rows.length >= PAGE ? `prvních ${PAGE}` : `nalezeno ${rows.length}`) : "";
     if (!query && start && start >= rows.length) start = Math.max(0, Math.floor((rows.length - 1) / PAGE) * PAGE);  // ubylo dárců
     const view = query ? rows : rows.slice(start);       // stránka žebříčku (pódium bere top 3 z celých dat)
-    $("#rows").innerHTML = view.length ? view.map(r => `
-      <tr>
-        <td class="rank${r.rank <= 3 ? " r" + r.rank : ""}">${r.rank}</td>
-        <td>${tt(r.rank)}${r.unique_id
+    const single = !!streamId || period === "last";      // jedno vysílání: posun oproti „před posledním LIVE“ nedává smysl
+    const rowsHtml = view.length ? view.map(r => `
+      <tr data-uid="${esc(r.user_id)}">
+        <td class="rank${r.rank <= 3 ? " r" + r.rank : ""}">${r.rank}${single ? "" : mv(r)}</td>
+        <td><div class="who-c">${avS(avUrl(r.user_id, r.avatar_ver), r.unique_id || r.nickname)}<div class="who-t">${tt(r.rank)}${r.is_new ? '<span class="newb" title="První dar poslal(a) v posledním vysílání">NOVÁČEK</span> ' : ""}${r.unique_id
               ? `<a class="prof" href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer" title="Otevřít profil na TikToku">@${esc(r.unique_id)}</a>`
-              : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span>
+              : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span></div></div>
             <div class="barfill" style="width:${Math.max(2, 100*r.diamonds/max)}%"></div></td>
         <td class="n"><b>${fmt(r.diamonds)}</b><span class="czk">≈ ${czk(r.diamonds)}</span></td>
         <td class="n">${fmt(r.gifts)}</td>
@@ -779,7 +980,9 @@ async function refresh() {
         <td class="n">${ago(r.last_ts)}</td>
       </tr>`).join("")
       : `<tr><td colspan="6" class="empty">${query ? `Nikdo jako „${esc(query)}“ v tomto období nedaroval.` : "Zatím žádné dary v tomto období."}</td></tr>`;
+    if (rowsHtml !== rowsCache) $("#rows").innerHTML = rowsCache = rowsHtml;   // beze změny nepřekreslovat (fotky neblikají)
     renderPodium(rows);
+    loadShame(s);
     const more = $("#more");
     if (!query && donors > PAGE) {
       const end = start + view.length, next = Math.min(PAGE, donors - end);
@@ -822,7 +1025,7 @@ $("#stream").addEventListener("change", e => {
   $("#range").hidden = !!streamId || period !== "range";
   refresh();
 });
-$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; refresh(); });
+$("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; refresh(); });
 $("#more").addEventListener("click", async e => {
   const pg = e.target.closest("button[data-page]");
   if (pg && !pg.disabled) {                      // skok na stránku: jen jejích 25 dárců, posun na začátek tabulky
@@ -833,6 +1036,13 @@ $("#more").addEventListener("click", async e => {
   const b = e.target.closest("#morebtn"); if (!b) return;
   b.disabled = true; b.textContent = "Načítám…"; shown += PAGE; refresh();
 });
+document.addEventListener("click", e => {
+  const el = e.target.closest("#rows tr[data-uid], #podium .wr[data-uid], #hos .ho[data-uid]");
+  if (!el || e.target.closest("a")) return;            // odkaz na TikTok funguje dál
+  openDonor(el.dataset.uid);
+});
+$("#dd-x").addEventListener("click", () => $("#dd").close());
+$("#dd").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });   // klik vedle okna
 let qTimer;
 $("#q").addEventListener("input", e => {
   clearTimeout(qTimer);

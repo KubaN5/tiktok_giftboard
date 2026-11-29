@@ -132,8 +132,11 @@ $$;
 -- p_period: all | 24h | today (od půlnoci českého času) | 7d | 30d | last (poslední vysílání)
 --           | range (p_from–p_to včetně, dny českého času); p_stream_id má přednost
 -- p_search: hledání v @handle / přezdívce; pořadí (rank) zůstává celkové, filtruje se až po očíslování
+-- prev_rank: pořadí ve stejném období bez posledního vysílání (šipky ▲/▼ „oproti stavu před posledním LIVE“);
+--            u jednoho vysílání (p_stream_id / last) null. is_new: první dar vůbec poslal v posledním vysílání (nováček).
 drop function if exists public.leaderboard(text, text, bigint, int);
 drop function if exists public.leaderboard(text, text, bigint, int, text);  -- změna návratových sloupců (avatar_ver)
+drop function if exists public.leaderboard(text, text, bigint, int, text, date, date);  -- od 29. 11. + prev_rank, is_new
 create or replace function public.leaderboard(
     p_streamer  text,
     p_period    text   default 'all',
@@ -144,7 +147,8 @@ create or replace function public.leaderboard(
     p_to        date   default null
 )
 returns table (rank bigint, user_id text, unique_id text, nickname text,
-               diamonds bigint, gifts bigint, streams bigint, last_ts timestamptz, avatar_ver bigint)
+               diamonds bigint, gifts bigint, streams bigint, last_ts timestamptz, avatar_ver bigint,
+               prev_rank bigint, is_new boolean)
 language sql stable security definer set search_path = public as $$
     with params as (
         select lower(ltrim(p_streamer, '@')) as streamer,
@@ -165,7 +169,9 @@ language sql stable security definer set search_path = public as $$
                end as since,
                case when p_period = 'range' and p_to is not null
                     then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until,
-               nullif(lower(ltrim(btrim(coalesce(p_search, '')), '@')), '') as q
+               nullif(lower(ltrim(btrim(coalesce(p_search, '')), '@')), '') as q,
+               (select id from streams where streamer = lower(ltrim(p_streamer, '@'))
+                order by started_at desc limit 1) as last_id
     ),
     agg as (
         select g.user_id,
@@ -180,6 +186,22 @@ language sql stable security definer set search_path = public as $$
           and (p.stream_id is not null or p.until is null or g.ts < p.until)
         group by g.user_id
     ),
+    prev as (     -- stejné období bez posledního vysílání
+        select x.user_id, row_number() over (order by x.diamonds desc, x.last_ts) as prev_rank
+        from (select g.user_id, sum(g.diamonds) as diamonds, max(g.ts) as last_ts
+              from gifts g, params p
+              where p.stream_id is null and g.streamer = p.streamer
+                and g.stream_id is distinct from p.last_id
+                and (p.since is null or g.ts >= p.since)
+                and (p.until is null or g.ts < p.until)
+              group by g.user_id) x
+    ),
+    firsts as (   -- ve kterém vysílání poslal dárce úplně první dar
+        select distinct on (g.user_id) g.user_id, g.stream_id
+        from gifts g join agg a using (user_id), params p
+        where g.streamer = p.streamer
+        order by g.user_id, g.ts
+    ),
     latest as (   -- poslední známý @handle a přezdívka
         select distinct on (g.user_id) g.user_id, g.unique_id, g.nickname
         from gifts g join agg a using (user_id)
@@ -188,9 +210,13 @@ language sql stable security definer set search_path = public as $$
     ranked as (
         select row_number() over (order by a.diamonds desc, a.last_ts) as rank,
                a.user_id, l.unique_id, l.nickname, a.diamonds, a.gifts, a.streams, a.last_ts,
-               extract(epoch from av.updated_at)::bigint as avatar_ver
+               extract(epoch from av.updated_at)::bigint as avatar_ver,
+               pr.prev_rank,
+               coalesce(f.stream_id = (select last_id from params), false) as is_new
         from agg a join latest l using (user_id)
         left join avatars av on av.user_id = a.user_id
+        left join prev pr on pr.user_id = a.user_id
+        left join firsts f on f.user_id = a.user_id
     )
     select r.* from ranked r, params p
     where p.q is null
@@ -317,6 +343,116 @@ grant execute on function public.top_gift(text, text, bigint, date, date)  to an
 grant execute on function public.leaderboard(text, text, bigint, int, text, date, date) to service_role;
 grant execute on function public.leaderboard_totals(text, text, bigint, date, date) to service_role;
 grant execute on function public.top_gift(text, text, bigint, date, date) to service_role;
+
+-- Detail dárce (okno po klepnutí na řádek žebříčku): součty, pořadí celkem, první / poslední / největší dar,
+-- oblíbený dar a mince po vysíláních (od jeho prvního daru, nejvýš 40 posledních vysílání, i ta bez daru).
+create or replace function public.donor_detail(p_streamer text, p_user_id text)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+    with s as (select lower(ltrim(p_streamer, '@')) as streamer),
+    g as (select g.* from gifts g, s where g.streamer = s.streamer and g.user_id = p_user_id),
+    tot as (select sum(diamonds)::bigint as diamonds, sum(count)::bigint as gifts,
+                   count(distinct stream_id)::bigint as streams, min(ts) as first_ts, max(ts) as last_ts from g),
+    totals as (select gg.user_id, sum(gg.diamonds) as d, max(gg.ts) as lt
+               from gifts gg, s where gg.streamer = s.streamer group by gg.user_id),
+    gj as (   -- dar jako JSON (s verzí obrázku daru)
+        select g.id, jsonb_build_object('ts', g.ts, 'gift_name', g.gift_name, 'gift_id', g.gift_id, 'count', g.count,
+               'diamonds', g.diamonds, 'image_ver', extract(epoch from gi.updated_at)::bigint) as j, g.ts, g.diamonds
+        from g left join gift_images gi on gi.gift_id = g.gift_id
+    ),
+    fav as (
+        select g.gift_id, max(g.gift_name) as gift_name, sum(g.count)::bigint as pieces, count(*)::bigint as times,
+               sum(g.diamonds)::bigint as diamonds
+        from g group by g.gift_id order by sum(g.count) desc, sum(g.diamonds) desc limit 1
+    ),
+    sts as (  -- vysílání od jeho prvního daru
+        select st.id, st.started_at, st.ended_at from streams st, s, tot
+        where st.streamer = s.streamer and tot.first_ts is not null
+          and st.started_at >= (select min(st2.started_at) from streams st2 join g on g.stream_id = st2.id)
+        order by st.started_at desc limit 40
+    ),
+    per as (  -- pořadí všech dárců v těchto vysíláních
+        select gg.stream_id, gg.user_id, sum(gg.diamonds)::bigint as d,
+               row_number() over (partition by gg.stream_id order by sum(gg.diamonds) desc, max(gg.ts)) as rk
+        from gifts gg join sts on sts.id = gg.stream_id
+        group by gg.stream_id, gg.user_id
+    ),
+    latest as (select unique_id, nickname from g order by ts desc limit 1)
+    select case when (select diamonds from tot) is null then null else jsonb_build_object(
+        'user_id', p_user_id,
+        'unique_id', (select unique_id from latest),
+        'nickname', (select nickname from latest),
+        'avatar_ver', (select extract(epoch from updated_at)::bigint from avatars where user_id = p_user_id),
+        'diamonds', tot.diamonds, 'gifts', tot.gifts, 'streams', tot.streams,
+        'donors', (select count(*) from totals),
+        'rank', (select count(*) + 1 from totals t, totals me
+                 where me.user_id = p_user_id and (t.d > me.d or (t.d = me.d and t.lt < me.lt))),
+        'first', (select j from gj order by ts limit 1),
+        'last', (select j from gj order by ts desc limit 1),
+        'biggest', (select j from gj order by diamonds desc, ts limit 1),
+        'favorite', (select jsonb_build_object('gift_id', f.gift_id, 'gift_name', f.gift_name, 'pieces', f.pieces,
+                            'times', f.times, 'diamonds', f.diamonds,
+                            'image_ver', (select extract(epoch from updated_at)::bigint from gift_images where gift_id = f.gift_id))
+                     from fav f),
+        'per_stream', (select coalesce(jsonb_agg(jsonb_build_object(
+                            'stream_id', sts.id, 'started_at', sts.started_at, 'live', sts.ended_at is null,
+                            'diamonds', coalesce(per.d, 0), 'rank', per.rk) order by sts.started_at), '[]'::jsonb)
+                       from sts left join per on per.stream_id = sts.id and per.user_id = p_user_id)
+    ) end
+    from tot;
+$$;
+revoke all on function public.donor_detail(text, text) from public, anon, authenticated;
+grant execute on function public.donor_detail(text, text) to anon, authenticated, service_role;
+
+-- Síň hanby (running joke s Adél): rekordy za celou dobu – největší dar, nejdelší série, nejsilnější vysílání,
+-- rekordní den, nejvíc utracené za jedno vysílání, nejvíc dárců v jednom vysílání, nejvěrnější dárce.
+create or replace function public.hall_of_shame(p_streamer text)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+    with s as (select lower(ltrim(p_streamer, '@')) as streamer),
+    g as (select g.* from gifts g, s where g.streamer = s.streamer),
+    who as (select distinct on (user_id) user_id, unique_id, nickname from g order by user_id, ts desc),
+    av as (select user_id, extract(epoch from updated_at)::bigint as v from avatars),
+    person as (select w.user_id, jsonb_build_object('user_id', w.user_id, 'unique_id', w.unique_id,
+                      'nickname', w.nickname, 'avatar_ver', av.v) as j
+               from who w left join av using (user_id)),
+    per_stream as (select g.stream_id, sum(g.diamonds)::bigint as d, count(distinct g.user_id)::bigint as donors
+                   from g group by g.stream_id),
+    per_su as (select g.stream_id, g.user_id, sum(g.diamonds)::bigint as d from g group by g.stream_id, g.user_id),
+    per_day as (select (g.ts at time zone 'Europe/Prague')::date as day, sum(g.diamonds)::bigint as d,
+                       count(distinct g.user_id)::bigint as donors
+                from g group by 1),
+    loyal as (select g.user_id, count(distinct g.stream_id)::bigint as n, sum(g.diamonds)::bigint as d
+              from g group by g.user_id),
+    top_ids as (select (select id from g order by diamonds desc, ts limit 1) as big,
+                       (select id from g order by count desc, ts limit 1) as combo),
+    gift_j as (select g.id, jsonb_build_object('ts', g.ts, 'gift_name', g.gift_name, 'gift_id', g.gift_id,
+                      'count', g.count, 'diamonds', g.diamonds,
+                      'image_ver', (select extract(epoch from updated_at)::bigint from gift_images gi where gi.gift_id = g.gift_id),
+                      'who', (select j from person p where p.user_id = g.user_id)) as j
+               from g, top_ids t where g.id in (t.big, t.combo)),   -- JSON jen pro dva vybrané dary
+    stream_j as (select ps.stream_id, jsonb_build_object('stream_id', ps.stream_id, 'started_at', st.started_at,
+                        'diamonds', ps.d, 'donors', ps.donors,
+                        'top', (select p.j || jsonb_build_object('diamonds', su.d) from per_su su join person p using (user_id)
+                                where su.stream_id = ps.stream_id order by su.d desc limit 1)) as j
+                 from per_stream ps join streams st on st.id = ps.stream_id)
+    select jsonb_build_object(
+        'streams', (select count(*) from per_stream),
+        'biggest_gift', (select gj.j from gift_j gj, top_ids t where gj.id = t.big),
+        'longest_combo', (select gj.j from gift_j gj, top_ids t where gj.id = t.combo),
+        'best_stream', (select sj.j from per_stream ps join stream_j sj using (stream_id) order by ps.d desc limit 1),
+        'most_donors', (select sj.j from per_stream ps join stream_j sj using (stream_id) order by ps.donors desc, ps.d desc limit 1),
+        'best_day', (select jsonb_build_object('day', day, 'diamonds', d, 'donors', donors) from per_day order by d desc limit 1),
+        'big_spender', (select p.j || jsonb_build_object('diamonds', su.d, 'stream_id', su.stream_id, 'started_at', st.started_at)
+                        from per_su su join person p using (user_id) join streams st on st.id = su.stream_id
+                        order by su.d desc limit 1),
+        'loyal', (select p.j || jsonb_build_object('streams', l.n, 'diamonds', l.d)
+                  from loyal l join person p using (user_id) order by l.n desc, l.d desc limit 1)
+    );
+$$;
+revoke all on function public.hall_of_shame(text) from public, anon, authenticated;
+grant execute on function public.hall_of_shame(text) to anon, authenticated, service_role;
+
 grant execute on function public.collector_status()                   to anon, authenticated;
 
 -- ---------------------------------------------------------------- sběrače u jiných lidí (tokeny)
