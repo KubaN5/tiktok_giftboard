@@ -1021,7 +1021,7 @@ function shameTiles(h) {
   const tile = (ic, title, value, desc, p, extra = "") =>
     `<div class="ho" data-ic="${ic}"${p ? ` data-uid="${esc(p.user_id)}"` : ""}><small>${title}</small><b class="v">${value}</b><div class="d">${desc}</div>${who(p)}${extra}</div>`;
   const t = [];
-  const g = h.biggest_gift, c = h.longest_combo, sp = h.big_spender, bs = h.best_stream, bd = h.best_day, md = h.most_donors, l = h.loyal;
+  const g = h.biggest_gift, c = h.longest_combo, sp = h.big_spender, bs = h.best_stream, bd = h.best_day, md = h.most_donors, l = h.loyal, db = h.debut;
   if (g) t.push(tile("💸", "Nejdražší ulet", coins(g.diamonds), `${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""} · ${dayTxt(g.ts)}`, g.who, `<span class="gim">${giftImg(g)}</span>`));
   if (sp) t.push(tile("🛍️", "Největší nákupní horečka", coins(sp.diamonds), `za jedno vysílání · ${dayTxt(sp.started_at)}`, sp));
   if (c && c.count > 1) t.push(tile("🔁", "Nejdelší série", "×" + fmt(c.count), `${esc(c.gift_name || "dar")} v kuse · ${dayTxt(c.ts)}`, c.who, `<span class="gim">${giftImg(c)}</span>`));
@@ -1029,6 +1029,7 @@ function shameTiles(h) {
   if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
   if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} mincí</span> <span class="nw">≈ ${czk(md.diamonds)}</span>`, null));
   if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} mincí</span> <span class="nw">≈ ${czk(l.diamonds)}</span>`, l));
+  if (db) t.push(tile("🐣", "Nejlepší debut", coins(db.diamonds), `hned v prvním vysílání s darem · ${dayTxt(db.started_at)}`, db));
   return t.join("");
 }
 

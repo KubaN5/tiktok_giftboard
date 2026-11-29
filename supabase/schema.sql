@@ -424,6 +424,12 @@ language sql stable security definer set search_path = public as $$
                 from g group by 1),
     loyal as (select g.user_id, count(distinct g.stream_id)::bigint as n, sum(g.diamonds)::bigint as d
               from g group by g.user_id),
+    -- debut: vysílání, ve kterém dárce poslal první dar vůbec; první zachycené vysílání se nepočítá
+    -- (sběr začal 24. 11., dárci z něj nemusí být noví)
+    first_su as (select distinct on (g.user_id) g.user_id, g.stream_id from g
+                 where g.stream_id is not null order by g.user_id, g.ts),
+    debut as (select f.user_id, f.stream_id, su.d from first_su f join per_su su using (stream_id, user_id)
+              where f.stream_id <> (select g.stream_id from g where g.stream_id is not null order by g.ts limit 1)),
     top_ids as (select (select id from g order by diamonds desc, ts limit 1) as big,
                        (select id from g order by count desc, ts limit 1) as combo),
     gift_j as (select g.id, jsonb_build_object('ts', g.ts, 'gift_name', g.gift_name, 'gift_id', g.gift_id,
@@ -447,7 +453,10 @@ language sql stable security definer set search_path = public as $$
                         from per_su su join person p using (user_id) join streams st on st.id = su.stream_id
                         order by su.d desc limit 1),
         'loyal', (select p.j || jsonb_build_object('streams', l.n, 'diamonds', l.d)
-                  from loyal l join person p using (user_id) order by l.n desc, l.d desc limit 1)
+                  from loyal l join person p using (user_id) order by l.n desc, l.d desc limit 1),
+        'debut', (select p.j || jsonb_build_object('diamonds', d.d, 'stream_id', d.stream_id, 'started_at', st.started_at)
+                  from debut d join person p using (user_id) join streams st on st.id = d.stream_id
+                  order by d.d desc limit 1)
     );
 $$;
 revoke all on function public.hall_of_shame(text) from public, anon, authenticated;
