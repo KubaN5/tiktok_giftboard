@@ -415,6 +415,9 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   obraz od 1,017 s; `PTS-STARTPTS` + `asetpts=N/SR/TB` srovnaly obojí na nulu. Teď `stream_starts()` → obraz posunut
   o rozdíl (`fix_pts(lead=…)`, `fps=30:start_time=0` podrží 1. snímek), pozdější zvuk dostane `adelay`. Jen při výrobě od
   začátku dílu; s `-ss` (Shorts, ukázky) srovná stopy ffmpeg sám. Test: stará verze záblesk 4,00 / pípnutí 5,04 s, nová 5,03 / 5,04.
+- **Shorts z víc momentů** (30. 11.): `best_moments()` → nejtěsnější duel (jakýkoli výsledek, nejmenší rozdíl skóre) +
+  největší dary ≥ BIG_GIFT (od sebe ≥ 2 min), nejvýš `YOUTUBE_SHORTS_MAX` (výchozí 3). Soubory `…_short.mp4`, `…_short2.mp4`, …
+  Dřív jen 1 klip z nejvyššího vyhraného duelu / největšího daru.
 - **Světlý vzhled overlaye** (30. 11.): `OVERLAY_THEME=light` (výchozí) / `dark`. Světlé jen pozadí a panely (žebříček,
   komentáře, Dnes vybráno); co je přes video, zůstává tmavé; závěrečná karta a Shorts vždy tmavé (Jakub chtěl).
   Barvy panelů v konstantách `P_*`, čísla na světlém `P_GOLD` (#C28900), pořadí `medal_text()`.
