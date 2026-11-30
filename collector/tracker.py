@@ -1305,7 +1305,7 @@ def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
 
 def youtube_description(streamer: str, start: datetime | None, part: int, duration: float | None,
                         top: list[dict], totals: dict, link: str, chapters: list[str] | None = None) -> str:
-    when = f" z {start.day}. {start.month}. {start.year} v {start:%H.%M}" if start else ""   # tečka, ne dvojtečka (odkaz na čas)
+    when = f" z {start.day}. {start.month}. {start.year} v {start.hour} h {start.minute:02d} min" if start else ""   # ne 'HH:MM' – YouTube by z toho udělal odkaz na čas
     lines = [f"Záznam TikTok LIVE @{streamer}{when}" + (f", díl {part}" if part > 1 else "")
              + (f" (délka {fmt_duration_words(duration)})." if duration else ".")]
     if top:
