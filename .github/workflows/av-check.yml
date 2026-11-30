@@ -12,6 +12,10 @@ on:
         description: "Volitelně soubor událostí (.events.jsonl) – vypíše i duely a okna co-hostu (overlay --ass-only)"
         required: false
         default: ""
+      find:
+        description: "Volitelně slovo k nalezení v komentářích (comment_find.py)"
+        required: false
+        default: ""
       remote:
         description: "rclone cíl"
         required: false
@@ -29,6 +33,7 @@ jobs:
       DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       FILES: ${{ inputs.files }}
       EVENTS: ${{ inputs.events }}
+      FIND: ${{ inputs.find }}
     steps:
       - uses: actions/checkout@v4
       - name: Instalace
@@ -48,6 +53,7 @@ jobs:
           python collector/av_check.py "$RUNNER_TEMP"/av/*
           if [ -n "$EVENTS" ]; then
             rclone copyto "$DRIVE_REMOTE/$EVENTS" "$RUNNER_TEMP/ev.jsonl"
+            [ -n "$FIND" ] && python collector/comment_find.py "$RUNNER_TEMP/ev.jsonl" "$FIND"
             for v in "$RUNNER_TEMP"/av/*.mp4; do
               python collector/comment_stats.py "$RUNNER_TEMP/ev.jsonl"
               echo "=== duely: $v"
