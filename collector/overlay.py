@@ -1399,14 +1399,16 @@ def parse_battles(events: list[dict]) -> list[dict]:
 # Časové značky: záznam z TikToku umí uprostřed „resetovat hodiny“ (skok o dny, snímky bez pts, zvuk mírně
 # pozpátku) – přehrávač to přejde, ale kodér/muxer MP4 skončí chybou („Packet duration … out of range“).
 # Obraz: čas běží dál o skutečný rozdíl mezi snímky, nesmyslný skok (záporný, > max_gap s, chybějící pts)
-# nebo podezřele malý (< 5 ms) se nahradí jedním snímkem (1/30 s).
+# se nahradí jedním snímkem (1/30 s). Malý rozdíl (i 0) se NEnahrazuje: záznam z TikToku má ~3 % snímků skoro
+# se stejným časem a každý by přidal 1/30 s navíc (30. 11.: +76 s za 82 min → obraz se natahoval, zvuk ho předbíhal);
+# snímky se stejným časem pak zahodí filtr fps=30.
 # První snímek se pozná podle N, ne podle isnan(PREV_INPTS): po snímku bez pts je PREV_INPTS taky NaN
 # a výraz by se „resetoval“ zpět na původní (rozbitý) čas → ffmpeg zahodil desítky sekund obrazu.
 def fix_pts(max_gap: float = 5.0, lead: float = 0.0) -> str:
     """lead: o kolik obraz v souboru začíná později než zvuk (první snímek se posune na skutečný čas)."""
     first = f"PTS-STARTPTS+{lead:.6f}/TB" if lead > 0 else "PTS-STARTPTS"
     return (f"setpts='if(eq(N,0),{first},"
-            f"if(gt(PTS-PREV_INPTS,0.005/TB)*lt(PTS-PREV_INPTS,{max_gap:g}/TB),PREV_OUTPTS+PTS-PREV_INPTS,"
+            f"if(gte(PTS-PREV_INPTS,0)*lt(PTS-PREV_INPTS,{max_gap:g}/TB),PREV_OUTPTS+PTS-PREV_INPTS,"
             "PREV_OUTPTS+1/(30*TB)))'")
 
 
