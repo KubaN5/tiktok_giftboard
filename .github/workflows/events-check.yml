@@ -31,7 +31,7 @@ jobs:
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
           if [ -z "$EVENTS" ]; then
-            rclone lsf -R --include "*.events.jsonl" "$DRIVE_REMOTE" | sort | tail -15
+            rclone lsf -R --include "2026-11-30*" "$DRIVE_REMOTE" | sort
             exit 0
           fi
           rclone copyto "$DRIVE_REMOTE/$EVENTS" ev.jsonl
