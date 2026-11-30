@@ -154,6 +154,7 @@
   .news ul { margin:4px 0 0; padding:0; list-style:none; }
   .news li { padding:6px 0; border-top:1px solid var(--line); font-size:14px; }
   .news li:first-child { border-top:0; }
+  .news-more { margin:6px 0 0; padding:4px 0; background:none; border:0; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; text-decoration:underline; }
   .news time { display:inline-block; min-width:52px; color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; }
   :root[data-theme="light"] .mon-now, :root[data-theme="light"] .mon-stats div { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
   .cov { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
@@ -467,6 +468,7 @@
   <section class="cov news" id="news">
     <h2>Co je nového</h2>
     <ul id="news-list"></ul>
+    <button type="button" id="news-more" class="news-more" hidden></button>
   </section>
   <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = coiny, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/coin, aktuální kurz) – před daní a poplatky.</p>
     <p class="meta">Data sbíráme od <b>24. 11. 2026</b><br>Kontakt: <a id="mail" href="#">e-mail</a><br>YouTube: <a href="https://www.youtube.com/@Galeriehanby" target="_blank" rel="noopener noreferrer">@Galeriehanby</a><span id="ver"></span></p></footer>
@@ -645,7 +647,7 @@ let collectors = null, allTot = null, allTotAt = 0, allTotFor = "";
 // Novinky na webu pro návštěvníky (nejnovější nahoře, ukazuje se prvních 5).
 // PRAVIDLO: každou novou položku nejdřív poslat Jakubovi ke schválení (potvrdí / přeformuluje / nepřidávat).
 const CHANGES = [
-  ["30. 11.", "Záznamy vysílání se od dneška nahrávají na YouTube kanál Galerie hanby"],
+  ["30. 11.", "Záznamy vysílání se nahrávají na YouTube kanál Galerie hanby"],
   ["29. 11.", "Monitoring: jestli Adél vysílá, jestli sběr běží a kolik dat už máme"],
   ["29. 11.", "Síň hanby: nová dlaždice Nejlepší debut"],
   ["29. 11.", "Komentáře dárců – odkaz 💬 u dárce v žebříčku"],
@@ -653,8 +655,15 @@ const CHANGES = [
   ["29. 11.", "Světlý vzhled – přepínač vpravo nahoře"],
   ["25. 11.", "Živé vysílání přímo na webu (filtr Poslední LIVE)"],
 ];
+let newsAll = false;
 function renderNews() {
-  const html = CHANGES.slice(0, 5).map(([d, t]) => `<li><time>${esc(d)}</time>${esc(t)}</li>`).join("");
+  const more = $("#news-more");
+  if (CHANGES.length > 5) {
+    more.hidden = false;
+    more.textContent = newsAll ? "Zobrazit méně" : `Zobrazit všechny změny (${CHANGES.length})`;
+    more.onclick = () => { newsAll = !newsAll; renderNews(); };
+  }
+  const html = CHANGES.slice(0, newsAll ? CHANGES.length : 5).map(([d, t]) => `<li><time>${esc(d)}</time>${esc(t)}</li>`).join("");
   if ($("#news-list").innerHTML !== html) $("#news-list").innerHTML = html;
 }
 async function renderMonitor(s, streams) {
