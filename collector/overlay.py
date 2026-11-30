@@ -46,6 +46,8 @@ TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
 BIG_GIFT = 99            # mincí – od kolika se dar ukáže i velký uprostřed
+COMMENT_LAG = float(os.getenv("OVERLAY_COMMENT_LAG", "5"))  # s – komentáře navíc později než ostatní události:
+                         # TikTok je posílá dřív, než je divák vidí (30. 11.: overlay byl ~5 s napřed oproti chatu v appce)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
@@ -1711,7 +1713,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
-        build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, video_end, header=SCORE_H,
+        build_comments(ass, [e for e in events if e.get("type") == "comment"], lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
