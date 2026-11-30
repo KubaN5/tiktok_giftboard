@@ -1,0 +1,40 @@
+# Rozbor souboru událostí z Drivu (chatfail, sys, komentáře). Bez "events" jen vypíše nejnovější soubory.
+name: Kontrola událostí
+on:
+  workflow_dispatch:
+    inputs:
+      events:
+        description: "Soubor .events.jsonl na Drivu (relativně k cíli); prázdné = jen výpis"
+        required: false
+        default: ""
+      find:
+        description: "Volitelně slovo k nalezení v komentářích"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+      DRIVE_REMOTE: ${{ vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
+      EVENTS: ${{ inputs.events }}
+      FIND: ${{ inputs.find }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rozbor
+        run: |
+          sudo apt-get install -y -q --no-install-recommends rclone
+          umask 077
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          if [ -z "$EVENTS" ]; then
+            rclone lsf -R --include "*.events.jsonl" "$DRIVE_REMOTE" | sort | tail -15
+            exit 0
+          fi
+          rclone copyto "$DRIVE_REMOTE/$EVENTS" ev.jsonl
+          python3 collector/events_check.py ev.jsonl
+          python3 collector/comment_stats.py ev.jsonl || true
+          [ -n "$FIND" ] && python3 collector/comment_find.py ev.jsonl $FIND || true
