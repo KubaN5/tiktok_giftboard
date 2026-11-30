@@ -1307,9 +1307,9 @@ def youtube_description(streamer: str, start: datetime | None, part: int, durati
         for i, r in enumerate(top, 1):
             nick, handle = (r.get("nickname") or "").strip(), r.get("unique_id") or r.get("user_id") or "?"
             who = f"{nick} (@{handle})" if nick and nick != handle else f"@{handle}"
-            lines.append(f"{r.get('rank') or i}. {who} – {fmt_int(r.get('diamonds'))} mincí")
+            lines.append(f"{r.get('rank') or i}. {who} – {fmt_int(r.get('diamonds'))} {coins_word(r.get('diamonds'))}")
         if totals.get("diamonds"):
-            lines += ["", f"Celkem {fmt_int(totals['diamonds'])} mincí od {fmt_int(totals.get('donors'))} dárců."]
+            lines += ["", f"Celkem {fmt_int(totals['diamonds'])} {coins_word(totals['diamonds'])} od {fmt_int(totals.get('donors'))} dárců."]
     if chapters:
         lines += ["", "Kapitoly:", *chapters]
     if link:
@@ -1366,7 +1366,7 @@ def env_shorts() -> bool:
 
 def best_moment(events: list[dict], streamer: str) -> tuple[float, float, str] | None:
     """Nejlepší moment vysílání pro Shorts: (začátek epoch, konec epoch, popisek).
-    1) vyhraný duel (nejvyšší skóre): posledních 40 s + 8 s po konci; 2) největší dar (≥ 99 mincí)."""
+    1) vyhraný duel (nejvyšší skóre): posledních 40 s + 8 s po konci; 2) největší dar (≥ 99 coinů)."""
     import overlay
     ours = overlay.our_side(events, streamer)
     best = None
@@ -1641,7 +1641,7 @@ def og_font(size: int, bold: bool = True):
 
 
 def render_og(top: list[dict], totals: dict, avatars: dict[str, bytes]) -> bytes:
-    """PNG 1200×630: nadpis, top 3 ve „věncích“ (zlatá / stříbrná / bronzová), součet mincí."""
+    """PNG 1200×630: nadpis, top 3 ve „věncích“ (zlatá / stříbrná / bronzová), součet coinů."""
     import io
     from PIL import Image, ImageDraw, ImageFilter
     W, H = OG_SIZE
@@ -1703,10 +1703,10 @@ def render_og(top: list[dict], totals: dict, avatars: dict[str, bytes]) -> bytes
         d.text((cx - d.textlength(num, font=f_num) / 2, cy + dia - 13), num, font=f_num, fill=(21, 22, 28))
         name = "@" + og_clean(r.get("unique_id") or r.get("user_id"), 18)
         d.text((cx - d.textlength(name, font=f_name) / 2, cy + dia + 38), name, font=f_name, fill=(255, 255, 255))
-        coins = f"{int(r.get('diamonds') or 0):,}".replace(",", " ") + " mincí"
+        coins = f"{int(r.get('diamonds') or 0):,}".replace(",", " ") + " " + coins_word(r.get("diamonds"))
         d.text((cx - d.textlength(coins, font=f_coin) / 2, cy + dia + 78), coins, font=f_coin, fill=light)
     f_foot = og_font(26, bold=False)
-    foot = f"Celkem {int(totals.get('diamonds') or 0):,} mincí od {int(totals.get('donors') or 0):,} dárců · galeriehanby.netlify.app".replace(",", " ")
+    foot = f"Celkem {int(totals.get('diamonds') or 0):,} {coins_word(totals.get('diamonds'))} od {int(totals.get('donors') or 0):,} dárců · galeriehanby.netlify.app".replace(",", " ")
     d.text(((W - d.textlength(foot, font=f_foot)) / 2, H - 52), foot, font=f_foot, fill=(170, 176, 186))
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
@@ -1953,6 +1953,12 @@ async def last_live_time(store: "Store", streamer: str) -> float | None:
 SYS_SKIP = {"WebcastChatMessage", "WebcastGiftMessage", "WebcastLikeMessage", "WebcastMemberMessage",
             "WebcastRoomUserSeqMessage", "WebcastSocialMessage", "WebcastLinkMicBattle", "WebcastLinkMicArmies"}
 SYS_MAX = 3000           # nejvýš tolik „sys“ záznamů na jedno spojení
+
+
+def coins_word(n) -> str:
+    """1 coin, 2–4 coiny, 5+ coinů (dřív „mince“)."""
+    n = abs(int(n or 0))
+    return "coin" if n == 1 else "coiny" if 2 <= n <= 4 else "coinů"
 
 
 def payload_text(b: bytes, limit: int = 300) -> str:

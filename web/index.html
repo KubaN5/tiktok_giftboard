@@ -410,8 +410,8 @@
 </header>
 <main>
   <div class="stats">
-    <div class="stat"><small><i class="coin" aria-hidden="true"></i> Mincí</small><b id="s-d">0</b></div>
-    <div class="stat" title="Odhad: tvůrce dostane zhruba polovinu ceny daru (~0,005 USD za minci), před daní a poplatky"><small>Výdělek ≈</small><b id="s-k">0 Kč</b></div>
+    <div class="stat"><small><i class="coin" aria-hidden="true"></i> Coinů</small><b id="s-d">0</b></div>
+    <div class="stat" title="Odhad: tvůrce dostane zhruba polovinu ceny daru (~0,005 USD za coin), před daní a poplatky"><small>Výdělek ≈</small><b id="s-k">0 Kč</b></div>
     <div class="stat"><small>Dárců</small><b id="s-u">0</b></div>
     <div class="stat"><small>Vysílání</small><b id="s-s">0</b></div>
     <div class="stat stat-top" title="Nejdražší jednotlivý dar ve zvoleném období (série darů = jeden dar)"><small>Největší dar</small><b id="s-g">–</b><span class="sub" id="s-gi"></span><span class="gbig" id="s-gb"></span></div>
@@ -438,7 +438,7 @@
   <div class="podium" id="podium"></div>
   <div class="search"><input id="q" type="search" placeholder="Hledat dárce (jméno nebo @účet)…" autocomplete="off" enterkeyhint="search"><small id="qinfo"></small></div>
   <table>
-    <thead><tr><th class="rank">#</th><th>Účet</th><th class="n" title="Mince = cena darů, kterou zaplatili diváci"><i class="coin" aria-hidden="true"></i></th><th class="n">Darů</th><th class="n hide-sm">Vysílání</th><th class="n">Naposledy</th></tr></thead>
+    <thead><tr><th class="rank">#</th><th>Účet</th><th class="n" title="Coiny = cena darů, kterou zaplatili diváci"><i class="coin" aria-hidden="true"></i></th><th class="n">Darů</th><th class="n hide-sm">Vysílání</th><th class="n">Naposledy</th></tr></thead>
     <tbody id="rows"><tr><td colspan="6" class="empty">Načítám…</td></tr></tbody>
   </table>
   <div class="more" id="more"></div>
@@ -468,7 +468,7 @@
     <h2>Co je nového</h2>
     <ul id="news-list"></ul>
   </section>
-  <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = mince, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/minci, aktuální kurz) – před daní a poplatky.</p>
+  <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = coiny, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/coin, aktuální kurz) – před daní a poplatky.</p>
     <p class="meta">Data sbíráme od <b>24. 11. 2026</b><br>Kontakt: <a id="mail" href="#">e-mail</a><span id="ver"></span></p></footer>
 </main>
 <dialog class="dd" id="dd" aria-label="Detail dárce"><div class="dd-in"><button class="dd-x" id="dd-x" type="button" aria-label="Zavřít">✕</button><div id="dd-body"></div></div></dialog>
@@ -487,6 +487,7 @@ const USD_PER_COIN = 0.005;
 let czkPerUsd = 22.35;   // záložní kurz (23. 11. 2026); aktuální se načte níže
 fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=CZK")
   .then(r => r.ok ? r.json() : null).then(j => { if (j?.rates?.CZK) czkPerUsd = j.rates.CZK; }).catch(() => {});
+const coinsWord = n => { n = Math.abs(Math.round(Number(n || 0))); return n === 1 ? "coin" : (n >= 2 && n <= 4) ? "coiny" : "coinů"; };   // dřív „mince“
 const czk = coins => Math.round(Number(coins || 0) * USD_PER_COIN * czkPerUsd).toLocaleString("cs-CZ") + " Kč";
 const ts = t => new Date(t).getTime() / 1000;
 const ago = t => {
@@ -549,7 +550,7 @@ async function loadStreams() {
   const sel = $("#stream"), cur = sel.value;
   sel.innerHTML = '<option value="">— konkrétní vysílání —</option>' + list.map(x => {
     const d = new Date(x.started_at).toLocaleString("cs-CZ", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
-    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} mincí ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
+    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} ${coinsWord(x.diamonds)} ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
   }).join("");
   sel.value = cur;
   return list;
@@ -680,7 +681,7 @@ async function renderMonitor(s, streams) {
   const secs = streams.reduce((a, x) => a + ((x.ended_at ? new Date(x.ended_at) : Date.now()) - new Date(x.started_at)) / 1000, 0);
   const t = allTot || {};
   const tiles = [[fmt(streams.length), "vysílání"], [dur(secs), "délka vysílání"], [fmt(t.gifts), "darů"],
-                 [`<i class="coin" aria-hidden="true"></i>${fmt(t.diamonds)}`, "mincí"], [fmt(t.donors), "dárců"]];
+                 [`<i class="coin" aria-hidden="true"></i>${fmt(t.diamonds)}`, coinsWord(t.diamonds)], [fmt(t.donors), "dárců"]];
   const sh = tiles.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join("");
   if ($("#mon-stats").innerHTML !== sh) $("#mon-stats").innerHTML = sh;
 }
@@ -1020,19 +1021,19 @@ function donorHtml(d) {
       ${d.nickname && d.nickname !== name ? `<div class="sub">${esc(d.nickname)}</div>` : ""}
       <div class="place">${d.rank <= 3 ? tt(d.rank) : ""}${fmt(d.rank)}. místo celkem <span class="sub">z ${fmt(d.donors)} dárců</span></div></div></div>
     <div class="dd-st">
-      <div><small><i class="coin" aria-hidden="true"></i> Mincí</small><b>${fmt(d.diamonds)}</b><small>≈ ${czk(d.diamonds)}</small></div>
+      <div><small><i class="coin" aria-hidden="true"></i> Coinů</small><b>${fmt(d.diamonds)}</b><small>≈ ${czk(d.diamonds)}</small></div>
       <div><small>Darů</small><b>${fmt(d.gifts)}</b></div>
       <div><small>Vysílání</small><b>${fmt(d.streams)}</b></div>
       <div><small>Průměr na LIVE</small><b>${fmt(avg)}</b></div></div>
     <div class="dd-g">
       ${f ? `<div class="dd-gi"><span class="im">${giftImg(f)}</span><div style="min-width:0"><small>Oblíbený dar</small>
-        <b>${esc(f.gift_name || "dar")} ×${fmt(f.pieces)}</b><span>${fmt(f.times)}× poslal(a) · ${fmt(f.diamonds)} mincí</span></div></div>` : ""}
-      ${gi("Největší dar", d.biggest, `${fmt(d.biggest?.diamonds)} mincí · ${d.biggest ? dayTxt(d.biggest.ts) : ""}`)}
+        <b>${esc(f.gift_name || "dar")} ×${fmt(f.pieces)}</b><span>${fmt(f.times)}× poslal(a) · ${fmt(f.diamonds)} ${coinsWord(f.diamonds)}</span></div></div>` : ""}
+      ${gi("Největší dar", d.biggest, `${fmt(d.biggest?.diamonds)} ${coinsWord(d.biggest?.diamonds)} · ${d.biggest ? dayTxt(d.biggest.ts) : ""}`)}
       ${gi("První dar", d.first, d.first ? dayTime(d.first.ts) : "")}
       ${gi("Poslední dar", d.last, d.last ? `před ${ago(d.last.ts)} · ${dayTime(d.last.ts)}` : "")}
     </div>
     ${d.comments ? `<button type="button" class="dd-cbtn" data-cuid="${esc(d.user_id)}">💬 Komentáře z vysílání (${fmt(d.comments)})</button>` : ""}
-    <h3>Mince po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
+    <h3>Coiny po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
 }
 function chartSvg(list) {
   if (!list.length) return '<div class="dd-load">Žádná data.</div>';
@@ -1043,13 +1044,13 @@ function chartSvg(list) {
     const v = Number(x.diamonds), h = v ? Math.max(3, (H - top - bottom) * v / maxV) : 2;
     const xx = i * (bw + gap), y = H - bottom - h;
     const d = new Date(x.started_at), lbl = `${d.getDate()}. ${d.getMonth() + 1}.`, tm = hm(x.started_at);
-    const tip = `${dayTime(x.started_at)}${x.live ? " (LIVE)" : ""} · ${fmt(v)} mincí${x.rank ? ` · ${x.rank}. místo` : " · bez daru"}`;
+    const tip = `${dayTime(x.started_at)}${x.live ? " (LIVE)" : ""} · ${fmt(v)} ${coinsWord(v)}${x.rank ? ` · ${x.rank}. místo` : " · bez daru"}`;
     return `<g><title>${esc(tip)}</title><rect class="b${v ? "" : " z"}${x.live ? " lv" : ""}" x="${xx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2"/>
       ${v === maxV ? `<text class="v" x="${(xx + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${fmt(v)}</text>` : ""}
       ${i % every === 0 || i === n - 1 ? `<text x="${(xx + bw / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle">${lbl}</text>
         <text class="t" x="${(xx + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${tm}</text>` : ""}</g>`;
   }).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mince po vysíláních"><defs><linearGradient id="ddg" x1="0" y1="1" x2="0" y2="0">
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Coiny po vysíláních"><defs><linearGradient id="ddg" x1="0" y1="1" x2="0" y2="0">
       <stop offset="0" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${bars}</svg>`;
 }
 
@@ -1116,8 +1117,8 @@ function shameTiles(h) {
   if (c && c.count > 1) t.push(tile("🔁", "Nejdelší série", "×" + fmt(c.count), `${esc(c.gift_name || "dar")} v kuse · ${dayTxt(c.ts)}`, c.who, `<span class="gim">${giftImg(c)}</span>`));
   if (bs) t.push(tile("🔥", "Nejšílenější LIVE", coins(bs.diamonds), `${dayTime(bs.started_at)} · ${fmt(bs.donors)} dárců · nejvíc:`, bs.top));
   if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
-  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} mincí</span> <span class="nw">≈ ${czk(md.diamonds)}</span>`, null));
-  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} mincí</span> <span class="nw">≈ ${czk(l.diamonds)}</span>`, l));
+  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} ${coinsWord(md.diamonds)}</span> <span class="nw">≈ ${czk(md.diamonds)}</span>`, null));
+  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} ${coinsWord(l.diamonds)}</span> <span class="nw">≈ ${czk(l.diamonds)}</span>`, l));
   if (db) t.push(tile("🐣", "Nejlepší debut", coins(db.diamonds), `hned v prvním vysílání s darem · ${dayTxt(db.started_at)}`, db));
   return t.join("");
 }
