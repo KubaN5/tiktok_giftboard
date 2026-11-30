@@ -62,6 +62,7 @@ import httpx
 log = logging.getLogger("collector")
 HEARTBEAT_EVERY = 30   # s; web považuje sběrač za offline po 2 min bez zprávy
 LIVE: set[str] = set()        # účty, jejichž LIVE právě sbíráme
+LIVE_NOTIFIED: set[str] = set()   # room_id vysílání, o kterém už šla zpráva na Telegram (znovupřipojení = žádná další)
 RECORDING: set[str] = set()   # účty, jejichž LIVE právě nahráváme
 AVATAR_REFRESH = 24 * 3600    # s; profilovku dárce obnovit nejvýš jednou za den (za běh sběrače)
 GIFT_IMAGE_REFRESH = 7 * 24 * 3600   # s; obrázek daru se skoro nemění – stačí jednou za běh / týden
@@ -2102,6 +2103,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
                 log.info("@%s je LIVE (room %s) – sbírám dary", streamer, ev.room_id)
+                if str(ev.room_id) not in LIVE_NOTIFIED and (os.getenv("ALERT_LIVE_START") or "1").strip().lower() not in ("0", "off", "ne", "no"):
+                    LIVE_NOTIFIED.add(str(ev.room_id))      # po restartu sběrače uprostřed vysílání přijde zpráva jednou znovu
+                    notify(f"🔴 <b>Vysílá se!</b>\n@{tg_escape(streamer)} právě začala LIVE\n"
+                           f"https://www.tiktok.com/@{tg_escape(streamer)}/live")
                 task = asyncio.create_task(store.load_donors(streamer))
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
