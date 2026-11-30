@@ -887,13 +887,13 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
 
 
 def build_watermark(ass: Ass, video_end: float) -> None:
-    """Adresa webu průhledně uprostřed dole v obraze (i ve výřezu duelu)."""
+    """Adresa webu průhledně vpravo dole v obraze (i ve výřezu duelu); uprostřed už není potřeba, je i v žebříčku."""
     text = clean(WATERMARK, 60)
     if not text:
         return
     u = ass.u
     for s, e, (rx, ry, rw, rh) in ass.geo.spans(video_end + 60):
-        ass.add(s, e, "Shadowed", rf"{{\an2\pos({rx + rw // 2},{ry + rh - round(14 * u)})\b1\fs{round(28 * u)}"
+        ass.add(s, e, "Shadowed", rf"{{\an3\pos({rx + rw - round(16 * u)},{ry + rh - round(14 * u)})\b1\fs{round(28 * u)}"
                                   rf"\1a&H50&\3a&H90&\4a&HB0&}}{text}", 6)
 
 
