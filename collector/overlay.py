@@ -62,7 +62,28 @@ CZK_PER_USD = 22.35      # záložní kurz; aktuální se načte v main() (frank
 SINCE = os.getenv("OVERLAY_SINCE", "24. 11. 2026").strip()   # odkdy se sbírá (u celkového top 3; prázdné = skrýt)
 TITLES = {1: "RICO", 2: "PONGO", 3: "CHARLEY"}  # tituly podle umístění (jako na webu)
 MEDALS = {1: ("&H30C2F2&", "&H00648A&"), 2: ("&HDFD6CF&", "&H74685E&"), 3: ("&H5A94D9&", "&H143D6E&")}  # (pozadí, text)
-BG_COLOR = "0x0F0F12"    # pozadí snímku (ffmpeg)
+# Vzhled panelů kolem videa: OVERLAY_THEME=light (výchozí, světlé jako web ve dne) / dark. Co je přes video
+# (pruh duelu, oznámení darů, velké dary, karta po duelu, vodoznak), zůstává tmavé poloprůhledné – na obraze se čte líp.
+THEME = "dark" if os.getenv("OVERLAY_THEME", "light").strip().lower() == "dark" else "light"
+_L = THEME == "light"
+BG_COLOR = "0xEEF0F4" if _L else "0x0F0F12"            # pozadí snímku (ffmpeg); Shorts vždy tmavé
+BG_DARK = "0x0F0F12"
+P_BORDER = "&HDCD8D6&" if _L else "&H3A3A3A&"          # rámeček panelu (#D6D8DC)
+P_FILL = "&HFFFFFF&" if _L else "&H221E1E&"            # výplň panelu
+P_LINE = "&HECE9E7&" if _L else "&H3A3A3A&"            # oddělovač (#E7E9EC)
+P_TRACK = "&HE6E2DF&" if _L else "&H3A3A3A&"           # podklad lišty k rekordu
+P_TEXT = "&H221E1E&" if _L else "&HFFFFFF&"            # hlavní text (#1E1E22)
+P_MUTED = "&H6E6A66&" if _L else "&HAAAAAA&"           # popisky (#666A6E)
+P_FAINT = "&H9A9690&" if _L else "&H808080&"           # nenápadné (#90969A)
+P_NAME = "&H6E6A66&" if _L else "&HBEBEBE&"            # jméno u komentáře
+P_STRONG = "&H3A3632&" if _L else "&HDDDDDD&"          # duely x : y
+P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na světlém – tmavší zlatá (#C28900)
+
+
+def medal_text(rank: int) -> str:
+    """Barva čísla pořadí: na světlém tmavší odstín medaile (zlatá na bílé není čitelná)."""
+    m = MEDALS.get(rank)
+    return (m[1] if _L else m[0]) if m else ("&H9A9690&" if _L else "&HBEBEBE&")
 MIN_CROP = 6.0           # s – nejkratší úsek s černými pruhy (co-host / duel), který se ořízne
 MAX_CROPS = 4            # kolik různých výřezů nejvýš (každý = jedna větev ve filtru ffmpeg)
 CENTER_HOLD = 4.0        # s – oznámení uprostřed videa (velký dar, nový titul, rekord)
@@ -706,12 +727,12 @@ def initial(name: str) -> str:
 
 
 def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
-    """Tmavý panel s rámečkem a hlavičkou (jako karta na webu)."""
+    """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
-    ass.shape(0, until, px, py, rrect(pw, ph, 16), "&H3A3A3A&", layer=0)
-    ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), "&H221E1E&", layer=0)
-    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c&HAAAAAA&}}{title}", 1)
-    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, 2), "&H3A3A3A&", layer=1)
+    ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
+    ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{P_MUTED}}}{title}", 1)
+    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, 2), P_LINE, layer=1)
 
 
 def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,
@@ -727,7 +748,7 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
                       "&HB0&", layer=1, extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
         ass.add(start, end, "Text", rf"{{\an5\pos({px + 38},{cy})\b1\fs28"
-                                    rf"\c{medal[0] if medal else '&HBEBEBE&'}}}{rank}", 3)
+                                    rf"\c{medal_text(rank)}}}{rank}", 3)
         ax = px + 62
         col = AVATAR_COLORS[sum(map(ord, d["key"])) % len(AVATAR_COLORS)]
         ass.shape(start, end, ax, cy - av // 2, rrect(av, av, av / 2), col, layer=2)
@@ -737,8 +758,8 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
             ass.pics.avatar(start, end, ax, cy - av // 2, d["key"], photo, av)
         cnt, czk_txt = num(d["coins"]), kc(d["coins"])
         cnt_w = max(text_w(cnt, fs_cnt, True), text_w(czk_txt, 17))
-        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy - 9})\b1\fs{fs_cnt}\c&H4AD5FF&}}{cnt}", 3)
-        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy + 15})\fs17\c&HAAAAAA&}}{czk_txt}", 3)
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy - 9})\b1\fs{fs_cnt}\c{P_GOLD}}}{cnt}", 3)
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy + 15})\fs17\c{P_MUTED}}}{czk_txt}", 3)
         nx = ax + av + 12
         name_w = px + pw - 22 - cnt_w - 14 - nx
         name = d["who"]
@@ -749,9 +770,9 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
             tw = text_w(ttl, 16, True) + 14
             ass.shape(start, end, nx, cy - 30, rrect(tw, 22, 6), medal[0], layer=2)
             ass.add(start, end, "Text", rf"{{\an5\pos({round(nx + tw / 2)},{cy - 19})\b1\fs16\c{medal[1]}}}{ttl}", 3)
-            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy + 12})\b1\fs{fs_name}}}{name}", 3)
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy + 12})\b1\fs{fs_name}\c{P_TEXT}}}{name}", 3)
         else:
-            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy})\b1\fs{fs_name}}}{name}", 3)
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy})\b1\fs{fs_name}\c{P_TEXT}}}{name}", 3)
 
 
 def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list[dict] | None = None) -> None:
@@ -771,10 +792,10 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     live_h = 84 if not before else 64
     sec_y = top + live_n * live_h + 10                  # oddíl „Celkově“
     if before:
-        ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), "&H3A3A3A&", layer=1)
-        ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c&HAAAAAA&}}Celkově – top 3", 1)
+        ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
+        ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
         if SINCE:                                       # nenápadně: odkdy se dary počítají
-            ass.add(0, forever, "Text", rf"{{\an6\pos({px + pw - 22},{sec_y + 31})\fs19\c&H808080&}}od {SINCE}", 1)
+            ass.add(0, forever, "Text", rf"{{\an6\pos({px + pw - 22},{sec_y + 31})\fs19\c{P_FAINT}}}od {SINCE}", 1)
     totals: dict[str, dict] = {}
     states: list[tuple[float, list[dict], list[dict], str]] = []   # (čas, vysílání, celkově, kdo právě daroval)
 
@@ -811,7 +832,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
         states.append((e["t"], [dict(d) for d in order], best, key))
     ass.totals_final = {k: dict(v) for k, v in totals.items()}
     first_gift = next((vt(s[0]) for s in states if s[1]), forever)
-    ass.add(0, first_gift, "Text", rf"{{\an5\pos({px + pw // 2},{top + live_n * live_h // 2})\fs26\c&H808080&}}"
+    ass.add(0, first_gift, "Text", rf"{{\an5\pos({px + pw // 2},{top + live_n * live_h // 2})\fs26\c{P_FAINT}}}"
                                    "Zatím žádné dary", 1)
     for i, (t, order, best, who_now) in enumerate(states):
         start = vt(t) if t != float("-inf") else -1.0
@@ -834,8 +855,26 @@ def build_watermark(ass: Ass, video_end: float) -> None:
                                   rf"\1a&H50&\3a&H90&\4a&HB0&}}{text}", 6)
 
 
-def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0) -> None:
-    """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text bíle.
+def comments_off(events: list[dict], video_end: float) -> list[tuple[float, float]]:
+    """Úseky (časy událostí), kdy hostitelka vypnula komentáře – z událostí {"type": "comments", "on": bool}."""
+    out: list[tuple[float, float]] = []
+    since = None
+    for e in events:
+        if e.get("type") != "comments":
+            continue
+        if not e.get("on") and since is None:
+            since = e["t"]
+        elif e.get("on") and since is not None:
+            out.append((since, e["t"]))
+            since = None
+    if since is not None:
+        out.append((since, video_end + 60))
+    return out
+
+
+def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
+                   off: list[tuple[float, float]] | None = None) -> None:
+    """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text tmavě (světlé) / bíle (tmavé).
     Nový komentář přibude dole, ostatní se posunou nahoru; co přeteče nad hlavičku panelu, zmizí."""
     px, py, pw, ph = ass.geo.panel
     forever = video_end + 60
@@ -843,11 +882,22 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     top, bottom = py + 70 + header, py + ph - 16         # oblast seznamu (header = místo pro lištu k rekordu)
     clip = rf"\clip({px},{top},{px + pw},{py + ph - 4})"
 
+    off = off or []
+    # vypnuté komentáře: seznam zmizí a uprostřed panelu je hláška; po zapnutí se začíná znovu (jen nové)
+    for a, b in off:
+        ass.add(vt(a), vt(b), "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs28\c{P_FAINT}\fad(300,0)}}"
+                                      "Komentáře jsou vypnuté", 1)
+    comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)]
     first = vt(comments[0]["t"]) if comments else forever
-    ass.add(0, first, "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs26\c&H808080&}}"
+    if off and off[0][0] < (comments[0]["t"] if comments else float("inf")):
+        first = min(first, vt(off[0][0]))
+    ass.add(0, first, "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs26\c{P_FAINT}}}"
                               "Zatím žádné komentáře", 1)
     if not comments:
         return
+
+    def seg_start(t: float) -> float:                    # konec posledního vypnutí před časem t
+        return max((b for a, b in off if b <= t), default=float("-inf"))
 
     fs_n, fs_t, av, pad, gap = 24, 30, 48, 8, 10
     line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)   # řádkování, jak ho kreslí libass
@@ -866,11 +916,17 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     for i, e in enumerate(comments):
         start = vt(e["t"])
         end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else vt(video_end)
+        nxt_off = min((a for a, _ in off if a > e["t"]), default=None)
+        if nxt_off is not None:
+            end = min(end, vt(nxt_off))                 # při vypnutí komentářů seznam zmizí
         if end - start < 0.02:
             continue
+        seg = seg_start(e["t"])
         shift = rows[i]["h"] + gap                      # o kolik se starší posunou nahoru
         y = bottom
         for depth, j in enumerate(range(i, max(-1, i - 30), -1)):   # odspodu: nejnovější první
+            if comments[j]["t"] < seg:
+                break                                   # komentáře z doby před vypnutím už se neukazují
             r = rows[j]
             y -= r["h"]
             if y + r["h"] < top:
@@ -889,7 +945,7 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
                                         rf"{clip}\b1\fs22{fx}}}{initial(r['who'])}", 3)
             body = r"\N".join(r["lines"])
             ass.add(start, r_end, "Text", rf"{{\an7\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180){clip}{fx}"
-                                        rf"\b1\fs{fs_n}\c&HBEBEBE&}}{r['who']}\N{{\b0\fs{fs_t}\c&HFFFFFF&}}{body}", 3)
+                                        rf"\b1\fs{fs_n}\c{P_NAME}}}{r['who']}\N{{\b0\fs{fs_t}\c{P_TEXT}}}{body}", 3)
             y -= gap
 
 
@@ -899,6 +955,11 @@ SCORE_H = 112            # px – blok „Vybráno / rekord / duely“ pod hlavi
 def cz(n: int, one: str, few: str, many: str) -> str:
     """České tvary podle počtu: 1 dárce, 2–4 dárci, 5+ dárců."""
     return one if n == 1 else few if 2 <= n <= 4 else many
+
+
+def coins_word(n: int) -> str:
+    """1 coin, 2–4 coiny, 5+ coinů (dřív „mince“)."""
+    return cz(int(n), "coin", "coiny", "coinů")
 
 
 def fmt_day(iso: str | None) -> str:
@@ -919,7 +980,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     y0 = py + 70
     x0, x1 = px + 24, px + pw - 24
     bar_y, bar_h, bar_w = y0 + 46, 14, x1 - x0
-    ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), "&H3A3A3A&", layer=1)
+    ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
     points: list[tuple[float, int]] = [(float("-inf"), 0)]
     total = 0
@@ -940,20 +1001,20 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if s1 - s0 < 0.02:
             continue
         over = record and v > record
-        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c&HAAAAAA&}}Dnes vybráno", 2)
-        ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{GOLD}}}{num(v)}"
-                                rf"{{\b0\fs20\c&HAAAAAA&}} mincí · {kc(v)}", 2)
+        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Dnes vybráno", 2)
+        ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{P_GOLD}}}{num(v)}"
+                                rf"{{\b0\fs20\c{P_MUTED}}} {coins_word(v)} · {kc(v)}", 2)
         if record:
             frac = min(v / record, 1.0)
-            ass.shape(s0, s1, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&H3A3A3A&", layer=2)
+            ass.shape(s0, s1, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), P_TRACK, layer=2)
             if frac > 0:
                 fw = max(bar_h, round(bar_w * frac))
-                ass.shape(s0, s1, x0, bar_y, rrect(fw, bar_h, bar_h / 2), GOLD if over else "&H552CFE&", layer=3)
-            label = (rf"{{\b1\c{GOLD}}}NOVÝ REKORD!{{\b0\c&HAAAAAA&}} (dřív {num(record)})" if over
+                ass.shape(s0, s1, x0, bar_y, rrect(fw, bar_h, bar_h / 2), P_GOLD if over else "&H552CFE&", layer=3)
+            label = (rf"{{\b1\c{P_GOLD}}}NOVÝ REKORD!{{\b0\c{P_MUTED}}} (dřív {num(record)})" if over
                      else f"rekord {num(record)}" + (f" · {fmt_day(rec.get('started_at'))}" if rec.get("started_at") else ""))
         else:
             label = "první vysílání se záznamem"
-        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c&HAAAAAA&}}{label}", 2)
+        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c{P_MUTED}}}{label}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
     marks: list[tuple[float, str]] = []
@@ -967,7 +1028,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         marks.append((vt(b["finish"]), f"duely {wins} : {losses}"))
     for i, (t, txt) in enumerate(marks):
         s1 = marks[i + 1][0] if i + 1 < len(marks) else forever
-        ass.add(t, s1, "Text", rf"{{\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c&HDDDDDD&}}{txt}", 2)
+        ass.add(t, s1, "Text", rf"{{\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}}}{txt}", 2)
 
 
 def take_slot(ass: Ass, want: float, dur: float, max_delay: float) -> float | None:
@@ -1021,7 +1082,7 @@ def build_center(ass: Ass, video_end: float) -> None:
                              ("gift", str(m["gift_id"]), gs), lambda g=gimg, gs=gs: fit_image(g, gs), z=2)
         if m["kind"] == "gift":
             text = (rf"{{\an8\pos({cx},{text_y})\fad(200,400){pop}}}{m['who']}\N{{\c{GOLD}}}{m['gift']} x{m['count']}"
-                    rf"{{\fs{round(26*u)}\c&HFFFFFF&}}\N{num(m['total'])} mincí {kc(m['total'])}")
+                    rf"{{\fs{round(26*u)}\c&HFFFFFF&}}\N{num(m['total'])} {coins_word(m['total'])} {kc(m['total'])}")
             ass.add(start, end, "Big", text, layer=8)
         elif m["kind"] == "title":
             ttl = TITLES[m["rank"]]
@@ -1032,13 +1093,13 @@ def build_center(ass: Ass, video_end: float) -> None:
             ass.chapters.append({"t": start, "title": f"@{m['who']} je nový {ttl}", "prio": m["prio"]})
         elif m["kind"] == "record":
             text = (rf"{{\an5\pos({cx},{anchor})\fad(200,400){pop}}}{{\c{GOLD}\fs{round(64*u)}}}NOVÝ REKORD!"
-                    rf"\N{{\fs{round(28*u)}\c&HFFFFFF&}}nejvíc mincí za jedno vysílání"
+                    rf"\N{{\fs{round(28*u)}\c&HFFFFFF&}}nejvíc coinů za jedno vysílání"
                     rf"\N{{\fs{round(24*u)}\c&HAAAAAA&}}dřív {num(m['record'])}")
             ass.add(start, end, "Big", text, layer=8)
             ass.chapters.append({"t": start, "title": "Nový rekord vysílání!", "prio": 3})
         if m["kind"] == "gift":
             ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                 f" ({num(m['total'])} mincí)", "prio": m["prio"]})
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
 
 
 def find_assets() -> dict[str, list[Path]]:
@@ -1142,14 +1203,14 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
 
 
 def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
-    """Poslední díl: za koncem videa OUTRO_LEN s závěrečná karta – top 3 vysílání s fotkami, souhrn, odkaz na web."""
+    """Poslední díl (vždy tmavá karta, i u světlého vzhledu): za koncem videa OUTRO_LEN s závěrečná karta – top 3 vysílání s fotkami, souhrn, odkaz na web."""
     cw, ch = ass.geo.cw, ass.geo.ch
     end = start + OUTRO_LEN
     ass.chapters.append({"t": start, "title": "Závěr – top dárci vysílání", "prio": 4})
     fade = lambda d: rf"\fad({d},400)"
     ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H120F0F&", "&H00&", layer=20, extra=r"\fad(500,0)")
     cx = cw // 2
-    ass.add(start, end, "Big", rf"{{\an5\pos({cx},120)\fs96\shad0\bord0{fade(500)}}}GALERIE HANBY", 21)
+    ass.add(start, end, "Big", rf"{{\an5\pos({cx},120)\fs96\shad0\bord0\c&HFFFFFF&{fade(500)}}}GALERIE HANBY", 21)
     when = f"{stamp.day}. {stamp.month}. {stamp.year}" if stamp else ""
     no = (ass.stats or {}).get("stream_no")
     sub = " · ".join(x for x in ("Shopaholic Adel", f"LIVE č. {no}" if no else "LIVE", when) if x)
@@ -1171,12 +1232,12 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
         if photo is not None:
             ass.fx.avatar(s0, end - 0.3, x - sz // 2, y, d["key"], photo, sz, z=3, pop=True)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 34})\b1\fs40\c{medal_bg}\fad(250,400)}}{rank}.", 23)
-        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 80})\b1\fs34\fad(250,400)}}{clean(d['who'], 22)}", 23)
-        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 120})\b1\fs30\c{GOLD}\fad(250,400)}}{num(d['coins'])} mincí", 23)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 80})\b1\fs34\c&HFFFFFF&\fad(250,400)}}{clean(d['who'], 22)}", 23)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 120})\b1\fs30\c{GOLD}\fad(250,400)}}{num(d['coins'])} {coins_word(d['coins'])}", 23)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 154})\fs24\c&HAAAAAA&\fad(250,400)}}{kc(d['coins'])}", 23)
     total = sum(d["coins"] for d in ass.totals_final.values())
     donors = len(ass.totals_final)
-    tiles = [(num(total), cz(total, "mince", "mince", "mincí") + f" · {kc(total)}"),
+    tiles = [(num(total), coins_word(total) + f" · {kc(total)}"),
              (num(donors), cz(donors, "dárce", "dárci", "dárců"))]
     if ass.new_ids:
         nn = len(ass.new_ids)
@@ -1195,9 +1256,9 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
         ass.add(s0, end, "Text", rf"{{\an5\pos({x + tw // 2},{ty + 94})\fs24\c&HAAAAAA&\fad(250,400)}}{lab}", 22)
     rec = int(((ass.stats or {}).get("record") or {}).get("diamonds") or 0)
     if rec and total > rec:
-        line = rf"{{\c{GOLD}\b1}}Nový rekord vysílání!{{\b0\c&HAAAAAA&}} (dřív {num(rec)} mincí)"
+        line = rf"{{\c{GOLD}\b1}}Nový rekord vysílání!{{\b0\c&HAAAAAA&}} (dřív {num(rec)} {coins_word(rec)})"
     elif rec:
-        line = f"Rekord vysílání zůstává {num(rec)} mincí"
+        line = f"Rekord vysílání zůstává {num(rec)} {coins_word(rec)}"
     else:
         line = ""
     if line:
@@ -1558,7 +1619,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
-        build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, video_end, header=SCORE_H)
+        build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, video_end, header=SCORE_H,
+                       off=comments_off(events, video_end))
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
     build_duel_cards(ass, vt, video_end)
@@ -1607,7 +1669,7 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[s0]scale={vw}:{vh}[v0]")
     for i, (box, dest, _) in enumerate(groups, 1):
         parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
-    parts.append(f"color=c={BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
+    parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
     spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
     every = [se for g in groups for se in g[2]]
     hide = f":enable='not({spans(every)})'" if every else ""

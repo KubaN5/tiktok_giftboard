@@ -415,6 +415,15 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   obraz od 1,017 s; `PTS-STARTPTS` + `asetpts=N/SR/TB` srovnaly obojí na nulu. Teď `stream_starts()` → obraz posunut
   o rozdíl (`fix_pts(lead=…)`, `fps=30:start_time=0` podrží 1. snímek), pozdější zvuk dostane `adelay`. Jen při výrobě od
   začátku dílu; s `-ss` (Shorts, ukázky) srovná stopy ffmpeg sám. Test: stará verze záblesk 4,00 / pípnutí 5,04 s, nová 5,03 / 5,04.
+- **Světlý vzhled overlaye** (30. 11.): `OVERLAY_THEME=light` (výchozí) / `dark`. Světlé jen pozadí a panely (žebříček,
+  komentáře, Dnes vybráno); co je přes video, zůstává tmavé; závěrečná karta a Shorts vždy tmavé (Jakub chtěl).
+  Barvy panelů v konstantách `P_*`, čísla na světlém `P_GOLD` (#C28900), pořadí `medal_text()`.
+- **Coiny místo mincí** v overlayi: `coins_word(n)` → 1 coin / 2–4 coiny / 5+ coinů.
+- **Vypnuté komentáře**: overlay umí události `{"type": "comments", "on": false/true}` (`comments_off()`): seznam zmizí,
+  „Komentáře jsou vypnuté“, po zapnutí jen nové. Sběrač je ZATÍM NEZAPISUJE – TikTok na to nemá zdokumentovanou zprávu.
+  Sběrač proto od 30. 11. zapisuje ostatní zprávy TikToku jako `{"type": "sys", "method", "text"}` (`SYS_SKIP`, `payload_text`,
+  stejná zpráva+text max 1×/10 min, max 3000/spojení; první výskyt metody v logu „zpráva TikToku …“). Po vysílání,
+  kde Adél vypne komentáře, najít v .events.jsonl odpovídající `sys` zprávu a z ní zapisovat `comments` (29. 11. ~16:45 videa).
 - **Pruh duelu po konci jen s okny duelu**: dřív vítězné kolo pevně `RESULT_HOLD` 180 s → 29. 11. visel pruh přes díl 4
   (celý bez oken, duel skončil 26 s před dílem). Teď `duel_view_end()` – po konci duelu jen dokud trvá výřez co-hostu;
   duel z předchozího dílu jen s okny na začátku dílu. Nenajdou-li se okna ve videu vůbec, zůstane 180 s.

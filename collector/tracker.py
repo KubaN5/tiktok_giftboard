@@ -1949,10 +1949,23 @@ async def last_live_time(store: "Store", streamer: str) -> float | None:
 # Hlídání LIVE
 # --------------------------------------------------------------------------
 
+# zprávy, které sběrač zpracovává sám nebo které jsou jen šum – do „sys“ se nezapisují
+SYS_SKIP = {"WebcastChatMessage", "WebcastGiftMessage", "WebcastLikeMessage", "WebcastMemberMessage",
+            "WebcastRoomUserSeqMessage", "WebcastSocialMessage", "WebcastLinkMicBattle", "WebcastLinkMicArmies"}
+SYS_MAX = 3000           # nejvýš tolik „sys“ záznamů na jedno spojení
+
+
+def payload_text(b: bytes, limit: int = 300) -> str:
+    """Čitelné kousky textu ze surové zprávy protobuf (bez dekódování schématu)."""
+    runs = re.findall(r"[^\x00-\x1f\x7f\ufffd]{4,}", b.decode("utf-8", "ignore"))
+    return " | ".join(r.strip() for r in runs if r.strip() and not r.strip().isdigit())[:limit]
+
+
 async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfig | None = None) -> None:
     from TikTokLive import TikTokLiveClient
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
                                    LinkMicBattleEvent, LiveEndEvent)
+    from TikTokLive.events import WebsocketResponseEvent
 
     had_error = False       # po chybě (výpadek spojení) jednou zalogovat, že zase hlídá
     close_pending = True    # při startu i po každém LIVE: až účet nevysílá, uzavřít visící vysílání v DB
@@ -2121,6 +2134,36 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                                "msg_id": str(getattr(common, "msg_id", "") or "") or None})
                 except Exception as ex:
                     log.debug("komentář: %s", ex)
+
+            # Ostatní zprávy TikToku (systémové: nastavení místnosti, oznámení…) do souboru událostí jako „sys“.
+            # Slouží k zjištění, kterou zprávou TikTok oznamuje vypnutí / zapnutí komentářů (29. 11. je Adél vypnula
+            # a overlay nechal poslední komentáře viset do konce). Stejná zpráva se stejným textem nejvýš 1× za 10 min.
+            sys_seen: dict[tuple, float] = {}
+            sys_state = {"raw": None, "n": 0, "methods": set()}
+
+            @client.on(WebsocketResponseEvent)
+            async def _on_raw(ev):
+                try:
+                    raw = getattr(ev, "raw", None)
+                    if raw is None or raw is sys_state["raw"]:       # událost chodí pro každou zprávu dávky zvlášť
+                        return
+                    sys_state["raw"] = raw
+                    now = time.time()
+                    for m in getattr(raw, "messages", None) or []:
+                        method = getattr(m, "method", "") or ""
+                        if not method or method in SYS_SKIP or sys_state["n"] >= SYS_MAX:
+                            continue
+                        text = payload_text(getattr(m, "payload", b"") or b"")
+                        if now - sys_seen.get((method, text), 0) < 600:
+                            continue
+                        sys_seen[(method, text)] = now
+                        sys_state["n"] += 1
+                        if method not in sys_state["methods"]:
+                            sys_state["methods"].add(method)
+                            log.info("@%s: zpráva TikToku %s: %s", streamer, method, text[:160])
+                        rec_event({"type": "sys", "method": method, "text": text})
+                except Exception as ex:
+                    log.debug("sys: %s", ex)
 
             @client.on(LinkMicBattleEvent)
             async def _on_battle(ev: LinkMicBattleEvent):
