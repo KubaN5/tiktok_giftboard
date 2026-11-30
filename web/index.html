@@ -1130,7 +1130,10 @@ async function loadVideos(s) {
   try {
     const list = await rpc("stream_videos", { p_streamer: s });
     videos = {};
-    for (const v of list) (videos[v.stream_id] ||= []).push(v);
+    for (const v of list) {
+      if (/#shorts\b/i.test(v.title || "")) continue;       // Shorts (krátké klipy z vysílání) se tu nezobrazují, jen hlavní záznam
+      (videos[v.stream_id] ||= []).push(v);
+    }
     videosAt = Date.now(); videosFor = s;
   } catch (e) { console.warn(e); }
 }

@@ -1591,6 +1591,8 @@ def yt_match(videos: list[dict], streams: list[dict]) -> list[tuple[dict, int, i
         by_day.setdefault(start.date(), []).append((start, int(st["id"])))
     out = []
     for v in videos:
+        if "#shorts" in (v["title"] or "").lower():       # krátké klipy z vysílání nejsou záznam vysílání
+            continue
         m = YT_DATE.search(v["title"] or "")
         if not m:
             continue
