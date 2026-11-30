@@ -9,6 +9,7 @@ for f in sys.argv[1:]:
         try: pts.append(float(x))
         except ValueError: pts.append(None)
     n = len(pts); nan = sum(p is None for p in pts)
+    pts = sorted(p for p in pts if p is not None)   # snímky přicházejí do filtru v pořadí zobrazení
     small = neg = big = 0; real = fake = 0.0; ok = 0
     prev = pts[0]; first = pts[0]
     for p in pts[1:]:
@@ -21,7 +22,7 @@ for f in sys.argv[1:]:
             elif d >= 5: big += 1
             else: small += 1
         prev = p
-    span = (max(p for p in pts if p is not None) - first)
+    span = (max(pts) - first)
     print(f"{f}: snímků {n}, bez pts {nan}, rozpětí {span:.1f} s")
     print(f"  normální rozdíly {ok} (součet {real:.1f} s); malé (<5 ms) {small}, záporné {neg}, skoky >5 s {big}")
     print(f"  fix_pts přidá za nenormální snímky {fake:.1f} s, celková délka obrazu po fix_pts {real+fake:.1f} s")
