@@ -15,14 +15,15 @@ def fmt(t: float) -> str:
 def main(path: str) -> None:
     ffprobe = shutil.which("ffprobe") or "ffprobe"
     out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
-                          "frame=pts_time,nb_samples,sample_rate,channels", "-of", "csv=p=0", path],
+                          "frame=pts_time,duration_time,nb_samples,channels", "-of", "compact=p=0", path],
                          capture_output=True, text=True, errors="replace").stdout
     rows = []
     for line in out.splitlines():
-        p = line.strip().split(",")
+        d = dict(kv.split("=", 1) for kv in line.strip().split("|") if "=" in kv)
         try:
-            rows.append((float(p[0]), int(p[1]), int(p[2]), int(p[3])))
-        except (ValueError, IndexError):
+            dur, n = float(d["duration_time"]), int(d["nb_samples"])
+            rows.append((float(d["pts_time"]), n, round(n / dur) if dur else 0, int(d.get("channels") or 0)))
+        except (ValueError, KeyError):
             continue
     if not rows:
         sys.exit("žádné zvukové snímky")
@@ -33,6 +34,8 @@ def main(path: str) -> None:
     prev_fmt = rows[0][2:]
     print(f"snímků {len(rows)}, start {a0:.3f}")
     for pts, n, sr, ch in rows:
+        if not 7000 < sr < 100000:          # zkrácený snímek (konec, střih) – frekvenci nevěř
+            sr = prev_fmt[0]
         drift = (pts - a0) - acc    # kladně = značky utíkají dopředu (overlay by měl zvuk dřív)
         if (sr, ch) != prev_fmt:
             print(f"  {fmt(pts - a0)}  změna formátu {prev_fmt} -> {(sr, ch)}  rozdíl {drift:+.3f} s")
@@ -44,7 +47,7 @@ def main(path: str) -> None:
         if m != last_min and m % 5 == 0:
             print(f"{fmt(pts - a0)}  rozdíl značky−vzorky {drift:+.3f} s")
             last_min = m
-        acc += n / sr
+        acc += n / sr if sr else 0
     print(f"konec: značky {rows[-1][0] - a0:.3f} s, vzorky {acc:.3f} s, rozdíl {(rows[-1][0] - a0) - acc + rows[-1][1] / rows[-1][2]:+.3f} s")
 
 
