@@ -52,6 +52,7 @@ jobs:
           done
           python collector/av_check.py "$RUNNER_TEMP"/av/*
           python collector/pts_stats.py "$RUNNER_TEMP"/av/*.mp4
+          python collector/audio_drift.py "$RUNNER_TEMP"/av/*.mp4 | head -300
           if [ -n "$EVENTS" ]; then
             rclone copyto "$DRIVE_REMOTE/$EVENTS" "$RUNNER_TEMP/ev.jsonl"
             [ -n "$FIND" ] && python collector/comment_find.py "$RUNNER_TEMP/ev.jsonl" $FIND
