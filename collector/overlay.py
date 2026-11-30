@@ -16,7 +16,7 @@ Použití (ve složce collector):
     .venv\\Scripts\\python.exe overlay.py "cesta\\k\\video.mp4"            celé video
     .venv\\Scripts\\python.exe overlay.py video.mp4 --start 600 --duration 60   jen ukázka (rychlé)
     .venv\\Scripts\\python.exe overlay.py video.mp4 --frame 615               jeden snímek jako PNG
-    --delay 2      posune vše o 2 s později (záporné = dřív), když dary „předbíhají“ obraz
+    --delay 2      posune vše o 2 s později (výchozí je -2, viz DEFAULT_DELAY) (záporné = dřív), když dary „předbíhají“ obraz
     --events X     soubor událostí, když neleží vedle videa
     --from-db      starší záznam bez souboru událostí: jen dary, stažené ze Supabase (secret klíč z .env)
                    + --start-time "2026-11-23 16:55:43" (přesný začátek videa; jinak se bere minuta z názvu)
@@ -46,6 +46,8 @@ TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
 BIG_GIFT = 99            # mincí – od kolika se dar ukáže i velký uprostřed
+DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
+                         # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
 
 # rozvržení snímku 1920×1080: [žebříček dárců] [video] [panel komentářů]
@@ -1754,7 +1756,7 @@ def main() -> None:
     p.add_argument("video", type=Path)
     p.add_argument("--events", type=Path, help="soubor .events.jsonl (výchozí: vedle videa)")
     p.add_argument("--out", type=Path, help="výstup (výchozí: <video>_overlay.mp4)")
-    p.add_argument("--delay", type=float, default=float(os.getenv("OVERLAY_DELAY", 0)),
+    p.add_argument("--delay", type=float, default=float(os.getenv("OVERLAY_DELAY", DEFAULT_DELAY)),
                    help="posun událostí v s (+ později, - dřív)")
     p.add_argument("--start", type=float, default=0.0, help="ukázka: od které sekundy videa")
     p.add_argument("--duration", type=float, default=0.0, help="ukázka: kolik sekund")

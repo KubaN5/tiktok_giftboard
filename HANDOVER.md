@@ -420,6 +420,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   výšky `EMO_H` pod jménem (nejde-li stáhnout: text „[nálepka]“). Písmo komentářů o málo menší (30→28, 24→23).
 - **Karta po duelu světlá** (při `OVERLAY_THEME=light`): bílá karta s tlustým rámem barvy výsledku (zlatá výhra / modrá prohra /
   šedá remíza) a krátkým barevným zábleskem při spuštění; tmavý vzhled beze změny.
+- **Posun událostí −2 s** (`DEFAULT_DELAY`, 30. 11.): odpočet duelu v overlayi ukazoval 3:36, kde původní stream 3:34 → dary, komentáře
+  i duel chodily o ~2 s pozdě za obrazem. Změřeno na jednom místě (±1 s); jemně doladit `OVERLAY_DELAY` (v GitHub: Variables).
 - **Shorts z víc momentů** (30. 11.): `best_moments()` → nejtěsnější duel (jakýkoli výsledek, nejmenší rozdíl skóre) +
   největší dary ≥ BIG_GIFT (od sebe ≥ 2 min), nejvýš `YOUTUBE_SHORTS_MAX` (výchozí 3). Soubory `…_short.mp4`, `…_short2.mp4`, …
   Dřív jen 1 klip z nejvyššího vyhraného duelu / největšího daru.
