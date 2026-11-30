@@ -17,3 +17,10 @@ for e in sy:
     s = json.dumps(e, ensure_ascii=False)
     if any(w in s.lower() for w in ("comment", "chat", "komentar", "disable", "mute", "ban")):
         print("  [%.0f s od začátku] %s" % (e.get("t", 0) - t0, s[:400]))
+print("--- vzorky zpráv možná související s komentáři ---")
+shown = collections.Counter()
+for e in sy:
+    m = e.get("method")
+    if m in ("WebcastAnchorToolModificationMessage", "WebcastImDeleteMessage", "WebcastRoomMessage", "WebcastBarrageMessage") and shown[m] < 8:
+        shown[m] += 1
+        print("  [%.0f s] %s" % (e.get("t", 0) - t0, json.dumps(e, ensure_ascii=False)[:500]))
