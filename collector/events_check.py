@@ -24,3 +24,19 @@ for e in sy:
     if m in ("WebcastAnchorToolModificationMessage", "WebcastImDeleteMessage", "WebcastRoomMessage", "WebcastBarrageMessage") and shown[m] < 8:
         shown[m] += 1
         print("  [%.0f s] %s" % (e.get("t", 0) - t0, json.dumps(e, ensure_ascii=False)[:500]))
+print("--- mezery v komentářích > 60 s (čas od začátku souboru) ---")
+cms = [e for e in ev if e.get("type") == "comment"]
+gaps = []
+for a, b in zip(cms, cms[1:]):
+    if b["t"] - a["t"] > 60:
+        gaps.append((a["t"], b["t"]))
+        print("  %d:%02d:%02d – %d:%02d:%02d (%.0f s)" % ((a["t"]-t0)//3600, (a["t"]-t0)%3600//60, (a["t"]-t0)%60,
+                                                          (b["t"]-t0)//3600, (b["t"]-t0)%3600//60, (b["t"]-t0)%60, b["t"]-a["t"]))
+# sys zprávy v okolí mezer (±20 s), bez bannerů a gift panelu
+noisy = ("WebcastInRoomBannerMessage", "WebcastGiftPanelUpdateMessage", "WebcastLinkMicFanTicketMethod",
+         "WebcastLinkMicMethod", "WebcastLinkLayerMessage", "WebcastLinkmicBattleTaskMessage")
+for g0, g1 in gaps:
+    print("--- sys v okolí mezery %.0f–%.0f s od začátku ---" % (g0 - t0, g1 - t0))
+    for e in sy:
+        if g0 - 20 <= e["t"] <= g1 + 20 and e.get("method") not in noisy:
+            print("  [%.0f s] %s" % (e["t"] - t0, json.dumps(e, ensure_ascii=False)[:400]))
