@@ -1,6 +1,6 @@
 """Porovná časové značky zvuku se skutečně dekódovanými vzorky (python audio_drift.py video.mp4).
 
-Overlay staví zvuk na počtu vzorků (asetpts=N/SR/TB), přehrávač surového videa na časových značkách.
+Overlay dřív stavěl zvuk na počtu vzorků (asetpts=N/SR/TB), přehrávač surového videa na časových značkách.
 Zvuk se dekóduje, převede na 48 kHz a rozdělí na 1s bloky; blok i má podle vzorků začínat v čase i,
 podle značek v pts_time. Rozdíl = o kolik by overlay posunul zvuk proti surovému videu."""
 import re

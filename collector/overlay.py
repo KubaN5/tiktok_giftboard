@@ -1951,7 +1951,10 @@ def main() -> None:
                     # zvuk přesně na délku obrazu (apad + -shortest): díly se pak spojí bez posunu zvuku
                     # (29. 11.: díl 1 měl zvuk jinak dlouhý než obraz → od napojení dílu 2 byl zvuk posunutý)
                     # a_lead: zvuk začíná v souboru později než obraz → ticho na začátek
-                    "-af", "aresample=48000,asetpts=N/SR/TB,"
+                    # časování podle značek ze záznamu (jako přehrávač surového videa), ne podle počtu vzorků:
+                    # 30. 11. při odpojení co-hostu (1:11:13) chybělo ve zvuku ~0,77 s v drobných dírách,
+                    # asetpts=N/SR/TB je zavřelo a zvuk pak předbíhal obraz; async díry vyplní tichem
+                    "-af", "asetpts=PTS-STARTPTS,aresample=48000:async=1000:min_hard_comp=0.05:first_pts=0,"
                     + (f"adelay={a_lead * 1000:.0f}:all=1," if a_lead > 0.01 else "") + "apad", "-shortest",
                     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
