@@ -59,6 +59,7 @@ BOARD_W = 420            # šířka žebříčku vlevo
 PANEL_W = 540            # šířka panelu komentářů vpravo
 PANEL_GAP = 28           # mezera mezi videem a panely
 BOARD_ROWS = 10          # kolik dárců žebříček ukazuje
+TOP3_ROW_H = 80          # výška řádku u celkového top 3 (dole zbývá místo na adresu webu)
 WATERMARK = os.getenv("OVERLAY_WATERMARK", "galeriehanby.netlify.app")   # prázdné = bez vodoznaku
 YT_NAME = os.getenv("OVERLAY_YT_NAME", "@Galeriehanby").strip()   # YouTube kanál na závěrečné kartě (handle – podle něj se kanál najde)
 USD_PER_COIN = 0.005     # odhad výdělku tvůrce za minci (jako na webu)
@@ -832,6 +833,9 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     if before:
         ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
         ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
+        site = clean(WATERMARK, 60)
+        if site:                                        # adresa webu úplně dole v panelu pod top 3
+            ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{py + ph - 22})\b1\fs19\c{P_FAINT}}}{site}", 1)
         if SINCE:                                       # nenápadně: odkdy se dary počítají
             ass.add(0, forever, "Text", rf"{{\an6\pos({px + pw - 22},{sec_y + 31})\fs19\c{P_FAINT}}}od {SINCE}", 1)
     totals: dict[str, dict] = {}
@@ -879,17 +883,17 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             continue
         board_rows(ass, start, end, order, top, live_h, who_now, titles=False)
         if best:
-            board_rows(ass, start, end, best, sec_y + 58, 84, who_now, titles=True)
+            board_rows(ass, start, end, best, sec_y + 58, TOP3_ROW_H, who_now, titles=True)
 
 
 def build_watermark(ass: Ass, video_end: float) -> None:
-    """Adresa webu průhledně v pravém dolním rohu obrazu (i ve výřezu duelu)."""
+    """Adresa webu průhledně uprostřed dole v obraze (i ve výřezu duelu)."""
     text = clean(WATERMARK, 60)
     if not text:
         return
     u = ass.u
     for s, e, (rx, ry, rw, rh) in ass.geo.spans(video_end + 60):
-        ass.add(s, e, "Shadowed", rf"{{\an3\pos({rx + rw - round(16 * u)},{ry + rh - round(14 * u)})\b1\fs{round(24 * u)}"
+        ass.add(s, e, "Shadowed", rf"{{\an2\pos({rx + rw // 2},{ry + rh - round(14 * u)})\b1\fs{round(28 * u)}"
                                   rf"\1a&H50&\3a&H90&\4a&HB0&}}{text}", 6)
 
 
