@@ -2006,7 +2006,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
     from TikTokLive import TikTokLiveClient
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
                                    LinkMicBattleEvent, LiveEndEvent)
-    from TikTokLive.events import WebsocketResponseEvent
+    from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
 
     had_error = False       # po chybě (výpadek spojení) jednou zalogovat, že zase hlídá
     close_pending = True    # při startu i po každém LIVE: až účet nevysílá, uzavřít visící vysílání v DB
@@ -2205,6 +2205,19 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                         rec_event({"type": "sys", "method": method, "text": text})
                 except Exception as ex:
                     log.debug("sys: %s", ex)
+
+            @client.on(EmoteChatEvent)
+            async def _on_emote(ev: EmoteChatEvent):
+                """Nálepka / emote místo textu: do záznamu jako komentář s adresami obrázků (overlay je ukáže v panelu)."""
+                try:
+                    if ev.user is None:
+                        return
+                    urls = [u for em in (ev.emote_list or []) if (u := image_url(em, ("image",)))][:4]
+                    if urls:
+                        rec_event({"type": "comment", "user": ev.user.unique_id, "nick": ev.user.nickname,
+                                   "text": "", "emotes": urls}, ev)
+                except Exception as ex:
+                    log.debug("emote: %s", ex)
 
             @client.on(LinkMicBattleEvent)
             async def _on_battle(ev: LinkMicBattleEvent):

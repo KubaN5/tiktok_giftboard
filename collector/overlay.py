@@ -393,6 +393,40 @@ def fetch_avatars(uids: list[str]) -> dict:
     return fetch_images("avatars", uids)
 
 
+EMO_H = 60               # px – výška nálepky v panelu komentářů
+
+
+def fetch_emotes(urls: list[str]) -> dict:
+    """Stáhne obrázky nálepek (adresy z TikTok CDN, platí jen omezenou dobu) → PIL RGBA zmenšené na výšku EMO_H.
+    Co nejde stáhnout, se vynechá (v panelu pak zůstane text „[nálepka]“). Adresa začínající „/“ = místní soubor (test)."""
+    urls = sorted({u for u in urls if u})
+    if not urls or os.getenv("OVERLAY_AVATARS", "1").strip().lower() in ("0", "off", "no", "ne"):
+        return {}
+    try:
+        import httpx
+        from PIL import Image
+    except ImportError as ex:
+        print(f"Nálepky přeskočeny (chybí {ex.name}).")
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+
+    def get(u: str):
+        try:
+            data = Path(u).read_bytes() if u.startswith("/") else httpx.get(u, timeout=15, follow_redirects=True).content
+            im = Image.open(BytesIO(data))
+            im.seek(0)
+            im = im.convert("RGBA")
+            return u, im.resize((max(1, round(im.width * EMO_H / im.height)), EMO_H), Image.LANCZOS)
+        except Exception:
+            return u, None
+
+    with ThreadPoolExecutor(8) as ex:
+        out = {u: im for u, im in ex.map(get, urls) if im is not None}
+    print(f"Nálepky: {len(out)} z {len(urls)} staženo.")
+    return out
+
+
 def round_avatar(im, size: int, ring: tuple | None = None):
     """Čtvercový výřez fotky jako kolečko (vyhlazený okraj: maska kreslená 4× větší); ring = (barva RGB, šířka)."""
     from PIL import Image, ImageDraw
@@ -899,7 +933,8 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     def seg_start(t: float) -> float:                    # konec posledního vypnutí před časem t
         return max((b for a, b in off if b <= t), default=float("-inf"))
 
-    fs_n, fs_t, av, pad, gap = 24, 30, 48, 8, 10
+    fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10      # písmo o málo menší (dřív 24 / 30) – vejde se víc komentářů
+    emotes = fetch_emotes([u for c in comments for u in (c.get("emotes") or [])])
     line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)   # řádkování, jak ho kreslí libass
     ax = px + 22                                         # avatar
     tx = ax + av + 14                                    # jméno a text
@@ -907,10 +942,14 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
 
     def row(c: dict) -> dict:
         who = name_of(c)
-        lines = wrap(clean(c.get("text"), 220) or "(emoji)", fs_t, max_text_w, max_lines=4)
-        h = max(pad + name_h + line_h * len(lines) + pad, av + 2 * pad)
+        emo = [(u, emotes[u]) for u in (c.get("emotes") or []) if u in emotes]
+        if c.get("emotes") and not clean(c.get("text"), 220):
+            lines = [] if emo else ["[nálepka]"]
+        else:
+            lines = wrap(clean(c.get("text"), 220) or "(emoji)", fs_t, max_text_w, max_lines=4)
+        h = max(pad + name_h + line_h * len(lines) + (EMO_H + 4 if emo else 0) + pad, av + 2 * pad)
         col = AVATAR_COLORS[sum(map(ord, str(c.get("user") or who))) % len(AVATAR_COLORS)]
-        return {"who": who, "lines": lines, "h": h, "col": col}
+        return {"who": who, "lines": lines, "h": h, "col": col, "emo": emo}
 
     rows = [row(c) for c in comments]
     for i, e in enumerate(comments):
@@ -946,6 +985,12 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             body = r"\N".join(r["lines"])
             ass.add(start, r_end, "Text", rf"{{\an7\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180){clip}{fx}"
                                         rf"\b1\fs{fs_n}\c{P_NAME}}}{r['who']}\N{{\b0\fs{fs_t}\c{P_TEXT}}}{body}", 3)
+            if r["emo"] and y >= top:                    # nálepky: obrázky přes titulky (posun o půl přejezdu textu)
+                ex_ = tx
+                for u, im in r["emo"]:
+                    ass.fx.image(start + 0.09, r_end + 0.09, ex_, y + pad + name_h + line_h * len(r["lines"]),
+                                 ("em", u), lambda im=im: im, 2)
+                    ex_ += im.width + 8
             y -= gap
 
 
@@ -1158,17 +1203,28 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         if s1 - s0 < 2:
             continue
         windows.append((s0, s1))
-        cap, col = {"win": ("VÝHRA!", GOLD), "lose": ("PROHRA", "&HDDDDDD&"), "draw": ("REMÍZA", "&HDDDDDD&")}[res]
+        cap = {"win": "VÝHRA!", "lose": "PROHRA", "draw": "REMÍZA"}[res]
         fade = r"\fad(250,250)"
-        ass.shape(s0, s1, px, py, rrect(pw, ph, 16), "&H3A3A3A&", layer=10, extra=fade)
-        ass.shape(s0, s1, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), "&H221E1E&", layer=10, extra=fade)
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + 62})\b1\i1\fs68\c{col}{fade}"
+        if _L:   # světlá karta s výrazným barevným rámem a krátkým zábleskem při spuštění
+            accent = {"win": "&H00B7FF&", "lose": "&HB4764A&", "draw": "&H9A9690&"}[res]       # zlatá / modrá / šedá
+            cap_col = {"win": "&H0089C2&", "lose": "&H8A5A2E&", "draw": P_MUTED}[res]
+            card_fill, sep_col, sub_col = "&HFFFFFF&", P_TEXT, P_MUTED
+            ass.shape(s0, s1, px - 5, py - 5, rrect(pw + 10, ph + 10, 20), accent, layer=10, extra=fade)
+            ass.shape(s0, s1, px + 3, py + 3, rrect(pw - 6, ph - 6, 14), card_fill, layer=10, extra=fade)
+            ass.shape(s0, s0 + 0.55, px + 3, py + 3, rrect(pw - 6, ph - 6, 14), accent, "&H60&", layer=10,
+                      extra=r"\fad(0,450)")       # záblesk barvou výsledku
+        else:
+            cap_col = GOLD if res == "win" else "&HDDDDDD&"
+            sep_col, sub_col = "&HFFFFFF&", "&HAAAAAA&"
+            ass.shape(s0, s1, px, py, rrect(pw, ph, 16), "&H3A3A3A&", layer=10, extra=fade)
+            ass.shape(s0, s1, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), "&H221E1E&", layer=10, extra=fade)
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + 62})\b1\i1\fs68\c{cap_col}{fade}"
                                 rf"\fscx60\fscy60\t(0,250,\fscx110\fscy110)\t(250,450,\fscx100\fscy100)}}{cap}", 11)
         mine, other = b["final"]
         ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + 118})\b1\fs34{fade}}}"
-                                rf"{{\c&H552CFE&}}{num(mine)}{{\c&HFFFFFF&}} : {{\c&HF6B34F&}}{num(other)}", 11)
+                                rf"{{\c&H552CFE&}}{num(mine)}{{\c{sep_col}}} : {{\c&HF6B34F&}}{num(other)}", 11)
         if b.get("opp"):
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + ph - 34})\fs24\c&HAAAAAA&{fade}}}"
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + ph - 34})\fs24\c{sub_col}{fade}}}"
                                     rf"duel s @{clean(b['opp'], 28)}", 11)
         if not decks.get(res):
             decks[res] = rng.sample(ass.assets[res], len(ass.assets[res]))
