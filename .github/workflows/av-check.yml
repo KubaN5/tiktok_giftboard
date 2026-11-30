@@ -53,7 +53,7 @@ jobs:
           python collector/av_check.py "$RUNNER_TEMP"/av/*
           if [ -n "$EVENTS" ]; then
             rclone copyto "$DRIVE_REMOTE/$EVENTS" "$RUNNER_TEMP/ev.jsonl"
-            [ -n "$FIND" ] && python collector/comment_find.py "$RUNNER_TEMP/ev.jsonl" "$FIND"
+            [ -n "$FIND" ] && python collector/comment_find.py "$RUNNER_TEMP/ev.jsonl" $FIND
             for v in "$RUNNER_TEMP"/av/*.mp4; do
               python collector/comment_stats.py "$RUNNER_TEMP/ev.jsonl"
               echo "=== duely: $v"
