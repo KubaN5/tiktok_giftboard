@@ -1226,6 +1226,14 @@ def fmt_duration(sec: float | None) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+def fmt_duration_words(sec: float | None) -> str:
+    """Délka slovy ('30 min 50 s') – YouTube v popisu mění každé 'mm:ss' na odkaz na čas ve videu, což tu nechceme."""
+    if not sec:
+        return "?"
+    s = int(round(sec))
+    return f"{s // 3600} h {s % 3600 // 60:02d} min" if s >= 3600 else f"{s // 60} min {s % 60:02d} s"
+
+
 def yt_clean(text: str) -> str:
     """YouTube nepovolí v názvu ani popisu znaky < a >."""
     return str(text or "").replace("<", "‹").replace(">", "›")
@@ -1297,9 +1305,9 @@ def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
 
 def youtube_description(streamer: str, start: datetime | None, part: int, duration: float | None,
                         top: list[dict], totals: dict, link: str, chapters: list[str] | None = None) -> str:
-    when = f" z {start.day}. {start.month}. {start.year} {start:%H:%M}" if start else ""
+    when = f" z {start.day}. {start.month}. {start.year} v {start:%H.%M}" if start else ""   # tečka, ne dvojtečka (odkaz na čas)
     lines = [f"Záznam TikTok LIVE @{streamer}{when}" + (f", díl {part}" if part > 1 else "")
-             + (f" (délka {fmt_duration(duration)})." if duration else ".")]
+             + (f" (délka {fmt_duration_words(duration)})." if duration else ".")]
     if top:
         lines += ["", "🏆 Top dárci vysílání:"]
         for i, r in enumerate(top, 1):
