@@ -51,6 +51,7 @@ jobs:
             rclone copyto "$DRIVE_REMOTE/$f" "$RUNNER_TEMP/av/$(basename "$f")" || echo "Nepodařilo se stáhnout $f"
           done
           python collector/av_check.py "$RUNNER_TEMP"/av/*
+          python collector/pts_stats.py "$RUNNER_TEMP"/av/*.mp4
           if [ -n "$EVENTS" ]; then
             rclone copyto "$DRIVE_REMOTE/$EVENTS" "$RUNNER_TEMP/ev.jsonl"
             [ -n "$FIND" ] && python collector/comment_find.py "$RUNNER_TEMP/ev.jsonl" $FIND
