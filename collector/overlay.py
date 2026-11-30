@@ -1046,7 +1046,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if s1 - s0 < 0.02:
             continue
         over = record and v > record
-        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Dnes vybráno", 2)
+        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Vybráno ve vysílání", 2)
         ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{P_GOLD}}}{num(v)}"
                                 rf"{{\b0\fs20\c{P_MUTED}}} {coins_word(v)} · {kc(v)}", 2)
         if record:

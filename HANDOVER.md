@@ -407,7 +407,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Příčina (29. 11. 20:30, ladicí výpis): `Error 403: Quota exceeded … Requests per minute … project_number:202264815644` = sdílené client ID rclone (používají ho všichni). Po 10 neúspěšných pokusech o poslední požadavek rclone začal soubor znovu. `--low-level-retries 60` + doporučeno vlastní client ID Google (rclone config, i GitHub secret RCLONE_CONF).
 
 ## Opravy po prvním ostrém záznamu (29. 11. 2026 večer)
-- **≈ Kč** u mincí v overlayi (žebříček pod mincemi, „Dnes vybráno“, velké dary, závěrečná karta): `kc()` = mince × 0,005 USD × kurz
+- **≈ Kč** u mincí v overlayi (žebříček pod mincemi, „Vybráno ve vysílání“, velké dary, závěrečná karta): `kc()` = mince × 0,005 USD × kurz
   (`load_rate()` z frankfurter.dev, záloha 22,35, `OVERLAY_USD_CZK` přepíše).
 - **Posun zvuku po napojení dílů**: díly se spojují `-c copy`, zvuk byl jinak dlouhý než obraz → posun od 2. dílu.
   Teď `-af …,apad` + `-shortest` → zvuk přesně na délku obrazu (test: 40 s obraz / 37 s zvuk → výstup 52,000 / 51,989 s).
@@ -424,7 +424,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   největší dary ≥ BIG_GIFT (od sebe ≥ 2 min), nejvýš `YOUTUBE_SHORTS_MAX` (výchozí 3). Soubory `…_short.mp4`, `…_short2.mp4`, …
   Dřív jen 1 klip z nejvyššího vyhraného duelu / největšího daru.
 - **Světlý vzhled overlaye** (30. 11.): `OVERLAY_THEME=light` (výchozí) / `dark`. Světlé jen pozadí a panely (žebříček,
-  komentáře, Dnes vybráno); co je přes video, zůstává tmavé; závěrečná karta a Shorts vždy tmavé (Jakub chtěl).
+  komentáře, Vybráno ve vysílání); co je přes video, zůstává tmavé; závěrečná karta a Shorts vždy tmavé (Jakub chtěl).
   Barvy panelů v konstantách `P_*`, čísla na světlém `P_GOLD` (#C28900), pořadí `medal_text()`.
 - **Coiny místo mincí** v overlayi: `coins_word(n)` → 1 coin / 2–4 coiny / 5+ coinů.
 - **Vypnuté komentáře**: overlay umí události `{"type": "comments", "on": false/true}` (`comments_off()`): seznam zmizí,
