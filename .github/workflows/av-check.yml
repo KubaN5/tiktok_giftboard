@@ -49,6 +49,7 @@ jobs:
           if [ -n "$EVENTS" ]; then
             rclone copyto "$DRIVE_REMOTE/$EVENTS" "$RUNNER_TEMP/ev.jsonl"
             for v in "$RUNNER_TEMP"/av/*.mp4; do
+              python collector/comment_stats.py "$RUNNER_TEMP/ev.jsonl"
               echo "=== duely: $v"
               OVERLAY_DEBUG=1 python collector/overlay.py "$v" --events "$RUNNER_TEMP/ev.jsonl" --ass-only --out "$RUNNER_TEMP/x.mp4" || true
             done
