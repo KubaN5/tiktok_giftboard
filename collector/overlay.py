@@ -1258,6 +1258,9 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
     ass.add(s0, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(30 * u)})\b1\fs{round(36*u)}\c{GOLD}\fad(400,500)}}"
                                 "Shopaholic Adel", 13)
     ass.add(s0, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(80 * u)})\fs{round(28*u)}\fad(500,500)}}{sub}", 13)
+    site = clean(WATERMARK, 60)
+    if site:                                             # odkaz na web hned v úvodu
+        ass.add(s0 + 0.3, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(124 * u)})\b1\fs{round(30*u)}\c{GOLD}\fad(500,500)}}{site}", 13)
 
 
 def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
