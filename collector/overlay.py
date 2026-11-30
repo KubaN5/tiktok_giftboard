@@ -895,9 +895,22 @@ def comments_off(events: list[dict], video_end: float) -> list[tuple[float, floa
     """Úseky (časy událostí), kdy hostitelka vypnula komentáře – z událostí {"type": "comments", "on": bool}."""
     out: list[tuple[float, float]] = []
     since = None
-    for e in events:
-        if e.get("type") != "comments":
-            continue
+    explicit = [e for e in events if e.get("type") == "comments"]
+    if not explicit:
+        # 30. 11.: TikTok při vypnutí komentářů pošle WebcastRoomVerifyMessage (v souboru 3× přesně na začátku mezery
+        # bez komentářů); zapnutí žádná zpráva nehlásí → konec = první komentář po něm. Úsek kratší než 30 s se
+        # zahodí (kdyby zpráva znamenala něco jiného, jen by na chvíli blikla hláška).
+        cm = [e["t"] for e in events if e.get("type") == "comment"]
+        for e in events:
+            if e.get("type") == "sys" and e.get("method") == "WebcastRoomVerifyMessage":
+                if since is not None and e["t"] < since[1]:
+                    continue
+                nxt = next((t for t in cm if t > e["t"] + 1), video_end + 60)
+                if nxt - e["t"] >= 30:
+                    out.append((e["t"], nxt))
+                    since = (e["t"], nxt)
+        return out
+    for e in explicit:
         if not e.get("on") and since is None:
             since = e["t"]
         elif e.get("on") and since is not None:
@@ -906,6 +919,15 @@ def comments_off(events: list[dict], video_end: float) -> list[tuple[float, floa
     if since is not None:
         out.append((since, video_end + 60))
     return out
+
+
+def _dbg_off(off, events):
+    if os.getenv("OVERLAY_DEBUG"):
+        t0 = events[0]["t"] if events else 0
+        for a, b in off:
+            print("komentáře vypnuté: %d:%02d:%02d – %d:%02d:%02d" % ((a - t0) // 3600, (a - t0) % 3600 // 60, (a - t0) % 60,
+                                                                    (b - t0) // 3600, (b - t0) % 3600 // 60, (b - t0) % 60))
+    return off
 
 
 def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
@@ -1683,7 +1705,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
         build_comments(ass, [e for e in events if e.get("type") == "comment"], vt, video_end, header=SCORE_H,
-                       off=comments_off(events, video_end))
+                       off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
     build_duel_cards(ass, vt, video_end)
