@@ -300,6 +300,9 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Supabase Realtime místo pollingu každých 10 s.
 - Overlay žebříčku pro OBS (průhledné pozadí, top 5).
 - Export CSV, přepočet diamantů na Kč.
+- Počet smazaných komentářů (30. 11.): TikTok posílá `WebcastImDeleteMessage` (sys událost, ~27 za 82 min) a hlášku
+  `pm_mt_LIVE_commentFiltered_notif` (filtrované komentáře). Časem zobrazit počet smazaných/filtrovaných komentářů
+  (ve videu nebo na webu). Ze zprávy samotné nepoznáme, který komentář zmizel – zjistit, jestli nese id.
 
 ## Top 3 ve vavřínových věncích + profilovky (od 23. 11. 2026)
 - Web: nad „Hledat dárce“ `#podium` – zlatý (uprostřed, výš), stříbrný (vlevo), bronzový (vpravo) věnec
