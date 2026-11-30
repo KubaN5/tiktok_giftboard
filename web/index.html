@@ -17,9 +17,9 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<script>   // tmavý / světlý vzhled: uložená volba, jinak podle systému (nastavit před vykreslením, ať stránka nebliká)
+<script>   // tmavý / světlý vzhled: uložená volba, jinak tmavý jen když to systém výslovně hlásí, jinak světlý (nastavit před vykreslením, ať stránka nebliká)
   (() => { let t = null; try { t = localStorage.getItem("gb_theme"); } catch {}
-    document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); })();
+    document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); })();
 </script>
 <style>
   :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --fg:#e8eaed; --muted:#8b919c; --acc:#fe2c55; --acc2:#25f4ee;
@@ -1213,9 +1213,9 @@ async function loadBattles(args, my) {
     try { localStorage.setItem("gb_theme", root.dataset.theme); } catch {}
     sync();
   });
-  matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", e => {   // změna v systému, když si nic nevybral
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", e => {   // změna v systému, když si nic nevybral
     let saved = null; try { saved = localStorage.getItem("gb_theme"); } catch {}
-    if (!saved) { root.dataset.theme = e.matches ? "light" : "dark"; sync(); }
+    if (!saved) { root.dataset.theme = e.matches ? "dark" : "light"; sync(); }
   });
   sync();
 })();
