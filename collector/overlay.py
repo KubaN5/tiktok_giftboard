@@ -905,10 +905,17 @@ def comments_off(events: list[dict], video_end: float) -> list[tuple[float, floa
             if e.get("type") == "sys" and e.get("method") == "WebcastRoomVerifyMessage":
                 if since is not None and e["t"] < since[1]:
                     continue
-                nxt = next((t for t in cm if t > e["t"] + 1), video_end + 60)
-                if nxt - e["t"] >= 30:
-                    out.append((e["t"], nxt))
-                    since = (e["t"], nxt)
+                # zpráva chodí o pár sekund dřív než poslední komentář → vypnutí = první ticho ≥ 30 s,
+                # které začíná nejdéle 10 s před a 15 s po zprávě; zapnutí = první komentář po tichu
+                for a_, b_ in zip(cm, cm[1:] + [video_end + 60]):
+                    if a_ < e["t"] - 10:
+                        continue
+                    if a_ > e["t"] + 15:
+                        break
+                    if b_ - a_ >= 30:
+                        out.append((max(a_, e["t"]), b_))
+                        since = (a_, b_)
+                        break
         return out
     for e in explicit:
         if not e.get("on") and since is None:
