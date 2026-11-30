@@ -2182,7 +2182,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             # Slouží k zjištění, kterou zprávou TikTok oznamuje vypnutí / zapnutí komentářů (29. 11. je Adél vypnula
             # a overlay nechal poslední komentáře viset do konce). Stejná zpráva se stejným textem nejvýš 1× za 10 min.
             sys_seen: dict[tuple, float] = {}
-            sys_state = {"raw": None, "n": 0, "methods": set()}
+            sys_state = {"raw": None, "n": 0, "methods": set(), "fail": 0}
 
             @client.on(WebsocketResponseEvent)
             async def _on_raw(ev):
@@ -2194,6 +2194,23 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     now = time.time()
                     for m in getattr(raw, "messages", None) or []:
                         method = getattr(m, "method", "") or ""
+                        if method == "WebcastChatMessage":
+                            # Komentář, který se nepodařilo přečíst (knihovna ho tiše zahodí) – 29. 11. chyběl „Lada je borec“,
+                            # i když ho TikTok ukazoval. Zachytit surová data i důvod, ať jde chybu opravit.
+                            payload = getattr(m, "payload", b"") or b""
+                            try:
+                                CommentEvent().parse(payload)
+                            except Exception as ex:
+                                if sys_state["fail"] < 100:
+                                    sys_state["fail"] += 1
+                                    import base64
+                                    rec_event({"type": "chatfail", "err": f"{type(ex).__name__}: {ex}"[:300],
+                                               "b64": base64.b64encode(payload[:3000]).decode(),
+                                               "text": payload_text(payload)})
+                                    if sys_state["fail"] <= 5:
+                                        log.warning("@%s: komentář se nepodařilo přečíst (%s): %s", streamer,
+                                                    type(ex).__name__, payload_text(payload)[:120])
+                            continue
                         if not method or method in SYS_SKIP or sys_state["n"] >= SYS_MAX:
                             continue
                         text = payload_text(getattr(m, "payload", b"") or b"")
