@@ -42,6 +42,7 @@ from pathlib import Path
 FONT = os.getenv("OVERLAY_FONT", "Arial")
 PINK, BLUE = "&H5A3DFF&", "&HF2C433&"           # strana hostitelky / soupeře (#FF3D5A, #33C4F2)
 GOLD, GREY = "&H4AD5FF&", "&HCFCFCF&"
+GOLD_ALERT = "&H004AD5FF"                                 # barva velkých nápisů (styl Alert)
 TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
@@ -879,6 +880,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Shape,{FONT},10,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Text,{FONT},{round(24*u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Shadowed,{FONT},{round(24*u)},&H00FFFFFF,&H00FFFFFF,&H50000000,&H80000000,0,0,0,0,100,100,0,0,1,{o},{s},7,0,0,0,1
+Style: Alert,{ALERT_FONT},{round(ALERT_FS*u)},{GOLD_ALERT},&H00FFFFFF,&H00202020,&H80000000,0,0,0,0,100,100,1,0,1,{round(4*u)},{round(3*u)},5,0,0,0,1
 Style: Big,{FONT},{round(44*u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,{round(3*u)},{round(2*u)},5,0,0,0,1
 
 [Events]
@@ -1186,7 +1188,134 @@ def _dbg_off(off, events):
     return off
 
 
+
+# ---------------------------------------------------------------- události TikToku mezi komentáři
+CARD_NAMES = {"mist": "Mlhu 🌫️", "smoke": "Mlhu 🌫️", "critical": "Kritický zásah 💥", "time": "Prodloužení času ⏱️",
+              "glove": "Rukavici 🥊", "potion": "Lektvar 🧪", "wave": "Vlnu 🌊", "top2": "Top 2 ⭐", "top3": "Top 3 ⭐"}
+
+
+def pb_strings(data: bytes, depth: int = 0) -> list[str]:
+    """Všechny textové řetězce ze zprávy protobuf bez schématu (rekurzivně přes vnořené zprávy)."""
+    out: list[str] = []
+    i, n = 0, len(data)
+    try:
+        while i < n:
+            key = 0
+            shift = 0
+            while True:
+                b = data[i]; i += 1
+                key |= (b & 0x7F) << shift; shift += 7
+                if b < 0x80:
+                    break
+            wt = key & 7
+            if wt == 0:
+                while data[i] & 0x80:
+                    i += 1
+                i += 1
+            elif wt == 1:
+                i += 8
+            elif wt == 5:
+                i += 4
+            elif wt == 2:
+                ln = 0; shift = 0
+                while True:
+                    b = data[i]; i += 1
+                    ln |= (b & 0x7F) << shift; shift += 7
+                    if b < 0x80:
+                        break
+                chunk = data[i:i + ln]; i += ln
+                if ln > len(chunk):
+                    return out
+                sub = pb_strings(chunk, depth + 1) if depth < 8 and ln >= 2 else []
+                if sub:
+                    out += sub
+                else:
+                    try:
+                        t = chunk.decode("utf-8")
+                        if t and t.isprintable():
+                            out.append(t)
+                    except UnicodeDecodeError:
+                        pass
+            else:
+                return out
+    except IndexError:
+        pass
+    return out
+
+
+def sys_strings(e: dict) -> list[str]:
+    """Texty systémové zprávy: z base64 (sběrač od 1. 12. večer) přesně, ze staršího textu po kouscích
+    (u kousku se odřízne bajt délky, který payload_text přilepil na začátek nebo konec)."""
+    if e.get("b64"):
+        import base64
+        try:
+            return [x.strip() for x in pb_strings(base64.b64decode(e["b64"])) if x.strip()]
+        except Exception:
+            pass
+    out = []
+    for seg in (e.get("text") or "").split(" | "):
+        seg = seg.strip()
+        if len(seg) > 1 and ord(seg[0]) == len(seg[1:].encode("utf-8")):
+            seg = seg[1:]
+        seg = re.sub(r"[\*\$\"&#J(),;:<>]$", "", seg).strip()
+        if seg:
+            out.append(seg)
+    return out
+
+
+def parse_notices(events: list[dict], streamer: str = "") -> list[dict]:
+    """Události TikToku, které se v panelu komentářů ukážou jako zvýrazněný řádek: efekt/filtr, pauza,
+    boost karty v duelu, Spark Box. Opakování stejné události do 2 min se vynechá."""
+    out: list[dict] = []
+    seen: dict[str, float] = {}
+    host = "Adél"
+
+    def add(t: float, icon: str, text: str, key: str) -> None:
+        if t - seen.get(key, -1e9) < 120:
+            return
+        seen[key] = t
+        out.append({"t": t, "type": "notice", "icon": icon, "text": text})
+
+    for e in events:
+        if e.get("type") != "sys":
+            continue
+        m, t = e.get("method") or "", e["t"]
+        strs = sys_strings(e)
+        if m == "WebcastAnchorToolModificationMessage":
+            names = [x for x in strs if re.fullmatch(r"[A-Za-z0-9][\w '&+.\-]{2,40}", x) and not x.startswith("Webcast")
+                     and x not in ("trending", "normal_video_live", "default") and "_" not in x]
+            if names:
+                add(t, "✨", f"{host} zapnula efekt {names[0]}", "fx:" + names[0])
+        elif m == "WebcastControlMessage":
+            low = " ".join(strs).lower()
+            if "pause" in low:
+                add(t, "⏸️", f"{host} pozastavila vysílání", "pause")
+                seen.pop("resume", None)
+            elif "resume" in low or "unpause" in low:
+                add(t, "▶️", "Vysílání pokračuje", "resume")
+                seen.pop("pause", None)
+        elif m == "WebcastLinkMicBattleItemCard":
+            key = next((x for x in strs if x.startswith("pm_mt_boost_")), "")
+            card = next((v for k, v in CARD_NAMES.items() if k in key), None)
+            if card:
+                i = strs.index(key)
+                who = next((x for x in strs[i + 1:] if not x.startswith(("http", "pm_", "#")) and len(x) <= 40), "")
+                who = re.sub(r"\s*\(.*$", "", who).strip() or "Někdo"
+                add(t, "🃏", f"{who} použil(a) {card}", f"card:{key}:{who}")
+            elif any("gotPowerUps" in x for x in strs):
+                add(t, "⚡", "Podporovatelé získali boost karty", "powerups")
+        elif m == "WebcastEnvelopeMessage" and any("Spark Box" in x or "envelope" in x.lower() for x in strs):
+            add(t, "🎁", "TikTok poslal Spark Box", "spark")
+    return out
+
+
 COMMENTS_OFF_TEXT = "Adélka musela vypnout komentáře, tak si laskavě uvědomte, jak se chováte, lidi!"
+# nástup při vypnutí komentářů: velký nápis písmem Anton (OFL, přibalené v collector/fonts), pak hláška výše
+COMMENTS_OFF_ALERT = os.getenv("OVERLAY_OFF_ALERT", r"ADÉLA PRÁVĚ\NVYPNULA\NKOMENTÁŘE!")
+COMMENTS_ON_ALERT = os.getenv("OVERLAY_ON_ALERT", r"KOMENTÁŘE\NJSOU ZPĚT!")
+OFF_INTRO = 3.5          # s
+ALERT_FONT = os.getenv("OVERLAY_ALERT_FONT", "Anton")
+ALERT_FS = 84
 
 
 def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
@@ -1202,9 +1331,20 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     off = off or []
     # vypnuté komentáře: seznam zmizí a uprostřed panelu je hláška; po zapnutí se začíná znovu (jen nové)
     off_msg = r"\N".join(wrap(COMMENTS_OFF_TEXT, 28, pw - 60, 5))
+    cx, cy = px + pw // 2, (top + bottom) // 2
     for a, b in off:
-        ass.add(vt(a), vt(b), "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs28\c{P_TEXT}\fad(300,0)}}"
-                                      + off_msg, 1)
+        intro = min(OFF_INTRO, max(vt(b) - vt(a) - 1.0, 0.0))
+        if intro >= 1.5:                                 # nástup: velký nápis, naskočí, zatřese se a zmizí
+            ass.add(vt(a), vt(a) + intro, "Alert",
+                    rf"{{\an5\pos({cx},{cy})\fscx20\fscy20\frz-8\fad(80,350)"
+                    rf"\t(0,260,\fscx118\fscy118\frz3)\t(260,420,\fscx100\fscy100\frz0)"
+                    rf"\t(700,760,\frz-4)\t(760,820,\frz4)\t(820,880,\frz-3)\t(880,940,\frz0)}}"
+                    + COMMENTS_OFF_ALERT, 4)
+        ass.add(vt(a) + intro, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+        if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
+            ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
+                    rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}\fscx40\fscy40\fad(80,300)"
+                    rf"\t(0,220,\fscx112\fscy112)\t(220,380,\fscx100\fscy100)}}{COMMENTS_ON_ALERT}", 4)
     comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)]
     first = vt(comments[0]["t"]) if comments else forever
     if off and off[0][0] < (comments[0]["t"] if comments else float("inf")):
@@ -1224,6 +1364,9 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         except Exception as ex:                          # chybí písmo / Pillow → původní titulky (bez emoji)
             print(f"Komentáře jako obrázky nejdou ({type(ex).__name__}: {ex}) – kreslím je titulky bez emoji.")
             ass.cm = None
+    comments = [c for c in comments if c.get("type") != "notice"]
+    if not comments:
+        return
 
     fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10      # písmo o málo menší (dřív 24 / 30) – vejde se víc komentářů
     emotes = fetch_emotes([u for c in comments for u in (c.get("emotes") or [])])
@@ -1411,7 +1554,14 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     badge_imgs = {u: im.resize((max(1, round(im.width * BADGE_H / im.height)), BADGE_H), Image.LANCZOS)
                   for u, im in fetch_url_images(badge_urls, "Odznaky TikToku").items() if im.height}
 
+    f_note = rich_font(24, True)
+    note_bg = ass_rgb("&HF3F0FF&" if THEME == "light" else "&H3A2A3A&") + (255,)
+    note_fg = ass_rgb("&H8A2BC0&" if THEME == "light" else "&HD6A8FF&") + (255,)
+
     def row(c: dict) -> dict:
+        if c.get("type") == "notice":
+            lines = f_note.wrap(f"{c['icon']} {c['text']}", pw - 64, 2)
+            return {"c": c, "notice": True, "lines": lines, "h": 16 + round(24 * 1.15) * len(lines) + 4}
         uid = key_of(c)
         who = (c.get("nick") or "").strip() or ("@" + c["user"] if c.get("user") else "?")
         emo = [emotes[u] for u in (c.get("emotes") or []) if u in emotes]
@@ -1426,6 +1576,16 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     def render(r: dict):
         im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
+        if r.get("notice"):                              # událost TikToku: zvýrazněný pruh přes šířku panelu
+            from PIL import ImageDraw
+            big = Image.new("RGBA", (pw * 2, r["h"] * 2), (0, 0, 0, 0))
+            ImageDraw.Draw(big).rounded_rectangle((36, 4, pw * 2 - 37, r["h"] * 2 - 5), radius=24, fill=note_bg)
+            im.alpha_composite(big.resize((pw, r["h"]), Image.LANCZOS))
+            y = 8
+            for line in r["lines"]:
+                f_note.draw(im, 32, y + round(24 * 1.15 * 0.8), line, note_fg)
+                y += round(24 * 1.15)
+            return im
         photo = photos.get(r["uid"])
         if photo is not None:
             im.alpha_composite(round_avatar(photo, av), (ax, pad))
@@ -2213,7 +2373,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
-        build_comments(ass, [e for e in events if e.get("type") == "comment"], lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
+        build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer),
+                                   key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
@@ -2271,7 +2432,8 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     for i, (_, dest, lst) in enumerate(groups, 1):
         parts.append(f"[o{i - 1}][c{i}]overlay=x={dest[0]}:y={dest[1]}:enable='{spans(lst)}'[o{i}]")
     layers = layers or []
-    parts.append(f"[o{n}]ass=overlay.ass" + ("[out]" if not layers else "[t0]"))
+    fd = ":fontsdir=fonts" if (Path(__file__).with_name("fonts")).is_dir() else ""
+    parts.append(f"[o{n}]ass=overlay.ass{fd}" + ("[out]" if not layers else "[t0]"))
     for j, L in enumerate(layers):
         src = f"[{L['idx']}:v]"
         if L.get("scale"):
@@ -2396,6 +2558,12 @@ def main() -> None:
     suffix = ("_short" if a.short else "_overlay") if a.frame is None else f"_overlay_{int(a.frame)}s"
     out = (a.out or video.with_name(video.stem + suffix + (".png" if a.frame is not None else ".mp4"))).resolve()
     with tempfile.TemporaryDirectory() as tmp:
+        fonts_src = Path(__file__).with_name("fonts")     # přibalená písma (Anton) → libass je najde přes fontsdir
+        if fonts_src.is_dir():
+            (Path(tmp) / "fonts").mkdir(exist_ok=True)
+            for f in fonts_src.iterdir():                # jen písma (licence vedle by libass hlásil jako chybu)
+                if f.suffix.lower() in (".ttf", ".otf"):
+                    shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
         if a.ass_only:
