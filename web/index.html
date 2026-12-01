@@ -590,17 +590,19 @@ const periodLabel = () => period === "range"
   ? (([f, t]) => f || t ? `Od ${f ? czDay(f) : "začátku"} do ${t ? czDay(t) : "dnes"}` : "Celkem")(rangeVals())
   : PERIOD_TXT[period] || "Celkem";
 
+// sebráno v %: s výpadkem nejvýš 99 (99,6 % se nesmí ukázat jako 100 %, když něco chybí)
+const gotPct = (total, miss) => !miss ? 100 : !total ? 0 : Math.max(0, Math.min(99, Math.floor(100 - 100 * miss / total)));
 function covRow(c) {
   const day = new Date(c.started_at).toLocaleDateString("cs-CZ", {day:"numeric", month:"numeric", ...yearOpt(c.started_at)});
   const end = c.live ? '<span class="live">LIVE</span>' : hm(c.ended_at) + (c.end_uncertain ? " (konec nejistý)" : "");
-  const pct = c.total_seconds ? Math.max(0, 100 - 100 * c.missing_seconds / c.total_seconds) : 100;
+  const pct = gotPct(c.total_seconds, c.missing_seconds);
   const t0 = new Date(c.started_at).getTime(), span = Math.max(c.total_seconds, 1) * 1000;
   const marks = (c.gaps || []).map(g => {
     const l = 100 * (new Date(g.from).getTime() - t0) / span, w = 100 * g.seconds * 1000 / span;
     return `<span style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%" title="${esc(gapText(g))}"></span>`;
   }).join("");
   const state = c.missing_seconds
-    ? `<span class="bad">⚠️ chybí ${dur(c.missing_seconds)} · sebráno ${pct.toFixed(0)} %</span>`
+    ? `<span class="bad">⚠️ chybí ${dur(c.missing_seconds)} · sebráno ${pct} %</span>`
     : '<span class="ok">✓ bez výpadku</span>';
   return `<div class="row"><div class="head"><span>${day} ${hm(c.started_at)}–${end} · ${dur(c.total_seconds)}</span>${state}</div>
     <div class="tl">${marks}</div>
@@ -636,10 +638,10 @@ function renderCoverage(streams) {
   const total = list.reduce((a, c) => a + c.total_seconds, 0);
   const miss = list.reduce((a, c) => a + c.missing_seconds, 0);
   const bad = list.filter(c => c.missing_seconds), ok = list.filter(c => !c.missing_seconds);
-  const pct = total ? Math.max(0, 100 - 100 * miss / total) : 100;
+  const pct = gotPct(total, miss);
   const n = list.length;
   const head = miss
-    ? `<span class="bad">⚠️ chybí ${dur(miss)} · sebráno ${pct.toFixed(0)} %</span>`
+    ? `<span class="bad">⚠️ chybí ${dur(miss)} · sebráno ${pct} %</span>`
     : '<span class="ok">✓ bez výpadku</span>';
   let html = `<div class="row sum"><div class="head"><span><b>${label}</b>: ${n} vysílání · ${dur(total)}</span>${head}</div></div>`;
   html += bad.map(covRow).join("");
@@ -651,7 +653,7 @@ function renderCoverage(streams) {
     + "</details>";
   box.innerHTML = html;
   if (miss) {
-    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct.toFixed(0)} %) – dary z té doby v žebříčku chybí. Podrobnosti dole.`;
+    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – dary z té doby v žebříčku chybí. Podrobnosti dole.`;
     note.classList.add("show");
   }
 }
