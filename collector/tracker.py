@@ -2015,6 +2015,29 @@ def payload_text(b: bytes, limit: int = 300) -> str:
     return " | ".join(r.strip() for r in runs if r.strip() and not r.strip().isdigit())[:limit]
 
 
+# Přihlášené připojení (TIKTOK_SESSIONID + TIKTOK_TARGET_IDC v .env, nejlépe vedlejší účet): TikTok přihlášeným
+# divákům posílá víc komentářů (1. 12.: o ~20 % víc, anonymní sběr neměl navíc nic). Když cookie přestane platit
+# nebo se s ní nejde připojit, sběr se sám vrátí na anonymní režim a pošle zprávu na Telegram.
+SESSION_OFF: set[str] = set()      # účty, u kterých se přihlášení vzdalo (do restartu)
+
+
+def session_cookies() -> tuple[str, str] | None:
+    sid = (os.getenv("TIKTOK_SESSIONID") or "").strip()
+    idc = (os.getenv("TIKTOK_TARGET_IDC") or "").strip()
+    return (sid, idc) if sid and idc else None
+
+
+def apply_session(client, streamer: str) -> bool:
+    """Nastaví cookie na klienta (když jsou v .env a přihlášení nebylo vzdáno). Vrací, zda se použije."""
+    ck = session_cookies()
+    if ck is None or streamer in SESSION_OFF:
+        return False
+    # knihovna cookie bez výslovného souhlasu nepustí (posílá ji i podpisovému serveru Euler Stream)
+    os.environ.setdefault("WHITELIST_AUTHENTICATED_SESSION_ID_HOST", "api.eulerstream.com")
+    client.web.set_session(*ck)
+    return True
+
+
 def resume_grace() -> float:
     """RECORD_RESUME_GRACE (s, výchozí 300): jak dlouho po odpojení sběrače nechat záznam běžet a čekat na
     znovupřipojení do stejného LIVE – pak se pokračuje ve stejném souboru a vznikne jedno video. 0 = vypnuto."""
@@ -2055,6 +2078,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                    LinkMicBattleEvent, LiveEndEvent)
     from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
 
+    session_logged: dict[str, bool] = {}
+    session_fails = 0       # po sobě jdoucí pokusy s cookie, které skončily dřív než připojením
     had_error = False       # po chybě (výpadek spojení) jednou zalogovat, že zase hlídá
     close_pending = True    # při startu i po každém LIVE: až účet nevysílá, uzavřít visící vysílání v DB
     health = AccountHealth(streamer, await last_live_time(store, streamer))
@@ -2064,7 +2089,11 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
         # ('bytes' object has no attribute 'HashtagNamespace'). Dary se netýká → jen do debug logu.
         if hasattr(client, "parse_error_ignorelist"):
             client.parse_error_ignorelist.append("HashtagNamespace")
-        state: dict = {"stream_id": None, "rec": None, "owner": None, "battles": {}}
+        state: dict = {"stream_id": None, "rec": None, "owner": None, "battles": {}, "connected": False}
+        use_session = apply_session(client, streamer)
+        if use_session and not session_logged.get(streamer):
+            session_logged[streamer] = True
+            log.info("@%s: připojuji se přihlášeným účtem (víc komentářů)", streamer)
 
         # state=state: finish patří k TOMUTO připojení. 1. 12. doběhl finish z DisconnectEvent až po dokončení
         # nahrávání (~80 s), mezitím se sběrač znovu připojil do stejné místnosti – finish pak sáhl na nový `state`,
@@ -2141,6 +2170,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             @client.on(ConnectEvent)
             async def _on_connect(ev: ConnectEvent):
                 state["stream_id"] = await store.open_stream(streamer, str(ev.room_id))
+                state["connected"] = True
+                nonlocal session_fails
+                session_fails = 0
                 LIVE.add(streamer)
                 health.live()
                 task = asyncio.create_task(room_start(state["stream_id"]))
@@ -2410,6 +2442,19 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     rec.proc.terminate()             # .ts zůstane přehratelný i bez dokončení
             raise
         except Exception as ex:  # TikTok občas změní API / sign server odmítne požadavek
+            if use_session and not state["connected"]:
+                session_fails += 1
+                auth_err = "Authenticated" in type(ex).__name__ or "session" in str(ex).lower() or "idc" in str(ex).lower()
+                if auth_err or session_fails >= 3:
+                    SESSION_OFF.add(streamer)
+                    log.warning("@%s: přihlášení cookie se nepovedlo (%s: %s) – přepínám na anonymní sběr",
+                                streamer, type(ex).__name__, str(ex)[:200])
+                    notify(f"⚠️ <b>Cookie TikToku nefunguje</b>\n@{tg_escape(streamer)} – sběr běží anonymně "
+                           f"(chybí ~20 % komentářů). Obnov <code>TIKTOK_SESSIONID</code> a "
+                           f"<code>TIKTOK_TARGET_IDC</code> v .env a restartuj sběrač.\n"
+                           f"<code>{tg_escape(type(ex).__name__)}</code>")
+                    await asyncio.sleep(2)               # hned znovu, tentokrát anonymně
+                    continue
             log.warning("@%s: %s: %s – zkusím znovu za %ss",
                         streamer, type(ex).__name__, ex, interval)
             had_error = True
