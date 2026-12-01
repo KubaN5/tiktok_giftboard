@@ -59,6 +59,14 @@ from pathlib import Path
 
 import httpx
 
+try:   # 18+ vysílání: chyba knihovny + dotaz, který používá web TikToku (viz fetch_room_info_any)
+    from TikTokLive.client.errors import AgeRestrictedError
+    from TikTokLive.client.web.routes.fetch_room_id_api import FetchRoomIdAPIRoute
+except ImportError:      # jiná verze knihovny – sběrač poběží jako dřív
+    class AgeRestrictedError(Exception):
+        pass
+    FetchRoomIdAPIRoute = None
+
 log = logging.getLogger("collector")
 HEARTBEAT_EVERY = 30   # s; web považuje sběrač za offline po 2 min bez zprávy
 LIVE: set[str] = set()        # účty, jejichž LIVE právě sbíráme
@@ -585,6 +593,60 @@ def pick_stream_url(room_info: dict, quality: str) -> str | None:
     return su.get("rtmp_pull_url") or None
 
 
+
+def _find_stream_data(obj, depth: int = 0) -> str | None:
+    """V odpovědi webu najde první `stream_data` (JSON řetězec s adresami videa podle kvality)."""
+    if depth > 6:
+        return None
+    if isinstance(obj, dict):
+        sd = obj.get("stream_data")
+        if isinstance(sd, str) and sd.startswith("{"):
+            return sd
+        for v in obj.values():
+            found = _find_stream_data(v, depth + 1)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            found = _find_stream_data(v, depth + 1)
+            if found:
+                return found
+    return None
+
+
+AGE_NOTIFIED: set[str] = set()     # účty, u kterých už přišla zpráva „18+ a video nejde načíst“ (do restartu)
+
+
+async def fetch_room_info_any(client, streamer: str) -> dict:
+    """Room info pro nahrávání a přehrávač na webu. Vysílání 18+: dotaz knihovny (webcast /room/info) podle
+    TikTokLive 7.0.1 u 18+ nefunguje ani s přihlášením (1. 12. odpoledne: AgeRestrictedError i s cookie, video
+    chybí). Prohlížeč bere adresu videa z www.tiktok.com/api-live/user/room/ → při AgeRestrictedError zkusit
+    to samé (s cookie z .env) a poskládat z toho stejný tvar, jaký čeká pick_stream_url()."""
+    try:
+        return await asyncio.wait_for(client.web.fetch_room_info(), 30) or {}
+    except AgeRestrictedError:
+        if FetchRoomIdAPIRoute is None:
+            raise
+    resp = await asyncio.wait_for(FetchRoomIdAPIRoute.fetch_user_room_data(web=client.web, unique_id=streamer), 30)
+    data = (resp or {}).get("data") or {}
+    room, user = data.get("liveRoom") or {}, data.get("user") or {}
+    sd = _find_stream_data(room.get("streamData") or room)
+    if not sd:
+        raise AgeRestrictedError("vysílání 18+: adresa videa není ani v odpovědi webu "
+                                 "(chybí platné přihlášení TIKTOK_SESSIONID / TIKTOK_TARGET_IDC?)")
+    status = room.get("status") or user.get("status")
+    info = {"stream_url": {"live_core_sdk_data": {"pull_data": {"stream_data": sd}}},
+            "status": 4 if status == 4 else 2,
+            "create_time": room.get("startTime") or 0,
+            "owner": {"id_str": str(user.get("id") or ""), "display_id": user.get("uniqueId") or streamer,
+                      "nickname": user.get("nickname") or ""},
+            "_age_restricted": True}
+    if streamer not in AGE_NOTIFIED:
+        AGE_NOTIFIED.add(streamer)
+        log.info("@%s: vysílání je 18+ – adresa videa načtena přes web TikToku", streamer)
+    return info
+
+
 class Recorder:
     """
     Nahrává LIVE přes ffmpeg (bez překódování) do .ts – ten zůstane přehratelný i při pádu PC.
@@ -625,9 +687,19 @@ class Recorder:
         folder, base = self.folder, self.base
         folder.mkdir(parents=True, exist_ok=True)
         failures = 0
-        while not self.stopping and failures < 5:
+        age_fails = 0          # 18+ bez adresy videa: zkoušet dál celé vysílání (á 30 s, max ~2 h), ne jen 50 s
+        while not self.stopping and failures < 5 and age_fails < 240:
             try:   # s limitem: při výpadku spojení dotaz visel donekonečna a záznam se nikdy nedokončil (24. 11.)
-                info = await asyncio.wait_for(self.client.web.fetch_room_info(), 30)
+                info = await fetch_room_info_any(self.client, self.streamer)
+                age_fails = 0
+            except AgeRestrictedError as ex:
+                age_fails += 1
+                if age_fails == 1:
+                    log.warning("@%s: nahrávání – %s; zkouším dál každých 30 s", self.streamer, ex)
+                    notify(f"⚠️ @{self.streamer}: vysílání je 18+ a video se nedaří načíst – nenahrává se. "
+                           "Zkontroluj přihlášení (TIKTOK_SESSIONID / TIKTOK_TARGET_IDC v .env).")
+                await asyncio.sleep(30)
+                continue
             except Exception as ex:
                 log.warning("@%s: nahrávání – nepodařilo se načíst info o vysílání: %s: %s",
                             self.streamer, type(ex).__name__, ex)
@@ -2134,9 +2206,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
 
             async def room_start(stream_id: int) -> None:
                 try:
-                    info = await client.web.fetch_room_info() or {}
+                    info = await fetch_room_info_any(client, streamer)
                 except Exception as ex:
-                    log.debug("@%s: room info se nepodařilo načíst: %s", streamer, ex)
+                    log.info("@%s: room info se nepodařilo načíst (adresa videa pro web chybí): %s", streamer, ex)
                     return
                 try:
                     started = float(info.get("create_time") or info.get("start_time") or 0)
