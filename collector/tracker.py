@@ -132,6 +132,85 @@ def avatar_url(user) -> str | None:
     return image_url(user, ("avatar_medium", "avatar_thumb", "avatar_large", "profile_picture"))
 
 
+
+def _badge_text(b) -> str:
+    """Text odznaku (fan klub, úroveň…) z různých tvarů BadgeStruct."""
+    for path in (("combine", "str"), ("str", "str"), ("combine", "text", "default_pattern"),
+                 ("text", "default_pattern")):
+        o = b
+        for a in path:
+            o = getattr(o, a, None)
+            if o is None:
+                break
+        if isinstance(o, str) and o.strip():
+            return o.strip()[:40]
+    return ""
+
+
+def user_extra(u) -> dict:
+    """Co TikTok u komentujícího ukazuje vedle jména: odznaky (obrázek + text + úroveň) a příznaky.
+    Ukládá se do záznamu jako událost „user“ (jen při první zprávě uživatele nebo když se změní), aby overlay
+    mohl kreslit přezdívky jako na TikToku."""
+    out: dict = {"uid": str(getattr(u, "id", "") or ""), "user": getattr(u, "unique_id", None) or "",
+                 "nick": getattr(u, "nickname", "") or "", "av": avatar_url(u)}
+    badges = []
+    for b in (getattr(u, "badge_list", None) or [])[:10]:
+        d: dict = {}
+        sc = getattr(b, "scene_type", None)
+        if sc is not None:
+            d["scene"] = str(getattr(sc, "name", sc))
+        lvl = getattr(getattr(b, "privilege_log_extra", None), "level", None)
+        if lvl not in (None, "", "0"):
+            d["lvl"] = str(lvl)
+        img = image_url(getattr(b, "image", None), ("image",)) or image_url(getattr(b, "combine", None), ("icon",))
+        if img:
+            d["img"] = img
+        txt = _badge_text(b)
+        if txt:
+            d["text"] = txt
+        if img or txt:
+            badges.append(d)
+    if badges:
+        out["badges"] = badges
+    for key, attr in (("gifter", "gifter_level"), ("fans", "member_level")):
+        try:
+            v = getattr(u, attr)
+            if v:
+                out[key] = int(v)
+        except Exception:
+            pass
+    for key, attr in (("mod", "is_moderator"), ("top", "is_top_gifter"), ("friend", "is_friend"),
+                      ("sub", "is_subscribe")):
+        try:
+            if getattr(u, attr):
+                out[key] = True
+        except Exception:
+            pass
+    return out
+
+
+AVATAR_DL: set[str] = set()          # profilovky komentujících, které už se stahují / jsou stažené (do restartu)
+
+
+async def save_avatar(folder: Path, uid: str, url: str) -> None:
+    """Profilovka komentujícího do <záznamy>/<účet>/avatars/<uid>.jpg (pro overlay). Adresy TikToku jsou
+    podepsané a po čase vyprší, proto hned. Každý uživatel jednou; existující soubor mladší 30 dní se nestahuje."""
+    path = folder / "avatars" / f"{uid}.jpg"
+    try:
+        if path.exists() and time.time() - path.stat().st_mtime < 30 * 86400:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0"}) as http:
+            r = await http.get(url)
+        if r.status_code == 200 and r.content and len(r.content) < 2_000_000:
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(r.content)
+            tmp.replace(path)
+    except Exception as ex:
+        log.debug("profilovka %s: %s", uid, ex)
+
+
 def gift_image_url(gift) -> str | None:
     """Adresa obrázku daru (TikTokLive 7: Gift.image / icon)."""
     return image_url(gift, ("image", "icon", "preview_image"))
@@ -2073,6 +2152,29 @@ async def last_live_time(store: "Store", streamer: str) -> float | None:
 SYS_SKIP = {"WebcastChatMessage", "WebcastGiftMessage", "WebcastLikeMessage", "WebcastMemberMessage",
             "WebcastRoomUserSeqMessage", "WebcastSocialMessage", "WebcastLinkMicBattle", "WebcastLinkMicArmies"}
 SYS_MAX = 3000           # nejvýš tolik „sys“ záznamů na jedno spojení
+SYS_PER_METHOD = 300     # z jednoho typu zprávy nejvýš tolik (zbytek se jen spočítá do souhrnu)
+
+
+def sys_decode(method: str, payload: bytes) -> dict:
+    """Ostatní zprávy TikToku pro pozdější zpracování (overlay: filtry, boost karty, pauza…):
+    typ, který knihovna zná → rozložená pole („data“); neznámý typ → surová data base64 („b64“, jde rozložit
+    i bez schématu). Velké zprávy se ořežou, ať soubor událostí nebobtná."""
+    import base64
+    try:
+        from TikTokLive.events.proto_events import EVENT_MAPPINGS
+        cls = EVENT_MAPPINGS.get(method)
+    except Exception:
+        cls = None
+    if cls is not None:
+        try:
+            d = cls().parse(payload).to_dict()
+            d.pop("common", None)
+            js = json.dumps(d, ensure_ascii=False, default=str)
+            if len(js) <= 12000:
+                return {"data": d}
+        except Exception:
+            pass
+    return {"b64": base64.b64encode(payload[:8000]).decode(), "len": len(payload)}
 
 
 def coins_word(n) -> str:
@@ -2173,6 +2275,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
         # Proto taky nejdřív uzavřít vysílání a teprve pak čekat na dokončení záznamu.
         async def finish(*args, state=state):
             ended = any(isinstance(a, LiveEndEvent) for a in args)
+            counts = state.pop("sys_counts", None)
+            if counts:          # přehled ostatních zpráv TikToku za spojení (podklad pro další události v overlayi)
+                log.info("@%s: ostatní zprávy TikToku: %s", streamer,
+                         ", ".join(f"{m.replace('Webcast', '')} {n}×" for m, n in counts.most_common(25)))
             LIVE.discard(streamer)
             rec, state["rec"] = state["rec"], None
             sid, state["stream_id"] = state["stream_id"], None
@@ -2287,6 +2393,26 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     st = getattr(getattr(ev, "common", None), "create_time", 0) if ev is not None else 0
                     rec.event({**data, "st": int(st or 0)} if st else data)
 
+            user_sig: dict[str, str] = {}      # uid → podpis odznaků (událost „user“ jen při změně)
+
+            def rec_user(u) -> str:
+                """Zapíše odznaky a profilovku komentujícího (jednou / při změně) a stáhne fotku. Vrací uid."""
+                info = user_extra(u)
+                uid = info["uid"]
+                rec = state["rec"]
+                if not uid or rec is None:
+                    return uid
+                sig = json.dumps({k: v for k, v in info.items() if k != "av"}, sort_keys=True, ensure_ascii=False)
+                if user_sig.get(uid) != sig:
+                    user_sig[uid] = sig
+                    rec.event({"type": "user", **info})
+                if info.get("av") and uid not in AVATAR_DL:
+                    AVATAR_DL.add(uid)
+                    task = asyncio.create_task(save_avatar(rec.folder, uid, info["av"]))
+                    BACKGROUND.add(task)
+                    task.add_done_callback(BACKGROUND.discard)
+                return uid
+
             def battle_track(data: dict, final: bool = False, cut_short: bool = False) -> None:
                 """Průběh duelu (účastníci, skóre); po konci zapíše výsledek z pohledu hostitelky do DB."""
                 bid, sid = data.get("battle_id"), state["stream_id"]
@@ -2342,8 +2468,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             async def _on_comment(ev: CommentEvent):
                 try:
                     if ev.user is not None:
-                        rec_event({"type": "comment", "user": ev.user.unique_id, "nick": ev.user.nickname,
-                                   "text": ev.content}, ev)
+                        rec_event({"type": "comment", "uid": rec_user(ev.user), "user": ev.user.unique_id,
+                                   "nick": ev.user.nickname, "text": ev.content}, ev)
                         feed("comment", {"uid": str(ev.user.id), "user": ev.user.unique_id, "nick": ev.user.nickname,
                                          "av": avatar_url(ev.user), "text": (ev.content or "")[:300]}, ev)
                         uid = str(ev.user.id)
@@ -2391,15 +2517,22 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                             continue
                         if not method or method in SYS_SKIP or sys_state["n"] >= SYS_MAX:
                             continue
-                        text = payload_text(getattr(m, "payload", b"") or b"")
-                        if now - sys_seen.get((method, text), 0) < 600:
+                        payload = getattr(m, "payload", b"") or b""
+                        key = (method, hash(payload))
+                        if now - sys_seen.get(key, 0) < 600:            # stejná zpráva (bajt po bajtu) 1× za 10 min
                             continue
-                        sys_seen[(method, text)] = now
+                        counts = state.setdefault("sys_counts", collections.Counter())
+                        if counts[method] >= SYS_PER_METHOD:           # opakující se zprávy (bannery, žebříčky)
+                            counts[method] += 1
+                            continue
+                        sys_seen[key] = now
+                        counts[method] += 1
                         sys_state["n"] += 1
+                        text = payload_text(payload)
                         if method not in sys_state["methods"]:
                             sys_state["methods"].add(method)
-                            log.info("@%s: zpráva TikToku %s: %s", streamer, method, text[:160])
-                        rec_event({"type": "sys", "method": method, "text": text})
+                            log.debug("@%s: zpráva TikToku %s: %s", streamer, method, text[:160])
+                        rec_event({"type": "sys", "method": method, "text": text, **sys_decode(method, payload)})
                 except Exception as ex:
                     log.debug("sys: %s", ex)
 
@@ -2411,8 +2544,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                         return
                     urls = [u for em in (ev.emote_list or []) if (u := image_url(em, ("image",)))][:4]
                     if urls:
-                        rec_event({"type": "comment", "user": ev.user.unique_id, "nick": ev.user.nickname,
-                                   "text": "", "emotes": urls}, ev)
+                        rec_event({"type": "comment", "uid": rec_user(ev.user), "user": ev.user.unique_id,
+                                   "nick": ev.user.nickname, "text": "", "emotes": urls}, ev)
                 except Exception as ex:
                     log.debug("emote: %s", ex)
 
