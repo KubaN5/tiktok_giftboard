@@ -38,3 +38,4 @@ jobs:
           python3 collector/events_check.py ev.jsonl $FIND
           python3 collector/comment_stats.py ev.jsonl || true
           [ -n "$FIND" ] && python3 collector/comment_find.py ev.jsonl $FIND || true
+          python3 collector/comments_dump.py ev.jsonl
