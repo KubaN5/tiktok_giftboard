@@ -745,6 +745,7 @@ class Recorder:
         self.folder = cfg.out_dir / streamer
         self.base = datetime.now().strftime("%Y-%m-%d_%H-%M")
         self.events_path = self.folder / f"{self.base}.events.jsonl"
+        self.avatar_uids: set[str] = set()                 # komentující tohoto vysílání (zip s fotkami pro overlay)
         self._events_failed = False
         self.event({"type": "meta", "streamer": streamer, "room_id": room_id, "v": 1})
 
@@ -943,6 +944,11 @@ class Recorder:
         events_remote = f"{s}/{events.name}"
         if events.exists() and not await rclone_upload(cfg, events, f"{cfg.upload}/{events_remote}", s, keep=True):
             failed.append(events.name)
+        avatars_remote = None
+        if gh:                                             # fotky komentujících pro overlay v GitHub Actions
+            z = await asyncio.to_thread(self._avatars_zip)
+            if z is not None and await rclone_upload(cfg, z, f"{cfg.upload}/_prace/{z.name}", s):
+                avatars_remote = f"_prace/{z.name}"
         if failed:
             notify(f"⚠️ <b>Záznam se nepodařilo nahrát na Google Drive</b>\n@{tg_escape(s)} · "
                    f"{tg_escape(', '.join(failed))}\nSoubory zůstaly na Raspberry v <code>{tg_escape(str(self.folder))}"
@@ -950,8 +956,30 @@ class Recorder:
             return
         if not gh:
             return
+        cleanup = [f"_prace/{self.base}"] if work else []
+        if avatars_remote:
+            cleanup.append(avatars_remote)
         await queue_overlay_job(cfg, self.store, s, self.base, self.stream_id, work or uploaded, events_remote,
-                                self.folder, cleanup=[f"_prace/{self.base}"] if work else [])
+                                self.folder, cleanup=cleanup, avatars=avatars_remote)
+
+    def _avatars_zip(self) -> Path | None:
+        """Profilovky komentujících tohoto vysílání (avatars/<uid>.jpg) do jednoho zipu – Drive je pomalý na tisíce
+        malých souborů. Zip se po nahrání smaže."""
+        import zipfile
+        files = [f for uid in sorted(self.avatar_uids) if (f := self.folder / "avatars" / f"{uid}.jpg").exists()]
+        if not files:
+            return None
+        z = self.folder / f"{self.base}.avatars.zip"
+        try:
+            with zipfile.ZipFile(z, "w", zipfile.ZIP_STORED) as zf:      # JPEG už je zkomprimovaný
+                for f in files:
+                    zf.write(f, f.name)
+            log.info("@%s: profilovky komentujících pro overlay: %d (%.1f MB)", self.streamer, len(files),
+                     z.stat().st_size / 1e6)
+            return z
+        except Exception as ex:
+            log.warning("@%s: zip s profilovkami se nepovedl: %s", self.streamer, ex)
+            return None
 
     async def _remux(self, part: Path, mp4: Path) -> Path | None:
         """Bezztrátový převod dílu .ts → .mp4 (v pracovní složce); .ts se po úspěchu smaže."""
@@ -970,7 +998,8 @@ class Recorder:
 
 
 async def queue_overlay_job(cfg: RecordConfig, store: "Store | None", s: str, base: str, stream_id: int | None,
-                            videos: list[str], events_remote: str, folder: Path, cleanup: list[str] | None = None) -> bool:
+                            videos: list[str], events_remote: str, folder: Path, cleanup: list[str] | None = None,
+                            avatars: str | None = None) -> bool:
     """Založí úlohu pro overlay ve frontě <cíl>/_fronta/ na Drivu a spustí GitHub Actions.
     videos = cesty na Drivu relativně k RECORD_UPLOAD (díly v pořadí)."""
     top, totals, alltime, stats = [], {}, [], {}
@@ -989,7 +1018,7 @@ async def queue_overlay_job(cfg: RecordConfig, store: "Store | None", s: str, ba
         except Exception as ex:
             log.warning("@%s: statistiky pro overlay (rekord, nováčci) se nepodařilo načíst: %s", s, ex)
     job = {"v": 1, "streamer": s, "base": base, "stream_id": stream_id,
-           "videos": videos, "events": events_remote,
+           "videos": videos, "events": events_remote, "avatars": avatars,
            "combine": base if len(videos) > 1 else None,
            "cleanup": cleanup or [],
            "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
@@ -2406,6 +2435,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 if user_sig.get(uid) != sig:
                     user_sig[uid] = sig
                     rec.event({"type": "user", **info})
+                rec.avatar_uids.add(uid)
                 if info.get("av") and uid not in AVATAR_DL:
                     AVATAR_DL.add(uid)
                     task = asyncio.create_task(save_avatar(rec.folder, uid, info["av"]))

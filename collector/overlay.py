@@ -462,6 +462,240 @@ def fit_image(im, size: int):
     return out
 
 
+
+# ---------------------------------------------------------------- text s emoji a ozdobnými písmy (Pillow)
+# libass emoji nevykreslí (barevné vůbec) a ozdobná písmena 𝐟𝐚𝐧𝐜𝐲 jen s fontem, který je má – komentáře se proto
+# kreslí jako obrázky: hlavní písmo (Liberation Sans = metrika Arialu, jako titulky), pro chybějící znaky záložní
+# písma (DejaVu, Noto, DejaVu Math pro 𝐟𝐚𝐧𝐜𝐲 písmena) a barevná emoji (Noto Color Emoji / Segoe UI Emoji).
+TEXT_FONTS = {False: ["LiberationSans-Regular.ttf", "arial.ttf", "Arial.ttf", "DejaVuSans.ttf"],
+              True: ["LiberationSans-Bold.ttf", "arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"]}
+FALLBACK_FONTS = ["DejaVuSans.ttf", "NotoSans-Regular.ttf", "DejaVuMathTeXGyre.ttf", "NotoSansMath-Regular.ttf",
+                  "NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf", "seguisym.ttf", "segoeui.ttf",
+                  "FreeSerif.ttf", "FreeSans.ttf", "NotoSansCJK-Regular.ttc", "msyh.ttc", "malgun.ttf"]
+EMOJI_FONTS = ["NotoColorEmoji.ttf", "seguiemj.ttf"]
+ASS_PX = 0.9             # velikost písma v titulcích (fs) → Pillow (libass počítá výšku i s horním/dolním přesahem)
+_FONT_INDEX: dict[str, str] | None = None
+_CMAPS: dict[str, set] = {}
+
+
+def _font_index() -> dict[str, str]:
+    """Název souboru (malými) → cesta: OVERLAY_FONT_DIR, collector/fonts, systémová písma (Linux, Windows)."""
+    global _FONT_INDEX
+    if _FONT_INDEX is None:
+        dirs = [os.getenv("OVERLAY_FONT_DIR") or "", str(Path(__file__).with_name("fonts")),
+                "/usr/share/fonts", "/usr/local/share/fonts", str(Path.home() / ".fonts"),
+                str(Path.home() / ".local/share/fonts"), r"C:\Windows\Fonts",
+                os.path.join(os.getenv("LOCALAPPDATA") or "", "Microsoft", "Windows", "Fonts")]
+        _FONT_INDEX = {}
+        for d in dirs:
+            if d and os.path.isdir(d):
+                for root, _, files in os.walk(d):
+                    for f in files:
+                        if f.lower().endswith((".ttf", ".otf", ".ttc")):
+                            _FONT_INDEX.setdefault(f.lower(), os.path.join(root, f))
+    return _FONT_INDEX
+
+
+def _find_font(names: list[str]) -> list[str]:
+    idx = _font_index()
+    return [idx[n.lower()] for n in names if n.lower() in idx]
+
+
+def _cmap(path: str) -> set:
+    if path not in _CMAPS:
+        try:
+            from fontTools.ttLib import TTFont
+            f = TTFont(path, fontNumber=0, lazy=True)
+            _CMAPS[path] = set(f.getBestCmap() or {})
+            f.close()
+        except Exception:
+            _CMAPS[path] = set()
+    return _CMAPS[path]
+
+
+EMOJI_JOIN = {0x200D, 0xFE0F, 0x20E3}
+
+
+def _is_emoji_mod(cp: int) -> bool:
+    return 0x1F3FB <= cp <= 0x1F3FF or 0xE0020 <= cp <= 0xE007F or cp in EMOJI_JOIN
+
+
+class RichFont:
+    """Písmo jedné velikosti s náhradními písmy a barevnými emoji: šířka, zalomení, kreslení."""
+
+    def __init__(self, fs: float, bold: bool = False):
+        from PIL import ImageFont
+        self.px = max(8, round(fs * ASS_PX))
+        self.fonts: list[tuple[set, object]] = []
+        mains = _find_font(TEXT_FONTS[bold])
+        if not mains:
+            raise RuntimeError("chybí písmo pro komentáře (Liberation Sans / Arial / DejaVu Sans)")
+        for path in [mains[0]] + [p for p in _find_font(FALLBACK_FONTS) if p != mains[0]]:
+            try:
+                self.fonts.append((_cmap(path), ImageFont.truetype(path, self.px)))
+            except Exception:
+                pass
+        self.main = self.fonts[0][1]
+        self.ascent, self.descent = self.main.getmetrics()
+        self.emoji = None
+        for path in _find_font(EMOJI_FONTS):
+            for size in (self.px, 109):                    # Noto Color Emoji je bitmapové jen ve velikosti 109
+                try:
+                    f = ImageFont.truetype(path, size)
+                    f.getbbox("\U0001F600")
+                    self.emoji = (_cmap(path), f, self.px * 1.08 / size)
+                    break
+                except Exception:
+                    continue
+            if self.emoji:
+                break
+
+    def runs(self, s: str) -> list[tuple[str, object, bool]]:
+        """Rozdělí text na úseky podle písma: (text, písmo, emoji?). Znaky, které nemá žádné písmo, nahradí
+        běžnou podobou (NFKC), jinak vynechá."""
+        out: list[list] = []
+        chars = list(s or "")
+        ecmap = self.emoji[0] if self.emoji else set()
+
+        def add(text: str, font, emoji: bool) -> None:
+            if out and out[-1][1] is font and out[-1][2] == emoji:
+                out[-1][0] += text
+            else:
+                out.append([text, font, emoji])
+
+        i = 0
+        while i < len(chars):
+            ch = chars[i]
+            cp = ord(ch)
+            nxt = ord(chars[i + 1]) if i + 1 < len(chars) else 0
+            if out and out[-1][2] and (_is_emoji_mod(cp) or (out[-1][0] and ord(out[-1][0][-1]) == 0x200D)):
+                out[-1][0] += ch                            # pokračování emoji (ZWJ, barva pleti, VS16, vlajky)
+                i += 1
+                continue
+            if cp in ecmap and (cp >= 0x1F000 or nxt == 0xFE0F or cp not in self.fonts[0][0]):
+                add(ch, self.emoji[1], True)
+                i += 1
+                continue
+            if cp in (0xFE0F, 0xFE0E, 0x200D, 0x200C, 0x200B, 0x2060) or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co"):
+                if ch in "\n\t\r":
+                    add(" ", self.main, False)
+                i += 1
+                continue
+            if unicodedata.category(ch).startswith("M") and out and not out[-1][2]:
+                prev = out[-1][1]                           # diakritika patří k předchozímu písmenu
+                if any(f is prev and cp in cm for cm, f in self.fonts):
+                    out[-1][0] += ch
+                i += 1
+                continue
+            font = next((f for cm, f in self.fonts if cp in cm), None) or self._extra(cp)
+            if font is not None:
+                add(ch, font, False)
+            else:
+                plain = DECOR.get(ch) or unicodedata.normalize("NFKC", ch)
+                if plain != ch:
+                    chars[i + 1:i + 1] = list(plain)       # zkusit náhradu / běžnou podobu znaku
+            i += 1
+        return [tuple(r) for r in out]
+
+    def _extra(self, cp: int):
+        """Znak, který nemá žádné ze základních písem: projde ostatní nainstalovaná písma Noto (na GitHubu
+        fonts-noto-core – ozdoby z cizích abeced v přezdívkách jako ꨄ, ᥫ᭡). Načítá se až při potřebě."""
+        from PIL import ImageFont
+        if not hasattr(self, "_extras"):
+            have = set(TEXT_FONTS[False] + TEXT_FONTS[True] + FALLBACK_FONTS + EMOJI_FONTS)
+            self._extras = [p for n, p in sorted(_font_index().items())
+                            if n.startswith("notosans") and "-regular." in n and n not in {h.lower() for h in have}]
+            self._extra_loaded: dict[str, object] = {}
+        for path in self._extras:
+            if cp in _cmap(path):
+                if path not in self._extra_loaded:
+                    try:
+                        self._extra_loaded[path] = ImageFont.truetype(path, self.px)
+                        self.fonts.append((_cmap(path), self._extra_loaded[path]))
+                    except Exception:
+                        self._extra_loaded[path] = None
+                if self._extra_loaded[path] is not None:
+                    return self._extra_loaded[path]
+        return None
+
+    def _w(self, text: str, font, emoji: bool) -> float:
+        if emoji:
+            return font.getlength(text) * self.emoji[2]
+        return font.getlength(text)
+
+    def width(self, s: str) -> float:
+        return sum(self._w(*r) for r in self.runs(s))
+
+    def wrap(self, s: str, max_w: float, max_lines: int = 2) -> list[str]:
+        """Zalomí po slovech; příliš dlouhé slovo rozdělí; co se nevejde, nahradí „…“."""
+        words = re.findall(r"\S+", s or "")
+        lines: list[str] = []
+        cur = ""
+        for w in words:
+            cand = (cur + " " + w) if cur else w
+            if self.width(cand) <= max_w:
+                cur = cand
+                continue
+            if cur:
+                lines.append(cur)
+            cur = ""
+            while self.width(w) > max_w and len(w) > 1:   # dlouhé slovo / řetěz emoji
+                k = len(w)
+                while k > 1 and self.width(w[:k]) > max_w:
+                    k -= 1
+                lines.append(w[:k])
+                w = w[k:]
+            cur = w
+        if cur:
+            lines.append(cur)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+            last = lines[-1]
+            while last and self.width(last + "…") > max_w:
+                last = last[:-1]
+            lines[-1] = last.rstrip() + "…"
+        return lines
+
+    def draw(self, img, x: float, baseline: float, s: str, fill: tuple) -> float:
+        """Nakreslí text od (x, účaří); vrací šířku."""
+        from PIL import Image, ImageDraw
+        d = ImageDraw.Draw(img)
+        x0 = x
+        for text, font, emoji in self.runs(s):
+            if not emoji:
+                d.text((x, baseline), text, font=font, fill=fill, anchor="ls")
+                x += font.getlength(text)
+                continue
+            k = self.emoji[2]
+            asc, desc = font.getmetrics()
+            w = max(1, int(font.getlength(text)) + 4)
+            tmp = Image.new("RGBA", (w, asc + desc + 4), (0, 0, 0, 0))
+            ImageDraw.Draw(tmp).text((0, asc), text, font=font, embedded_color=True, anchor="ls")
+            if abs(k - 1) > 0.01:
+                tmp = tmp.resize((max(1, round(tmp.width * k)), max(1, round(tmp.height * k))), Image.LANCZOS)
+            # emoji svisle na střed velkých písmen (jako v aplikaci)
+            top = round(baseline - self.ascent * 0.92 - (tmp.height - (asc + desc + 4) * k) / 2 - asc * k * 0.06)
+            img.alpha_composite(tmp, (round(x), max(top, 0)))
+            x += font.getlength(text) * k
+        return x - x0
+
+
+_RICH: dict[tuple, RichFont] = {}
+
+
+def rich_font(fs: float, bold: bool = False) -> RichFont:
+    key = (round(fs * 10), bold)
+    if key not in _RICH:
+        _RICH[key] = RichFont(fs, bold)
+    return _RICH[key]
+
+
+def ass_rgb(c: str) -> tuple[int, int, int]:
+    """Barva z titulků (&HBBGGRR&) → RGB."""
+    h = c.strip("&H").rjust(6, "0")[-6:]
+    return int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16)
+
+
 class Pics:
     """Obrázky v jednom obdélníku snímku (box = x, y, š, v) v čase. Každý stav (kombinace viditelných obrázků)
     = jedno průhledné PNG; ffmpeg je čte jako sekvenci a položí přes titulky."""
@@ -617,6 +851,10 @@ class Ass:
         self.gift_imgs: dict = {}                        # gift_id → obrázek daru (PIL)
         self.pics = Pics(geo.board, "pic") if geo.board else None   # profilovky v žebříčku vlevo
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
+        self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
+        self.title_steps: list[tuple[float, list[str]]] = []
+        self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
+        self.users: dict[str, dict] = {}                 # uid → odznaky a fotka komentujícího (události „user“)
         self.moments: list[dict] = []                    # velké dary, nové tituly, rekord → oznámení uprostřed
         self.chapters: list[dict] = []                   # kapitoly pro YouTube {t, title, prio}
         self.stats: dict = {}                            # rekord, nováčci (od sběrače)
@@ -850,8 +1088,12 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
         return sorted(merged.values(), key=lambda d: (-d["coins"], d["first"]))[:3]
 
     prev_best = overall() if before else []
+    ass.title_steps = []                                # [(čas, [klíče top 3])] → štítek u komentářů
+    ass.alltime_ids = {str(r.get("unique_id") or ""): str(r.get("user_id") or "") for r in alltime or []
+                       if r.get("unique_id") and r.get("user_id")}
     if before:
         states.append((float("-inf"), [], prev_best, ""))
+        ass.title_steps.append((float("-inf"), [b["key"] for b in prev_best]))
     for e in gifts:
         if e.get("streak"):
             continue                                    # série ještě běží – počítá se až její konec
@@ -871,6 +1113,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
                 ass.moments.append({"kind": "title", "t": vt(e["t"]), "uid": key, "who": d["who"], "rank": now,
                                     "coins": best[now - 1]["coins"], "prio": 3 if now == 1 else 2})
             prev_best = best
+            ass.title_steps.append((e["t"], [b["key"] for b in best]))
         states.append((e["t"], [dict(d) for d in order], best, key))
     ass.totals_final = {k: dict(v) for k, v in totals.items()}
     first_gift = next((vt(s[0]) for s in states if s[1]), forever)
@@ -974,6 +1217,14 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     def seg_start(t: float) -> float:                    # konec posledního vypnutí před časem t
         return max((b for a, b in off if b <= t), default=float("-inf"))
 
+    if os.getenv("OVERLAY_RICH_COMMENTS", "1").strip().lower() not in ("0", "off", "no", "ne"):
+        try:
+            build_comments_rich(ass, comments, vt, video_end, top, bottom, off, seg_start)
+            return
+        except Exception as ex:                          # chybí písmo / Pillow → původní titulky (bez emoji)
+            print(f"Komentáře jako obrázky nejdou ({type(ex).__name__}: {ex}) – kreslím je titulky bez emoji.")
+            ass.cm = None
+
     fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10      # písmo o málo menší (dřív 24 / 30) – vejde se víc komentářů
     emotes = fetch_emotes([u for c in comments for u in (c.get("emotes") or [])])
     line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)   # řádkování, jak ho kreslí libass
@@ -1033,6 +1284,239 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
                                  ("em", u), lambda im=im: im, 2)
                     ex_ += im.width + 8
             y -= gap
+
+
+
+AVATAR_DIRS: list[Path] = []     # složky s profilovkami komentujících (<uid>.jpg) – vedle souboru událostí / ze zipu
+BADGE_H = 22                     # px – výška odznaků TikToku u jména
+
+
+def setup_avatar_dirs(events_path: Path) -> None:
+    """Profilovky komentujících: složka avatars/ vedle souboru událostí (sběrač na Raspberry) a zip
+    <záznam>.avatars.zip vedle něj (úloha v GitHub Actions) – rozbalí se do dočasné složky."""
+    d = events_path.parent / "avatars"
+    if d.is_dir():
+        AVATAR_DIRS.append(d)
+    z = events_path.with_name(events_path.name.replace(".events.jsonl", ".avatars.zip"))
+    if z.exists():
+        import zipfile
+        dest = Path(tempfile.mkdtemp(prefix="avatars_"))
+        try:
+            with zipfile.ZipFile(z) as zf:
+                for n in zf.namelist():
+                    if re.fullmatch(r"\d+\.jpg", Path(n).name):       # jen <uid>.jpg, nic jiného nerozbalovat
+                        (dest / Path(n).name).write_bytes(zf.read(n))
+            AVATAR_DIRS.insert(0, dest)
+        except Exception as ex:
+            print(f"Zip s profilovkami nejde přečíst: {ex}")
+
+
+def fetch_url_images(urls: list[str], label: str) -> dict:
+    """Obrázky z adres (odznaky, profilovky z událostí) → PIL RGBA; co nejde stáhnout, se vynechá."""
+    urls = sorted({u for u in urls if u})
+    if not urls or os.getenv("OVERLAY_AVATARS", "1").strip().lower() in ("0", "off", "no", "ne"):
+        return {}
+    import httpx
+    from PIL import Image
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+
+    def get(u: str):
+        try:
+            im = Image.open(BytesIO(httpx.get(u, timeout=15, follow_redirects=True).content))
+            im.seek(0)
+            return u, im.convert("RGBA")
+        except Exception:
+            return u, None
+
+    with ThreadPoolExecutor(8) as ex:
+        out = {u: im for u, im in ex.map(get, urls) if im is not None}
+    print(f"{label}: {len(out)} z {len(urls)} staženo.")
+    return out
+
+
+def comment_photos(ass: Ass, uids: list[str]) -> dict:
+    """Fotky komentujících: soubor <uid>.jpg (sběrač je stahuje během vysílání) → bucket dárců → adresa z události
+    „user“ (platí jen pár dní). Bez fotky zůstane barevné kolečko s iniciálou."""
+    from PIL import Image
+    out: dict = {}
+    for uid in uids:
+        for d in AVATAR_DIRS:
+            f = d / f"{uid}.jpg"
+            if f.exists():
+                try:
+                    out[uid] = Image.open(f).convert("RGBA")
+                    break
+                except Exception:
+                    pass
+        if uid not in out and uid in ass.avatars:
+            out[uid] = ass.avatars[uid]
+    missing = {uid: ass.users[uid]["av"] for uid in uids if uid not in out and (ass.users.get(uid) or {}).get("av")}
+    got = fetch_url_images(list(missing.values()), "Profilovky komentujících z adres")
+    for uid, u in missing.items():
+        if u in got:
+            out[uid] = got[u]
+    print(f"Profilovky u komentářů: {len(out)} z {len(uids)}.")
+    return out
+
+
+def title_of(ass: Ass, key: str, t: float) -> int | None:
+    """Pořadí v celkovém top 3 (1 = RICO, 2 = PONGO, 3 = CHARLEY) v čase t."""
+    rank = None
+    for ts, keys in ass.title_steps:
+        if ts > t:
+            break
+        rank = keys.index(key) + 1 if key in keys else None
+    return rank
+
+
+def pill(text: str, bg: tuple, fg: tuple, h: int):
+    """Štítek se zaoblenými rohy (RICO / PONGO / CHARLEY)."""
+    from PIL import Image, ImageDraw
+    f = rich_font(h * 0.62, True)
+    w = round(f.width(text)) + 14
+    big = 4
+    im = Image.new("RGBA", (w * big, h * big), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, w * big - 1, h * big - 1), radius=6 * big, fill=bg + (255,))
+    im = im.resize((w, h), Image.LANCZOS)
+    f.draw(im, 7, round(h / 2 + f.ascent * 0.36), text, fg + (255,))
+    return im
+
+
+def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, top: int, bottom: int,
+                        off: list[tuple[float, float]], seg_start) -> None:
+    """Panel komentářů jako obrázky (vrstva ass.cm): přezdívky a text s emoji a ozdobnými písmy jako na TikToku,
+    profilovka, odznaky TikToku a štítek RICO / PONGO / CHARLEY. Nový komentář přijede zespodu, starší se posunou."""
+    from PIL import Image
+    px, py, pw, ph = ass.geo.panel
+    box_h = py + ph - 4 - top
+    ass.cm = Pics((px, top, pw, box_h), "cm")
+    fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10
+    f_name, f_text = rich_font(fs_n, True), rich_font(fs_t)
+    line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)
+    ax, tx = 22, 22 + av + 14                            # vůči levému okraji panelu
+    max_text_w = pw - 24 - tx
+    c_name, c_text = ass_rgb(P_NAME) + (255,), ass_rgb(P_TEXT) + (255,)
+
+    # kdo je kdo: uid z komentáře, jinak podle @jména z darů / událostí „user“ / celkového žebříčku
+    by_user = {**ass.alltime_ids}
+    for e in ass.users.values():
+        if e.get("user"):
+            by_user[e["user"]] = e["uid"]
+    key_of = lambda c: str(c.get("uid") or by_user.get(c.get("user") or "") or "")
+    uids = sorted({k for c in comments if (k := key_of(c))})
+    photos = comment_photos(ass, uids)
+    emotes = fetch_emotes([u for c in comments for u in (c.get("emotes") or [])])
+    badge_urls = [b["img"] for u in ass.users.values() for b in (u.get("badges") or []) if b.get("img")]
+    badge_imgs = {u: im.resize((max(1, round(im.width * BADGE_H / im.height)), BADGE_H), Image.LANCZOS)
+                  for u, im in fetch_url_images(badge_urls, "Odznaky TikToku").items() if im.height}
+
+    def row(c: dict) -> dict:
+        uid = key_of(c)
+        who = (c.get("nick") or "").strip() or ("@" + c["user"] if c.get("user") else "?")
+        emo = [emotes[u] for u in (c.get("emotes") or []) if u in emotes]
+        text = (c.get("text") or "").strip()
+        if c.get("emotes") and not text:
+            lines = [] if emo else ["[nálepka]"]
+        else:
+            lines = f_text.wrap(text, max_text_w, 4) or ["[nálepka]"]
+        h = max(pad + name_h + line_h * len(lines) + (EMO_H + 4 if emo else 0) + pad, av + 2 * pad)
+        return {"c": c, "uid": uid, "who": who, "lines": lines, "emo": emo, "h": h,
+                "rank": title_of(ass, uid, c["t"]) if uid else None}
+
+    def render(r: dict):
+        im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
+        photo = photos.get(r["uid"])
+        if photo is not None:
+            im.alpha_composite(round_avatar(photo, av), (ax, pad))
+        else:
+            from PIL import ImageDraw
+            col = ass_rgb(AVATAR_COLORS[sum(map(ord, str(r["c"].get("user") or r["who"]))) % len(AVATAR_COLORS)])
+            big = Image.new("RGBA", (av * 4, av * 4), (0, 0, 0, 0))
+            ImageDraw.Draw(big).ellipse((0, 0, av * 4 - 1, av * 4 - 1), fill=col + (255,))
+            im.alpha_composite(big.resize((av, av), Image.LANCZOS), (ax, pad))
+            ini = initial(clean(r["who"]) or "?")
+            fi = rich_font(22, True)
+            fi.draw(im, ax + (av - fi.width(ini)) / 2, pad + av / 2 + fi.ascent * 0.36, ini, (255, 255, 255, 255))
+        # jméno + štítek + odznaky TikToku (co se nevejde, zkrátí se jméno)
+        extras = []
+        if r["rank"]:
+            bg, fg = MEDALS[r["rank"]]
+            extras.append(pill(TITLES[r["rank"]], ass_rgb(bg), ass_rgb(fg), BADGE_H))
+        for b in (ass.users.get(r["uid"]) or {}).get("badges") or []:
+            if b.get("img") in badge_imgs:
+                extras.append(badge_imgs[b["img"]])
+        extras_w = sum(e.width + 6 for e in extras)
+        name = r["who"]
+        while len(name) > 2 and f_name.width(name) > max_text_w - extras_w:
+            name = name[:-2].rstrip() + "…"
+        base = pad - 2 + round(name_h * 0.8)
+        x = tx + f_name.draw(im, tx, base, name, c_name) + 8
+        for e in extras:
+            if x + e.width > pw - 12:
+                break
+            im.alpha_composite(e, (round(x), base - round(f_name.ascent * 0.8) - (BADGE_H - round(f_name.ascent * 0.8)) // 2))
+            x += e.width + 6
+        y = pad - 2 + name_h
+        for line in r["lines"]:
+            f_text.draw(im, tx, y + round(line_h * 0.8), line, c_text)
+            y += line_h
+        ex_ = tx
+        for e in r["emo"]:
+            if ex_ + e.width <= pw - 12:
+                im.alpha_composite(e, (ex_, y + 4))
+            ex_ += e.width + 8
+        return im
+
+    cache: dict[int, object] = {}
+
+    def render_cached(r: dict):
+        k = id(r)
+        if k not in cache:
+            cache[k] = render(r)
+        return cache[k]
+
+    rows = [row(c) for c in comments]
+    steps = [(0.0, 1.0), (0.07, 0.45), (0.14, 0.12), (0.2, 0.0)]     # podíl zbývajícího posunu
+    for i, e in enumerate(comments):
+        start = vt(e["t"])
+        end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else vt(video_end)
+        nxt_off = min((a for a, _ in off if a > e["t"]), default=None)
+        if nxt_off is not None:
+            end = min(end, vt(nxt_off))
+        if end - start < 0.02:
+            continue
+        seg = seg_start(e["t"])
+        shift = rows[i]["h"] + gap
+        y = bottom - top                                 # vůči horní hraně vrstvy
+        for depth, j in enumerate(range(i, max(-1, i - 30), -1)):
+            if comments[j]["t"] < seg:
+                break
+            r = rows[j]
+            y -= r["h"]
+            if y + shift < 0:
+                break                                    # nebyl vidět ani před posunem
+            dy0 = 14 if depth == 0 else shift
+            for k, (dt, part) in enumerate(steps):
+                s0 = start + dt
+                s1 = min(start + steps[k + 1][0], end) if k + 1 < len(steps) else end
+                yy = round(y + dy0 * part)
+                if s1 <= s0 or yy < 0 or yy + r["h"] > box_h:
+                    continue                             # mimo panel (nahoře mizí, dole ještě nepřijel)
+                alpha = (0.35, 0.7, 1.0, 1.0)[k] if depth == 0 else 1.0
+                ass.cm.image(s0, s1, px, top + yy, ("cm", j, alpha),
+                             lambda r=r, alpha=alpha: _faded(render_cached(r), alpha))
+            y -= gap
+
+
+
+def _faded(im, alpha: float):
+    if alpha >= 0.999:
+        return im
+    out = im.copy()
+    a = out.getchannel("A").point(lambda v: round(v * alpha))
+    out.putalpha(a)
+    return out
 
 
 SCORE_H = 112            # px – blok „Vybráno / rekord / duely“ pod hlavičkou panelu komentářů
@@ -1702,6 +2186,12 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     ass.stats = stats or {}
     ass.new_ids = {str(x) for x in ass.stats.get("new") or []}
     gifts = [e for e in events if e.get("type") == "gift"]
+    for e in events:                                     # odznaky a fotky komentujících (sběrač od 1. 12.)
+        if e.get("type") == "user" and e.get("uid"):
+            ass.users[str(e["uid"])] = e
+    for e in gifts:                                      # starší záznamy: komentující dárce poznáme podle @jména
+        if e.get("uid") and e.get("user") and str(e["uid"]) not in ass.users:
+            ass.users[str(e["uid"])] = {"uid": str(e["uid"]), "user": e["user"]}
     if avatars:                                          # dárci z videa + celkové top 3 před vysíláním
         uids = [str(e.get("uid") or "") for e in gifts]
         uids += [str(r.get("user_id") or "") for r in (alltime or [])[:3]]
@@ -1846,6 +2336,7 @@ def main() -> None:
         events = load_events(events_path)
         t0 = datetime.strptime(a.start_time, "%Y-%m-%d %H:%M:%S").timestamp() if a.start_time \
             else part_start(events, video)
+        setup_avatar_dirs(events_path)
 
     lead = min(2.0, a.frame) if a.frame is not None else 0.0
     offset = (a.frame - lead) if a.frame is not None else a.start
@@ -1937,6 +2428,13 @@ def main() -> None:
             if lst:
                 cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                 layers.append({"idx": idx, "x": ass.pics.box[0], "y": ass.pics.box[1]})
+                idx += 1
+        if ass.cm:                                       # panel komentářů (obrázky)
+            cm_spans = ass.cm.spans(layer_end)
+            lst = ass.cm.write(Path(tmp), layer_end)
+            if lst:
+                cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                layers.append({"idx": idx, "x": ass.cm.box[0], "y": ass.cm.box[1], "enable": cm_spans})
                 idx += 1
         fx_spans = ass.fx.spans(layer_end)
         lst = ass.fx.write(Path(tmp), layer_end)

@@ -143,6 +143,10 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     ev = src / streamer / Path(events).name
     if ok and not rclone_ok("copyto", f"{remote}/{events}", str(ev)):
         ok = False
+    if ok and job.get("avatars"):                             # fotky komentujících (zip vedle událostí)
+        zdest = ev.with_name(ev.name.replace(".events.jsonl", ".avatars.zip"))
+        if not rclone_ok("copyto", f"{remote}/{job['avatars']}", str(zdest)):
+            log.warning("Zip s profilovkami komentujících se nepodařilo stáhnout – komentáře budou bez fotek")
 
     assets = work / "assets"                                  # obrázky/GIFy pro overlay (Adél po duelu) z <cíl>/_assety
     if ok and rclone("copy", f"{remote}/_assety", str(assets)).returncode == 0 and any(assets.glob("*")):
@@ -176,7 +180,7 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     if ok:
         for path in job.get("cleanup") or []:                 # díly vysílání (už jsou ve spojeném videu)
             if path.startswith("_prace/"):
-                rclone_ok("purge", f"{remote}/{path}")
+                rclone_ok("deletefile" if path.endswith(".zip") else "purge", f"{remote}/{path}")
         rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
         shown = str(up)
         await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
