@@ -943,6 +943,9 @@ def _dbg_off(off, events):
     return off
 
 
+COMMENTS_OFF_TEXT = "Adélka musela vypnout komentáře, tak si laskavě uvědomte, jak se chováte, lidi!"
+
+
 def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
                    off: list[tuple[float, float]] | None = None) -> None:
     """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text tmavě (světlé) / bíle (tmavé).
@@ -955,9 +958,10 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
 
     off = off or []
     # vypnuté komentáře: seznam zmizí a uprostřed panelu je hláška; po zapnutí se začíná znovu (jen nové)
+    off_msg = r"\N".join(wrap(COMMENTS_OFF_TEXT, 28, pw - 60, 5))
     for a, b in off:
-        ass.add(vt(a), vt(b), "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs28\c{P_FAINT}\fad(300,0)}}"
-                                      "Komentáře jsou vypnuté", 1)
+        ass.add(vt(a), vt(b), "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs28\c{P_TEXT}\fad(300,0)}}"
+                                      + off_msg, 1)
     comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)]
     first = vt(comments[0]["t"]) if comments else forever
     if off and off[0][0] < (comments[0]["t"] if comments else float("inf")):
