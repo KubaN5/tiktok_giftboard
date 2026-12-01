@@ -1277,6 +1277,13 @@ def parse_notices(events: list[dict], streamer: str = "") -> list[dict]:
         out.append({"t": t, "type": "notice", "icon": icon, "text": text})
 
     for e in events:
+        if e.get("type") == "social":                    # sledování / sdílení (sběrač od 1. 12. večer)
+            who = (e.get("nick") or "").strip() or ("@" + e["user"] if e.get("user") else "Někdo")
+            if e.get("kind") == "follow":
+                add(e["t"], "💜", f"{who} začal(a) sledovat {host}", f"follow:{e.get('uid') or who}")
+            elif e.get("kind") == "share":
+                add(e["t"], "🔗", f"{who} sdílel(a) vysílání", f"share:{e.get('uid') or who}")
+            continue
         if e.get("type") != "sys":
             continue
         m, t = e.get("method") or "", e["t"]

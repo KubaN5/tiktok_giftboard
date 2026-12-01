@@ -86,6 +86,24 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
 
+def shrink_image(data: bytes, size: int = 300) -> tuple[bytes, str]:
+    """Velký obrázek (animovaný dar) → statický PNG nejvýš size×size. U animace se vezme snímek z poloviny
+    (první bývá prázdný nebo rozjezd animace)."""
+    from io import BytesIO
+    from PIL import Image
+    im = Image.open(BytesIO(data))
+    n = getattr(im, "n_frames", 1) or 1
+    if n > 1:
+        im.seek(n // 2)
+    im = im.convert("RGBA")
+    im.thumbnail((size, size), Image.LANCZOS)
+    out = BytesIO()
+    im.save(out, "PNG", optimize=True)
+    if out.tell() > 500_000:
+        raise RuntimeError(f"ani zmenšený obrázek není pod 500 kB ({out.tell()} B)")
+    return out.getvalue(), "image/png"
+
+
 def load_dotenv(path: Path) -> None:
     """Minimalistické načtení .env (KEY=VALUE), bez další závislosti."""
     if not path.exists():
@@ -479,9 +497,12 @@ class Store:
                 try:
                     r = await dl.get(src)
                     ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
-                    if r.status_code != 200 or not ctype.startswith("image/") or not 0 < len(r.content) <= 500_000:
+                    if r.status_code != 200 or not ctype.startswith("image/") or not 0 < len(r.content) <= 20_000_000:
                         raise RuntimeError(f"stažení: HTTP {r.status_code}, {ctype or '?'}, {len(r.content)} B")
-                    up = await self.storage.post(f"/object/{bucket}/{key}", content=r.content,
+                    content = r.content
+                    if len(content) > 500_000:          # 1. 12.: animovaný dar k eventu měl 3,3 MB → zmenšit
+                        content, ctype = await asyncio.to_thread(shrink_image, content)
+                    up = await self.storage.post(f"/object/{bucket}/{key}", content=content,
                                                  headers={"Content-Type": ctype, "x-upsert": "true",
                                                           "cache-control": "max-age=604800"})
                     if up.status_code >= 400:
@@ -490,7 +511,7 @@ class Store:
                                     headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
                                     json={col: int(key) if col == "gift_id" else key, "updated_at": now_iso()})
                     first = f"{kind}:ok" not in self.image_logged
-                    log.log(logging.INFO if first else logging.DEBUG, label[0] + " (%s B)", key, len(r.content))
+                    log.log(logging.INFO if first else logging.DEBUG, label[0] + " (%s B)", key, len(content))
                     self.image_logged.add(f"{kind}:ok")
                 except Exception as ex:
                     first = f"{kind}:err" not in self.image_logged
@@ -2280,6 +2301,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
                                    LinkMicBattleEvent, LiveEndEvent)
     from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
+    from TikTokLive.events import FollowEvent, ShareEvent
 
     session_logged: dict[str, bool] = {}
     session_fails = 0       # po sobě jdoucí pokusy s cookie, které skončily dřív než připojením
@@ -2565,6 +2587,27 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                         rec_event({"type": "sys", "method": method, "text": text, **sys_decode(method, payload)})
                 except Exception as ex:
                     log.debug("sys: %s", ex)
+
+            social_seen: dict[tuple, float] = {}
+
+            async def _on_social(ev, kind: str) -> None:
+                """Sledování / sdílení do záznamu (overlay je ukáže mezi komentáři). Stejný člověk a druh
+                nejvýš 1× za 10 min (sdílí se i opakovaně)."""
+                try:
+                    u = getattr(ev, "user", None)
+                    if u is None or state["rec"] is None:
+                        return
+                    key, now = (kind, str(u.id)), time.time()
+                    if now - social_seen.get(key, 0) < 600:
+                        return
+                    social_seen[key] = now
+                    rec_event({"type": "social", "kind": kind, "uid": rec_user(u), "user": u.unique_id,
+                               "nick": u.nickname}, ev)
+                except Exception as ex:
+                    log.debug("social: %s", ex)
+
+            client.add_listener(FollowEvent, lambda ev: _on_social(ev, "follow"))
+            client.add_listener(ShareEvent, lambda ev: _on_social(ev, "share"))
 
             @client.on(EmoteChatEvent)
             async def _on_emote(ev: EmoteChatEvent):
