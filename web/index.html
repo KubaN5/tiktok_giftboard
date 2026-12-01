@@ -174,6 +174,7 @@
           background:radial-gradient(circle at 35% 30%, #fff6b0 0, #ffd84a 40%, #f5b400 100%); box-shadow:inset 0 0 0 .08em #e09a00; }
   .coin::after { content:""; position:absolute; inset:28%; border-radius:50%; border:.07em solid rgba(176,110,0,.55); }
   .cov .okfold summary { cursor:pointer; font-size:14px; }
+  .cov .badhead { font-size:14px; padding-bottom:0; } .cov .badhead + .row { border-top:0; }
   /* přehrávač LIVE (filtr „Poslední LIVE“, nad věnci) */
   .lp { margin:20px auto 0; max-width:380px; transition:max-width .3s; background:var(--card); border:1px solid rgba(254,44,85,.45); border-radius:12px; padding:10px;
         box-shadow:0 0 0 1px rgba(254,44,85,.12), 0 10px 30px rgba(254,44,85,.12); }
@@ -644,6 +645,12 @@ function renderCoverage(streams) {
     ? `<span class="bad">⚠️ chybí ${dur(miss)} · sebráno ${pct} %</span>`
     : '<span class="ok">✓ bez výpadku</span>';
   let html = `<div class="row sum"><div class="head"><span><b>${label}</b>: ${n} vysílání · ${dur(total)}</span>${head}</div></div>`;
+  if (bad.length) {          // nadpis nad vysíláními s výpadkem (protějšek „✓ N vysílání bez výpadku“)
+    const full = bad.filter(c => gotPct(c.total_seconds, c.missing_seconds) === 0).length, part = bad.length - full;
+    const kind = !full ? "s částečným výpadkem" : !part ? "bez sběru (chybí celé)"
+      : `s výpadkem (${fmt(part)} částečně, ${fmt(full)} celé)`;
+    html += `<div class="row badhead"><span class="bad">⚠️ ${fmt(bad.length)} vysílání ${kind}</span></div>`;
+  }
   html += bad.map(covRow).join("");
   // obnova každých 10 s překreslí seznam – rozbalený přehled musí zůstat rozbalený
   const wasOpen = !!box.querySelector("details.okfold")?.open;
