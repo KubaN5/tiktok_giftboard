@@ -140,6 +140,17 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
             ok = False
             break
         local.append(dest)
+    merged = f"{streamer}/{job['combine']}.mp4" if job.get("combine") else None
+    if not ok and merged and videos and videos[0].startswith("_prace/"):
+        # díly z pracovní složky už nejsou (úloha vrácená do fronty po smazání dílů) → spojené video z <účet>/.
+        # Mezery mezi díly (navázání po výpadku) ve spojeném videu nejsou → overlay se po nich může o pár s rozejít.
+        log.warning("Díly vysílání v _prace/ chybí – použiji spojené video %s (po navázání dílů může být "
+                    "overlay posunutý o pár sekund)", merged)
+        shutil.rmtree(src / streamer, ignore_errors=True)
+        dest = src / streamer / Path(merged).name
+        ok = rclone_ok("copyto", f"{remote}/{merged}", str(dest))
+        local = [dest] if ok else []
+        job["combine"] = None
     ev = src / streamer / Path(events).name
     if ok and not rclone_ok("copyto", f"{remote}/{events}", str(ev)):
         ok = False
@@ -178,9 +189,8 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         log.info("Nahrávám výsledek na Drive…")
         ok = rclone_ok("move", str(up), remote, "--drive-chunk-size", "64M")
     if ok:
-        for path in job.get("cleanup") or []:                 # díly vysílání (už jsou ve spojeném videu)
-            if path.startswith("_prace/"):
-                rclone_ok("deletefile" if path.endswith(".zip") else "purge", f"{remote}/{path}")
+        # díly vysílání a zip s profilovkami zůstávají v _prace/ ještě KEEP_WORK_DAYS dní (přerender = vrátit úlohu
+        # z _fronta/hotovo do _fronta); starší se mažou na začátku každého běhu (clean_work)
         rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
         shown = str(up)
         await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
@@ -203,6 +213,17 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     return ok
 
 
+KEEP_WORK_DAYS = int(os.getenv("KEEP_WORK_DAYS", "14"))
+
+
+def clean_work(remote: str) -> None:
+    """Smaže pracovní soubory (díly vysílání, zipy s profilovkami) starší než KEEP_WORK_DAYS dní."""
+    if rclone("lsf", f"{remote}/_prace", "--max-depth", "1", capture=True).returncode != 0:
+        return
+    rclone("delete", f"{remote}/_prace", "--min-age", f"{KEEP_WORK_DAYS}d")
+    rclone("rmdirs", f"{remote}/_prace", "--leave-root")
+
+
 async def main() -> int:
     p = argparse.ArgumentParser(description="Overlay videí z fronty na Google Drivu")
     p.add_argument("--remote", default=os.getenv("DRIVE_REMOTE") or "gdrive:Shopadel")
@@ -217,6 +238,7 @@ async def main() -> int:
     if not ffmpeg:
         raise SystemExit("ffmpeg nebyl nalezen")
     remote = a.remote.rstrip("/")
+    clean_work(remote)
     jobs = list_jobs(remote)
     if a.job in jobs:
         jobs.remove(a.job)
