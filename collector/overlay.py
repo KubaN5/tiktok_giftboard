@@ -872,6 +872,7 @@ class Ass:
         self.tl: Pics | None = None                      # ikonky na časové ose vysílání (🎁, ⚔️, 🏆)
         self.title_steps: list[tuple[float, list[str]]] = []
         self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
+        self.alltime_rank: dict[str, int] = {}           # user_id → pořadí v celkovém žebříčku před vysíláním
         self.users: dict[str, dict] = {}                 # uid → odznaky a fotka komentujícího (události „user“)
         self.stream_span: tuple[float, float] | None = None   # začátek a konec celého vysílání (časová osa)
         self.moments: list[dict] = []                    # velké dary, nové tituly, rekord → oznámení uprostřed
@@ -1111,6 +1112,8 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     ass.title_steps = []                                # [(čas, [klíče top 3])] → štítek u komentářů
     ass.alltime_ids = {str(r.get("unique_id") or ""): str(r.get("user_id") or "") for r in alltime or []
                        if r.get("unique_id") and r.get("user_id")}
+    ass.alltime_rank = {str(r.get("user_id")): i for i, r in enumerate(
+        sorted((r for r in alltime or [] if int(r.get("diamonds") or 0) > 0), key=lambda r: -int(r["diamonds"])), 1)}
     if before:
         states.append((float("-inf"), [], prev_best, ""))
         ass.title_steps.append((float("-inf"), [b["key"] for b in prev_best]))
@@ -1281,7 +1284,7 @@ def sys_strings(e: dict) -> list[str]:
     return out
 
 
-def parse_notices(events: list[dict], streamer: str = "") -> list[dict]:
+def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = None) -> list[dict]:
     """Události TikToku, které se v panelu komentářů ukážou jako zvýrazněný řádek: efekt/filtr, pauza,
     boost karty v duelu, Spark Box. Opakování stejné události do 2 min se vynechá."""
     out: list[dict] = []
@@ -1295,6 +1298,14 @@ def parse_notices(events: list[dict], streamer: str = "") -> list[dict]:
         out.append({"t": t, "type": "notice", "icon": icon, "text": text})
 
     for e in events:
+        if e.get("type") == "join" and ass is not None:  # příchod dárce: jen celkové top 10 (top 3 s titulem)
+            uid, who = str(e.get("uid") or ""), (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
+            rank = title_of(ass, uid, e["t"])
+            if rank:
+                add(e["t"], "👑", f"{who} · {TITLES[rank]} dorazil(a)", f"join:{uid}")
+            elif ass.alltime_rank.get(uid, 99) <= 10:
+                add(e["t"], "🏅", f"{who} (#{ass.alltime_rank[uid]} v žebříčku) dorazil(a)", f"join:{uid}")
+            continue
         if e.get("type") == "social":                    # sledování / sdílení (sběrač od 1. 12. večer)
             who = (e.get("nick") or "").strip() or ("@" + e["user"] if e.get("user") else "Někdo")
             if e.get("kind") == "follow":
@@ -1329,6 +1340,20 @@ def parse_notices(events: list[dict], streamer: str = "") -> list[dict]:
                 add(t, "🃏", f"{who} použil(a) {card}", f"card:{key}:{who}")
             elif any("gotPowerUps" in x for x in strs):
                 add(t, "⚡", "Podporovatelé získali boost karty", "powerups")
+        elif m == "WebcastRoomPinMessage":               # připnutý komentář (rozložená pole od sběrače)
+            d = e.get("data") or {}
+            chat = d.get("chatMessage") or d.get("chat_message") or {}
+            text = (chat.get("content") or "").strip()
+            who = ((chat.get("user") or {}).get("nickname") or "").strip()
+            if text and "unpin" not in str(d.get("action") or "").lower():
+                short = text if len(text) <= 60 else text[:59].rstrip() + "…"
+                add(t, "📌", f"{host} připnula komentář{(' od ' + who) if who else ''}: „{short}“", "pin:" + text)
+        elif m == "WebcastGiftGalleryMessage":
+            ti = next((i for i, x in enumerate(strs) if "Gift Gallery" in x or "{0:user}" in x), -1)
+            names = [x for x in strs[ti + 1:] if not x.startswith(("#", "http", "ttlive", "pm_", "Webcast"))
+                     and "{" not in x and len(x) <= 40 and not re.fullmatch(r"[\W\d_]*", x)]
+            who = names[0] if names else "Někdo"
+            add(t, "✨", f"{who} rozsvítil(a) dar v Galerii darů", "gallery:" + who)
         elif m == "WebcastEnvelopeMessage" and any("Spark Box" in x or "envelope" in x.lower() for x in strs):
             add(t, "🎁", "TikTok poslal Spark Box", "spark")
     return out
@@ -2477,7 +2502,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
-        build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer),
+        build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer, ass),
                                    key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, vt)

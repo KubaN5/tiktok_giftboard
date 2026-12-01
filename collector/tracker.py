@@ -2301,7 +2301,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
                                    LinkMicBattleEvent, LiveEndEvent)
     from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
-    from TikTokLive.events import FollowEvent, ShareEvent
+    from TikTokLive.events import FollowEvent, ShareEvent, JoinEvent
 
     session_logged: dict[str, bool] = {}
     session_fails = 0       # po sobě jdoucí pokusy s cookie, které skončily dřív než připojením
@@ -2605,6 +2605,24 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                "nick": u.nickname}, ev)
                 except Exception as ex:
                     log.debug("social: %s", ex)
+
+            join_seen: dict[str, float] = {}
+
+            @client.on(JoinEvent)
+            async def _on_join(ev):
+                """Příchod do místnosti – jen dárci (overlay ukáže příchod top dárců celkového žebříčku);
+                stejný člověk nejvýš 1× za 30 min."""
+                try:
+                    u = getattr(ev, "user", None)
+                    if u is None or state["rec"] is None:
+                        return
+                    uid = str(u.id)
+                    if uid not in store.donors.get(streamer, ()) or time.time() - join_seen.get(uid, 0) < 1800:
+                        return
+                    join_seen[uid] = time.time()
+                    rec_event({"type": "join", "uid": rec_user(u), "user": u.unique_id, "nick": u.nickname}, ev)
+                except Exception as ex:
+                    log.debug("join: %s", ex)
 
             client.add_listener(FollowEvent, lambda ev: _on_social(ev, "follow"))
             client.add_listener(ShareEvent, lambda ev: _on_social(ev, "share"))
