@@ -35,6 +35,6 @@ jobs:
             exit 0
           fi
           rclone copyto "$DRIVE_REMOTE/$EVENTS" ev.jsonl
-          python3 collector/events_check.py ev.jsonl
+          python3 collector/events_check.py ev.jsonl $FIND
           python3 collector/comment_stats.py ev.jsonl || true
           [ -n "$FIND" ] && python3 collector/comment_find.py ev.jsonl $FIND || true

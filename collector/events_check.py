@@ -53,3 +53,16 @@ for e in bt:
 for bid, sc in seen.items():
     print("  score %s: %d× , první [%.0f s] %s" % (bid, len(sc), sc[0]["t"] - t0, json.dumps(sc[0], ensure_ascii=False)[:250]))
     print("        poslední [%.0f s] %s" % (sc[-1]["t"] - t0, json.dumps(sc[-1], ensure_ascii=False)[:250]))
+
+# python events_check.py soubor okno:OD-DO → zprávy sys v okně (s od začátku), bez bannerů
+if len(sys.argv) > 2 and sys.argv[2].startswith("okno:"):
+    a_, b_ = (float(x) for x in sys.argv[2][5:].split("-"))
+    print(f"\n--- sys {a_:.0f}–{b_:.0f} s ---")
+    cnt = {}
+    for e in ev:
+        if e.get("type") == "sys" and a_ <= e["t"] - t0 <= b_ and e.get("method") != "WebcastInRoomBannerMessage":
+            m = e.get("method")
+            cnt[m] = cnt.get(m, 0) + 1
+            if cnt[m] <= 4:
+                print("  [%.0f s] %s" % (e["t"] - t0, json.dumps(e, ensure_ascii=False)[:900]))
+    print("počty:", cnt)
