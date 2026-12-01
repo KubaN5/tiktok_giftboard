@@ -541,6 +541,8 @@ async function loadStreamers() {
 
 let coverage = [];   // výpadky sběru po vysíláních (stream_coverage)
 const hm = t => new Date(t).toLocaleTimeString("cs-CZ", {hour:"2-digit", minute:"2-digit"});
+// rok k datu jen u loňských a starších (letos by jen zabíral místo)
+const yearOpt = t => new Date(t).getFullYear() !== new Date().getFullYear() ? { year:"numeric" } : {};
 const dur = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h` + (m % 60 ? ` ${m % 60} min` : ""); };
 const gapText = g => `${hm(g.from)}–${hm(g.to)} (${dur(g.seconds)})`;
 
@@ -551,11 +553,17 @@ async function loadStreams() {
   const missing = Object.fromEntries(coverage.map(c => [c.stream_id, c.missing_seconds]));
   await loadVideos(s);
   const sel = $("#stream"), cur = sel.value;
-  sel.innerHTML = '<option value="">— konkrétní vysílání —</option>' + list.map(x => {
+  // seskupeno po měsících (list je od nejnovějšího); překreslit jen při změně, ať se otevřený výběr nezavře
+  const groups = [];
+  for (const x of list) {
+    const m = new Date(x.started_at).toLocaleDateString("cs-CZ", { month:"long", year:"numeric" });
+    if (!groups.length || groups[groups.length - 1][0] !== m) groups.push([m, []]);
     const d = new Date(x.started_at).toLocaleString("cs-CZ", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
-    return `<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} ${coinsWord(x.diamonds)} ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`;
-  }).join("");
-  sel.value = cur;
+    groups[groups.length - 1][1].push(`<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} ${coinsWord(x.diamonds)} ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`);
+  }
+  const optHtml = '<option value="">— konkrétní vysílání —</option>' + groups.map(([m, o]) =>
+    `<optgroup label="${esc(m.charAt(0).toUpperCase() + m.slice(1))}">${o.join("")}</optgroup>`).join("");
+  if (sel.dataset.h !== optHtml) { sel.innerHTML = sel.dataset.h = optHtml; sel.value = cur; }
   return list;
 }
 
@@ -583,7 +591,7 @@ const periodLabel = () => period === "range"
   : PERIOD_TXT[period] || "Celkem";
 
 function covRow(c) {
-  const day = new Date(c.started_at).toLocaleDateString("cs-CZ", {day:"numeric", month:"numeric"});
+  const day = new Date(c.started_at).toLocaleDateString("cs-CZ", {day:"numeric", month:"numeric", ...yearOpt(c.started_at)});
   const end = c.live ? '<span class="live">LIVE</span>' : hm(c.ended_at) + (c.end_uncertain ? " (konec nejistý)" : "");
   const pct = c.total_seconds ? Math.max(0, 100 - 100 * c.missing_seconds / c.total_seconds) : 100;
   const t0 = new Date(c.started_at).getTime(), span = Math.max(c.total_seconds, 1) * 1000;
@@ -599,6 +607,8 @@ function covRow(c) {
     ${c.gaps?.length ? `<div class="gaps">Výpadky: ${c.gaps.map(gapText).join(", ")}</div>` : ""}</div>`;
 }
 
+const COV_PAGE = 20;
+let covShown = COV_PAGE;   // kolik vysílání bez výpadku ukázat po rozbalení (při změně filtru zpět na 20)
 function renderCoverage(streams) {
   const box = $("#covlist"), note = $("#gapnote");
   note.classList.remove("show");
@@ -635,7 +645,10 @@ function renderCoverage(streams) {
   html += bad.map(covRow).join("");
   // obnova každých 10 s překreslí seznam – rozbalený přehled musí zůstat rozbalený
   const wasOpen = !!box.querySelector("details.okfold")?.open;
-  if (ok.length) html += `<details class="row okfold"${wasOpen ? " open" : ""}><summary class="ok">✓ ${ok.length} vysílání bez výpadku</summary>${ok.map(covRow).join("")}</details>`;
+  const okShown = ok.slice(0, covShown), okNext = Math.min(COV_PAGE, ok.length - okShown.length);
+  if (ok.length) html += `<details class="row okfold"${wasOpen ? " open" : ""}><summary class="ok">✓ ${fmt(ok.length)} vysílání bez výpadku</summary>${okShown.map(covRow).join("")}`
+    + (okNext > 0 ? `<div class="more"><button type="button" id="covmore">Zobrazit dalších ${okNext}</button><span>Zobrazeno ${fmt(okShown.length)} z ${fmt(ok.length)}</span></div>` : "")
+    + "</details>";
   box.innerHTML = html;
   if (miss) {
     note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct.toFixed(0)} %) – dary z té doby v žebříčku chybí. Podrobnosti dole.`;
@@ -1001,7 +1014,7 @@ const giftImg = g => g && g.gift_id != null && g.image_ver
 const tiktok = (handle, text) => handle
   ? `<a href="https://www.tiktok.com/@${encodeURIComponent(handle)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
 const dayTxt = t => new Date(t).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" });
-const dayTime = t => new Date(t).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" });
+const dayTime = t => new Date(t).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", ...yearOpt(t), hour:"2-digit", minute:"2-digit" });
 // posun oproti stavu před posledním LIVE (prev_rank = pořadí ve stejném období bez posledního vysílání)
 function mv(r) {
   if (r.prev_rank == null) return r.is_new ? "" : '<span class="mv nw" title="V tomto období nově díky poslednímu LIVE">nově</span>';
@@ -1172,35 +1185,46 @@ $("#yt-parts").addEventListener("click", e => {
 });
 
 // ---------------------------------------------------------------- duely (historie podle filtru)
-let btHtml = "";
+let btHtml = "", btKey = "", btShown = 8;
+const BT_PAGE = 25;
 async function loadBattles(args, my) {
-  let rows;
-  try { rows = await rpc("battle_history", args); } catch (e) { console.warn(e); return; }
+  const key = JSON.stringify(args);
+  if (key !== btKey) { btKey = key; btShown = 8; }      // jiný filtr → zase jen posledních 8
+  let rows, sum;
+  try {
+    [rows, sum] = await Promise.all([
+      rpc("battle_history", { ...args, p_limit: btShown + 1 }),         // +1 = víme, jestli je ještě něco dál
+      rpc("battle_summary", args).then(r => r[0]).catch(e => { console.warn(e); return null; })
+    ]);
+  } catch (e) {                                         // databáze ještě bez úpravy z 1. 12. (bez p_limit)
+    try { rows = await rpc("battle_history", args); sum = null; } catch (e2) { console.warn(e2); return; }
+  }
   if (my !== seq) return;
   const box = $("#bt");
   if (!rows.length) { box.hidden = true; btHtml = ""; return; }
-  const w = rows.filter(r => r.result === "win").length, l = rows.filter(r => r.result === "lose").length, dr = rows.length - w - l;
-  const opp = {};
-  for (const r of rows) if (r.opponent) { const o = opp[r.opponent] ||= { n: 0, w: 0 }; o.n++; if (r.result === "win") o.w++; }
-  const fav = Object.entries(opp).sort((a, b) => b[1].n - a[1].n)[0];
+  if (!sum) {                                           // záloha: souhrn ze stažených řádků
+    const opp = {};
+    for (const r of rows) if (r.opponent) { const o = opp[r.opponent] ||= { n: 0, w: 0 }; o.n++; if (r.result === "win") o.w++; }
+    const f = Object.entries(opp).sort((a, b) => b[1].n - a[1].n)[0];
+    const w = rows.filter(r => r.result === "win").length, l = rows.filter(r => r.result === "lose").length;
+    sum = { total: rows.length, wins: w, losses: l, draws: rows.length - w - l, fav_opponent: f?.[0], fav_n: f?.[1].n, fav_wins: f?.[1].w };
+  }
+  const total = Number(sum.total), w = Number(sum.wins), l = Number(sum.losses), dr = Number(sum.draws);
+  const shown = rows.slice(0, btShown), next = Math.min(BT_PAGE, total - shown.length);
   const row = r => {
     const [cls, txt] = r.result === "win" ? ["win", "VÝHRA"] : r.result === "lose" ? ["lose", "PROHRA"] : ["draw", "REMÍZA"];
     return `<div class="bt-row"><span class="rs ${cls}">${txt}</span>
       <span class="vs">vs ${tiktok(r.opponent, "@" + esc(r.opponent || "?"))}${r.opponent_nick && r.opponent_nick !== r.opponent ? ` <small>${esc(r.opponent_nick)}</small>` : ""}${r.cut_short ? ' <small>(předčasně)</small>' : ""}</span>
       <span class="sc">${fmt(r.our_score)} : ${fmt(r.their_score)}</span><span class="dt">${dayTime(r.started_at || r.ended_at)}</span></div>`;
   };
-  const html = `<div class="bt-sum"><span class="w">${w}× výhra</span><span class="l">${l}× prohra</span>${dr ? `<span class="dr">${dr}× remíza</span>` : ""}
-      <span><small>úspěšnost</small> ${Math.round(100 * w / rows.length)} %</span></div>
-    ${fav && fav[1].n > 1 ? `<div class="note">Nejčastější soupeř: @${esc(fav[0])} (${fav[1].n}× · ${fav[1].w} výher)</div>` : ""}
-    ${rows.slice(0, 8).map(row).join("")}
-    ${rows.length > 8 ? `<details><summary>Zobrazit všech ${rows.length} duelů</summary>${rows.slice(8).map(row).join("")}</details>` : ""}`;
+  const html = `<div class="bt-sum"><span class="w">${fmt(w)}× výhra</span><span class="l">${fmt(l)}× prohra</span>${dr ? `<span class="dr">${fmt(dr)}× remíza</span>` : ""}
+      <span><small>úspěšnost</small> ${Math.round(100 * w / Math.max(total, 1))} %</span></div>
+    ${sum.fav_opponent && sum.fav_n > 1 ? `<div class="note">Nejčastější soupeř: @${esc(sum.fav_opponent)} (${fmt(sum.fav_n)}× · ${fmt(sum.fav_wins)} výher)</div>` : ""}
+    ${shown.map(row).join("")}
+    ${total > 8 ? `<div class="more">${next > 0 && rows.length > btShown ? `<button type="button" id="btmore">Zobrazit dalších ${next}</button>` : ""}<span>Zobrazeno ${fmt(shown.length)} z ${fmt(total)} duelů</span></div>` : ""}`;
   $("#bt-note").textContent = (streamId || period === "last" ? "Duely v tomto vysílání" : periodLabel() + " – výsledky z pohledu Adél") + ".";
   box.hidden = false;
-  if (html !== btHtml) {
-    const open = !!box.querySelector("details")?.open;   // rozbalený seznam při obnově nezbalit
-    $("#bt-body").innerHTML = btHtml = html;
-    if (open) box.querySelector("details")?.setAttribute("open", "");
-  }
+  if (html !== btHtml) $("#bt-body").innerHTML = btHtml = html;
 }
 
 // ---------------------------------------------------------------- tmavý / světlý vzhled
@@ -1221,12 +1245,15 @@ async function loadBattles(args, my) {
   sync();
 })();
 
+let lastStreams = [], covFor = "";
 async function refresh() {
   try {
     const s = $("#streamer").value;
     if (!s) { showError("Zatím žádný sledovaný účet – spusť sběrač."); return; }
     localStorage.setItem("streamer", s);
-    const streams = await loadStreams();
+    const streams = lastStreams = await loadStreams();
+    const covKey = `${s}|${period}|${streamId}|${rangeVals()}`;
+    if (covKey !== covFor) { covFor = covKey; covShown = COV_PAGE; }   // jiný filtr → zase jen posledních 20
     renderCoverage(streams);
     renderMonitor(s, streams);
     renderNews();
@@ -1329,6 +1356,14 @@ $("#stream").addEventListener("change", e => {
   refresh();
 });
 $("#streamer").addEventListener("change", () => { streamId = ""; start = 0; shown = PAGE; shameFor = ""; videosFor = ""; cmtFor = ""; refresh(); });
+$("#bt").addEventListener("click", e => {
+  const b = e.target.closest("#btmore"); if (!b) return;
+  b.disabled = true; b.textContent = "Načítám…"; btShown += BT_PAGE; loadBattles(JSON.parse(btKey), seq);
+});
+$("#covlist").addEventListener("click", e => {
+  const b = e.target.closest("#covmore"); if (!b) return;
+  covShown += COV_PAGE; renderCoverage(lastStreams);
+});
 $("#more").addEventListener("click", async e => {
   const pg = e.target.closest("button[data-page]");
   if (pg && !pg.disabled) {                      // skok na stránku: jen jejích 25 dárců, posun na začátek tabulky

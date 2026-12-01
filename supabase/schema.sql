@@ -125,8 +125,7 @@ language sql stable security definer set search_path = public as $$
     left join gifts g on g.stream_id = st.id
     where st.streamer = lower(ltrim(p_streamer, '@'))
     group by st.id
-    order by st.started_at desc
-    limit 200;
+    order by st.started_at desc;      -- bez stropu (dřív 200 → po 200. vysílání chyběla starší ve výběru i v součtech)
 $$;
 
 -- p_period: all | 24h | today (od půlnoci českého času) | 7d | 30d | last (poslední vysílání)
@@ -1035,15 +1034,16 @@ begin
 end $$;
 
 -- Pro web: duely za období / vysílání (stejné filtry jako žebříček), nejnovější první
-create or replace function public.battle_history(
+-- Duely podle filtru webu: _battles = všechny řádky (pro souhrn), battle_history = nejnovější p_limit (seznam).
+drop function if exists public.battle_history(text, text, bigint, date, date);
+create or replace function public._battles(
     p_streamer  text,
     p_period    text   default 'all',
     p_stream_id bigint default null,
     p_from      date   default null,
     p_to        date   default null
 )
-returns table (stream_id bigint, started_at timestamptz, ended_at timestamptz, opponent text, opponent_nick text,
-               our_score bigint, their_score bigint, result text, cut_short boolean)
+returns setof public.battles
 language sql stable security definer set search_path = public as $$
     with params as (
         select lower(ltrim(p_streamer, '@')) as streamer,
@@ -1061,24 +1061,63 @@ language sql stable security definer set search_path = public as $$
                case when p_period = 'range' and p_to is not null
                     then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until
     )
-    select b.stream_id, b.started_at, b.ended_at, b.opponent, b.opponent_nick, b.our_score, b.their_score,
-           b.result, b.cut_short
+    select b.*
     from battles b, params p
     where b.streamer = p.streamer
       and (p.stream_id is null or b.stream_id = p.stream_id)
       and (p.stream_id is not null or p.since is null or b.ended_at >= p.since)
-      and (p.stream_id is not null or p.until is null or b.ended_at < p.until)
+      and (p.stream_id is not null or p.until is null or b.ended_at < p.until);
+$$;
+
+create or replace function public.battle_history(
+    p_streamer  text,
+    p_period    text   default 'all',
+    p_stream_id bigint default null,
+    p_from      date   default null,
+    p_to        date   default null,
+    p_limit     int    default 500
+)
+returns table (stream_id bigint, started_at timestamptz, ended_at timestamptz, opponent text, opponent_nick text,
+               our_score bigint, their_score bigint, result text, cut_short boolean)
+language sql stable security definer set search_path = public as $$
+    select b.stream_id, b.started_at, b.ended_at, b.opponent, b.opponent_nick, b.our_score, b.their_score,
+           b.result, b.cut_short
+    from _battles(p_streamer, p_period, p_stream_id, p_from, p_to) b
     order by b.ended_at desc
-    limit 500;
+    limit least(greatest(coalesce(p_limit, 500), 1), 5000);
+$$;
+
+-- Souhrn duelů ze všech řádků období (seznam je stránkovaný, souhrn nesmí být).
+create or replace function public.battle_summary(
+    p_streamer  text,
+    p_period    text   default 'all',
+    p_stream_id bigint default null,
+    p_from      date   default null,
+    p_to        date   default null
+)
+returns table (total bigint, wins bigint, losses bigint, draws bigint,
+               fav_opponent text, fav_n bigint, fav_wins bigint)
+language sql stable security definer set search_path = public as $$
+    with b as (select * from _battles(p_streamer, p_period, p_stream_id, p_from, p_to)),
+    fav as (select opponent, count(*) as n, count(*) filter (where result = 'win') as w
+            from b where opponent is not null
+            group by opponent order by count(*) desc, max(ended_at) desc limit 1)
+    select count(*), count(*) filter (where result = 'win'), count(*) filter (where result = 'lose'),
+           count(*) filter (where result not in ('win', 'lose') or result is null),
+           (select opponent from fav), (select n from fav), (select w from fav)
+    from b;
 $$;
 
 revoke all on function public._add_battle(jsonb)                  from public, anon, authenticated;
 revoke all on function public.add_battle(jsonb)                   from public, anon, authenticated;
 revoke all on function public.collector_add_battle(text, jsonb)   from public, anon, authenticated;
-revoke all on function public.battle_history(text, text, bigint, date, date) from public, anon, authenticated;
+revoke all on function public._battles(text, text, bigint, date, date) from public, anon, authenticated;
+revoke all on function public.battle_history(text, text, bigint, date, date, int) from public, anon, authenticated;
+revoke all on function public.battle_summary(text, text, bigint, date, date) from public, anon, authenticated;
 grant execute on function public.add_battle(jsonb)                to service_role;
 grant execute on function public.collector_add_battle(text, jsonb) to anon;
-grant execute on function public.battle_history(text, text, bigint, date, date) to anon, authenticated, service_role;
+grant execute on function public.battle_history(text, text, bigint, date, date, int) to anon, authenticated, service_role;
+grant execute on function public.battle_summary(text, text, bigint, date, date) to anon, authenticated, service_role;
 
 -- Archiv záznamů: videa z YouTube kanálu spárovaná s vysíláním (sběrač čte veřejný RSS kanálu podle data v názvu)
 create table if not exists public.stream_videos (
