@@ -753,13 +753,16 @@ class Pics:
                 out.append([s0, s1])
         return [(a, b) for a, b in out]
 
-    def write(self, folder: Path, end: float) -> Path | None:
-        """Vyrobí PNG pro každý stav a seznam pro concat demuxer; None, když není co kreslit."""
-        items = [it for it in self.items if it[1] > 0 and it[0] < end]
+    def write(self, folder: Path, end: float, upto: float | None = None) -> Path | None:
+        """Vyrobí PNG pro každý stav a seznam pro concat demuxer; None, když není co kreslit.
+        upto = délka výstupu: stavy po ní se nevyrábějí (1. 12.: klip na 48 s vyráběl obrázky komentářů na hodinu
+        dopředu), poslední stav jen vydrží do end."""
+        lim = min(end, upto) if upto else end
+        items = [it for it in self.items if it[1] > 0 and it[0] < lim]
         if not items:
             return None
         from PIL import Image
-        cuts = sorted({0.0, end, *(min(max(it[0], 0.0), end) for it in items), *(min(max(it[1], 0.0), end) for it in items)})
+        cuts = sorted({0.0, lim, *(min(max(it[0], 0.0), lim) for it in items), *(min(max(it[1], 0.0), lim) for it in items)})
         segs: list[list] = []                            # [od, do, klíč stavu]
         for a, b in zip(cuts, cuts[1:]):
             if b - a < 0.001:
@@ -769,17 +772,30 @@ class Pics:
                 segs[-1][1] = b
             else:
                 segs.append([a, b, state])
+        if segs and lim < end:
+            segs[-1][1] = end
         files: dict[tuple, str] = {}
         lookup = {(it[6], it[2], it[3], it[4]): it[5] for it in items}
+        todo: list[tuple[tuple, str]] = []
         for _, _, state in segs:
             if state in files:
                 continue
+            files[state] = f"{self.prefix}{len(files):05d}.png"
+            todo.append((state, files[state]))
+
+        def make(job: tuple[tuple, str]) -> None:
+            state, name = job
             img = Image.new("RGBA", (self.box[2], self.box[3]), (0, 0, 0, 0))
             for k in state:                              # seřazeno podle z (vrstvy), pak polohy
                 img.alpha_composite(lookup[k], (max(k[1], 0), max(k[2], 0)))
-            name = f"{self.prefix}{len(files):05d}.png"
             img.save(folder / name, compress_level=1)
-            files[state] = name
+
+        for state, _ in todo:                            # obrázky položek vyrobit předem (mají vlastní cache)
+            for k in state:
+                lookup[k].load()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max(1, min(8, os.cpu_count() or 2))) as ex:   # skládání a zlib uvolňují GIL
+            list(ex.map(make, todo))
         lst = folder / f"{self.prefix}.txt"
         lines = ["ffconcat version 1.0"]
         for a, b, state in segs:
@@ -1644,7 +1660,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         return cache[k]
 
     rows = [row(c) for c in comments]
-    steps = [(0.0, 1.0), (0.07, 0.45), (0.14, 0.12), (0.2, 0.0)]     # podíl zbývajícího posunu
+    steps = [(0.0, 1.0), (0.08, 0.35), (0.16, 0.0)]                 # podíl zbývajícího posunu
     for i, e in enumerate(comments):
         start = vt(e["t"])
         end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else vt(video_end)
@@ -1670,7 +1686,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                 yy = round(y + dy0 * part)
                 if s1 <= s0 or yy < 0 or yy + r["h"] > box_h:
                     continue                             # mimo panel (nahoře mizí, dole ještě nepřijel)
-                alpha = (0.35, 0.7, 1.0, 1.0)[k] if depth == 0 else 1.0
+                alpha = (0.4, 0.8, 1.0)[k] if depth == 0 else 1.0
                 ass.cm.image(s0, s1, px, top + yy, ("cm", j, alpha),
                              lambda r=r, alpha=alpha: _faded(render_cached(r), alpha))
             y -= gap
@@ -2599,20 +2615,20 @@ def main() -> None:
         layers: list[dict] = []
         idx = 1
         if ass.pics:
-            lst = ass.pics.write(Path(tmp), layer_end)
+            lst = ass.pics.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
             if lst:
                 cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                 layers.append({"idx": idx, "x": ass.pics.box[0], "y": ass.pics.box[1]})
                 idx += 1
         if ass.cm:                                       # panel komentářů (obrázky)
             cm_spans = ass.cm.spans(layer_end)
-            lst = ass.cm.write(Path(tmp), layer_end)
+            lst = ass.cm.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
             if lst:
                 cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                 layers.append({"idx": idx, "x": ass.cm.box[0], "y": ass.cm.box[1], "enable": cm_spans})
                 idx += 1
         fx_spans = ass.fx.spans(layer_end)
-        lst = ass.fx.write(Path(tmp), layer_end)
+        lst = ass.fx.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
         if lst:
             cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
             layers.append({"idx": idx, "x": 0, "y": 0, "enable": fx_spans})
