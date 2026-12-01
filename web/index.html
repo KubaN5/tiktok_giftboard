@@ -211,6 +211,10 @@
   .lp-chat .empty { padding:14px 4px; font-size:13px; }
   .cm { display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:13.5px; line-height:1.3; }
   .cm .who { display:block; color:var(--muted); font-weight:600; font-size:12.5px; overflow-wrap:anywhere; }
+  .cm .tt { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:900;
+    letter-spacing:.5px; line-height:15px; vertical-align:1px; text-shadow:none; }
+  .cm .tt.t1 { background:#F2C230; color:#8A6400; } .cm .tt.t2 { background:#CFD6DF; color:#5E6874; }
+  .cm .tt.t3 { background:#D9945A; color:#6E3D14; }
   .cm .txt { display:block; color:var(--fg); overflow-wrap:anywhere; }
   .lp-ochat { display:none; position:absolute; left:8px; right:58px; bottom:8px; z-index:1; margin:0; padding:0; list-style:none; pointer-events:none;
               -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 28%); mask-image:linear-gradient(to bottom, transparent 0, #000 28%); }
@@ -845,6 +849,7 @@ async function renderLive(s, streams) {
   $("#lp-link").href = link;
   $("#livebox").hidden = false;
   feedStart(s);
+  loadLiveTop(s);
   if (info.play_url === lpUrl) return;                 // už hraje (nebo to po chybách vzdal)
   lpDestroy(); lpUrl = info.play_url; lpFails = 0; lpMsg("");
   const gen = ++lpGen;
@@ -954,7 +959,18 @@ function feedApply(f, r, due) {
   }
 }
 function setHtml(f, key, el, html) { if (f.html[key] !== html) { el.innerHTML = f.html[key] = html; return true; } return false; }
-const commentHtml = c => `<li class="cm">${avS(c.av, c.nick || c.user)}<span><span class="who">${esc(c.nick || c.user || "")}</span><span class="txt">${esc(c.text || "")}</span></span></li>`;
+// štítek RICO / PONGO / CHARLEY u komentářů celkového top 3 (jako ve videu na YouTube)
+let liveTop = {}, liveTopAt = 0, liveTopFor = "";
+async function loadLiveTop(s) {
+  if (liveTopFor === s && Date.now() - liveTopAt < 60000) return;
+  liveTopAt = Date.now(); liveTopFor = s;
+  try {
+    const rows = await rpc("leaderboard", { p_streamer: s, p_period: "all", p_stream_id: null, p_limit: 3, p_search: null });
+    liveTop = Object.fromEntries((rows || []).slice(0, 3).map((r, i) => [String(r.user_id), i + 1]));
+  } catch (e) { console.warn(e); }
+}
+const titleTag = uid => { const r = liveTop[String(uid || "")]; return r ? ` <span class="tt t${r}">${TITLES[r]}</span>` : ""; };
+const commentHtml = c => `<li class="cm">${avS(c.av, c.nick || c.user)}<span><span class="who">${esc(c.nick || c.user || "")}${titleTag(c.uid)}</span><span class="txt">${esc(c.text || "")}</span></span></li>`;
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function battleHtml(f, due) {
   const b = f.battle;
