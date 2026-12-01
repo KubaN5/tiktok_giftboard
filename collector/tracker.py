@@ -63,6 +63,7 @@ log = logging.getLogger("collector")
 HEARTBEAT_EVERY = 30   # s; web považuje sběrač za offline po 2 min bez zprávy
 LIVE: set[str] = set()        # účty, jejichž LIVE právě sbíráme
 LIVE_NOTIFIED: set[str] = set()   # room_id vysílání, o kterém už šla zpráva na Telegram (znovupřipojení = žádná další)
+PARKED: dict[str, "Recorder"] = {}   # záznam po odpojení sběrače, čeká na znovupřipojení do stejného LIVE
 RECORDING: set[str] = set()   # účty, jejichž LIVE právě nahráváme
 AVATAR_REFRESH = 24 * 3600    # s; profilovku dárce obnovit nejvýš jednou za den (za běh sběrače)
 GIFT_IMAGE_REFRESH = 7 * 24 * 3600   # s; obrázek daru se skoro nemění – stačí jednou za běh / týden
@@ -595,6 +596,7 @@ class Recorder:
                  stream_id: int | None = None, store: "Store | None" = None):
         self.streamer, self.client, self.cfg = streamer, client, cfg
         self.stream_id, self.store = stream_id, store      # pro popis videa na YouTube (top dárci)
+        self.room_id = room_id
         self.proc: asyncio.subprocess.Process | None = None
         self.stopping = False
         self.parts: list[Path] = []
@@ -2013,6 +2015,40 @@ def payload_text(b: bytes, limit: int = 300) -> str:
     return " | ".join(r.strip() for r in runs if r.strip() and not r.strip().isdigit())[:limit]
 
 
+def resume_grace() -> float:
+    """RECORD_RESUME_GRACE (s, výchozí 300): jak dlouho po odpojení sběrače nechat záznam běžet a čekat na
+    znovupřipojení do stejného LIVE – pak se pokračuje ve stejném souboru a vznikne jedno video. 0 = vypnuto."""
+    try:
+        return max(float((os.getenv("RECORD_RESUME_GRACE") or "300").strip()), 0.0)
+    except ValueError:
+        return 300.0
+
+
+def park_recorder(streamer: str, rec: "Recorder") -> None:
+    """Po odpojení (ne konci LIVE) záznam neukončovat hned: ffmpeg nahrává dál z vlastního spojení. Když se sběrač
+    do resume_grace() s připojí do stejné místnosti, převezme ho (_on_connect); jinak se záznam dokončí.
+    1. 12.: odpojení po duelu → dva záznamy a dvě videa jednoho vysílání."""
+    old = PARKED.get(streamer)
+    if old is not None and old is not rec:
+        t = asyncio.create_task(old.stop())
+        BACKGROUND.add(t)
+        t.add_done_callback(BACKGROUND.discard)
+    PARKED[streamer] = rec
+    grace = resume_grace()
+    log.info("@%s: odpojeno – záznam nechávám běžet, %.0f s čekám na znovupřipojení", streamer, grace)
+
+    async def expire() -> None:
+        await asyncio.sleep(grace)
+        if PARKED.get(streamer) is rec:
+            del PARKED[streamer]
+            log.info("@%s: znovupřipojení se nekonalo – dokončuji záznam", streamer)
+            await rec.stop()
+
+    t = asyncio.create_task(expire())
+    BACKGROUND.add(t)
+    t.add_done_callback(BACKGROUND.discard)
+
+
 async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfig | None = None) -> None:
     from TikTokLive import TikTokLiveClient
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
@@ -2034,7 +2070,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
         # nahrávání (~80 s), mezitím se sběrač znovu připojil do stejné místnosti – finish pak sáhl na nový `state`,
         # uzavřel znovu otevřené vysílání (konec 09:06 místo 09:27) a vynuloval stream_id → další dary se zahazovaly.
         # Proto taky nejdřív uzavřít vysílání a teprve pak čekat na dokončení záznamu.
-        async def finish(*_, state=state):
+        async def finish(*args, state=state):
+            ended = any(isinstance(a, LiveEndEvent) for a in args)
             LIVE.discard(streamer)
             rec, state["rec"] = state["rec"], None
             sid, state["stream_id"] = state["stream_id"], None
@@ -2044,7 +2081,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.warning("@%s: nepodařilo se uzavřít vysílání: %s", streamer, ex)
             if rec is not None:
-                await rec.stop()
+                if ended or rec.task is None or rec.task.done() or resume_grace() <= 0:
+                    await rec.stop()
+                else:
+                    park_recorder(streamer, rec)
 
         try:
             live_now = await client.is_live()
@@ -2115,9 +2155,20 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
                 if rec_cfg and state["rec"] is None:
-                    state["rec"] = Recorder(streamer, client, rec_cfg, str(ev.room_id),
-                                            stream_id=state["stream_id"], store=store)
-                    state["rec"].start()
+                    old = PARKED.pop(streamer, None)
+                    if old is not None and old.room_id == str(ev.room_id) and old.task and not old.task.done():
+                        old.client, old.stream_id = client, state["stream_id"]   # stejné LIVE → stejný záznam
+                        state["rec"] = old
+                        log.info("@%s: znovu připojeno do stejného LIVE – pokračuji ve stejném záznamu (%s)",
+                                 streamer, old.base)
+                    else:
+                        if old is not None:                 # jiné LIVE → starý záznam dokončit na pozadí
+                            t = asyncio.create_task(old.stop())
+                            BACKGROUND.add(t)
+                            t.add_done_callback(BACKGROUND.discard)
+                        state["rec"] = Recorder(streamer, client, rec_cfg, str(ev.room_id),
+                                                stream_id=state["stream_id"], store=store)
+                        state["rec"].start()
 
             feed_on = env_feed()
 
@@ -2348,9 +2399,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             await finish()
             await asyncio.sleep(10)
         except asyncio.CancelledError:
-            rec = state["rec"]
-            if rec is not None and rec.proc is not None and rec.proc.returncode is None:
-                rec.proc.terminate()                 # .ts zůstane přehratelný i bez dokončení
+            for rec in (state["rec"], PARKED.pop(streamer, None)):
+                if rec is not None and rec.proc is not None and rec.proc.returncode is None:
+                    rec.proc.terminate()             # .ts zůstane přehratelný i bez dokončení
             raise
         except Exception as ex:  # TikTok občas změní API / sign server odmítne požadavek
             log.warning("@%s: %s: %s – zkusím znovu za %ss",
