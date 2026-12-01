@@ -2203,6 +2203,12 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 if not ours or not others:
                     log.info("@%s: duel %s – nepoznám strany, do historie se nezapíše", streamer, bid)
                     return
+                if not any(scores.values()):
+                    # 1. 12.: duel ve třech (Adél + 2 hosté) – TikTok skóre vůbec neposlal (všech 87 zpráv prázdných),
+                    # v historii pak byla falešná remíza 0:0. Bez jediného bodu výsledek neznáme → nezapisovat.
+                    b["saved"] = True
+                    log.info("@%s: duel %s – TikTok neposlal skóre, do historie se nezapíše", streamer, bid)
+                    return
                 opp = others[0]
                 our, their = scores.get(ours, 0), scores.get(opp, 0)
                 b["saved"] = True
