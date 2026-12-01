@@ -22,7 +22,7 @@ async def main(streamer: str, out_path: str) -> None:
     if not sid or not idc:
         sys.exit("Chybí TIKTOK_SESSIONID nebo TIKTOK_TARGET_IDC")
     # knihovna to bez výslovného souhlasu zablokuje (sessionid jde na podpisový server)
-    os.environ.setdefault("WHITELIST_AUTHENTICATED_SESSION_ID_HOST", "tiktok.eulerstream.com")
+    os.environ.setdefault("WHITELIST_AUTHENTICATED_SESSION_ID_HOST", "api.eulerstream.com")
     out = open(out_path, "a", encoding="utf-8")
     count = 0
 
