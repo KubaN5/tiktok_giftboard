@@ -869,6 +869,7 @@ class Ass:
         self.pics = Pics(geo.board, "pic") if geo.board else None   # profilovky v žebříčku vlevo
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
         self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
+        self.tl: Pics | None = None                      # ikonky na časové ose vysílání (🎁, ⚔️, 🏆)
         self.title_steps: list[tuple[float, list[str]]] = []
         self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
         self.users: dict[str, dict] = {}                 # uid → odznaky a fotka komentujícího (události „user“)
@@ -1779,17 +1780,36 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         w = cx - x0
         if w >= 1:
             ass.shape(t_from, t_to, x0, bar_y, rrect(max(w, bar_h), bar_h, bar_h / 2), "&H552CFE&", layer=3)
-    # duely: proužek nad osou od začátku do konce duelu (zelená výhra, červená prohra), objeví se při začátku
-    for d in ass.battle_results:
-        col = "&H5BC86B&" if d["won"] is True else ("&H5A5AE8&" if d["won"] is False else "&HAAAAAA&")
-        dx0, dx1 = xt(d["start"]), xt(d["finish"])
-        ass.shape(vt(d["start"]), forever, dx0, bar_y - 8, rrect(max(dx1 - dx0, 4), 5, 2.5), col, layer=4)
-    # velké dary: zlatá tečka na ose (s bílým okrajem), objeví se v čase daru
-    for t, coins in big:
-        r = 7 if coins < 1000 else 9
-        ass.shape(vt(t), forever, xt(t) - r, bar_y + bar_h / 2 - r, rrect(2 * r, 2 * r, r), "&HFFFFFF&", layer=5)
-        ass.shape(vt(t), forever, xt(t) - r + 2, bar_y + bar_h / 2 - r + 2, rrect(2 * r - 4, 2 * r - 4, r - 2),
-                  P_GOLD, layer=6)
+    # ikonky na ose (obrázky, vrstva ass.tl): velký dar 🎁, duel ⚔️ → po konci 🏆 výhra / ❌ prohra / 🤝 remíza
+    try:
+        icon_px = 26
+        ass.tl = Pics((x0 - icon_px, bar_y - icon_px - 2, bar_w + 2 * icon_px, icon_px + bar_h + 8), "tl")
+
+        def icon(ch: str, size: int):
+            from PIL import Image
+            f = rich_font(size / ASS_PX / 1.08)
+            im = Image.new("RGBA", (size + 8, size + 8), (0, 0, 0, 0))
+            f.draw(im, 2, round(size * 0.9), ch, (0, 0, 0, 255))
+            bb = im.getbbox()
+            return im.crop(bb) if bb else im
+
+        def put(t_from: float, t_to: float, t_axis: float, ch: str, size: int, z: int) -> None:
+            im = ass.tl._cache.get(("ic", ch, size)) or icon(ch, size)
+            ass.tl.image(t_from, t_to, xt(t_axis) - im.width / 2, bar_y + bar_h - im.height + 3,
+                         ("ic", ch, size), lambda im=im: im, z)
+
+        for d in ass.battle_results:
+            res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
+            put(vt(d["start"]), vt(d["finish"]), (d["start"] + d["finish"]) / 2, "⚔️", 22, 1)
+            put(vt(d["finish"]), forever, (d["start"] + d["finish"]) / 2, res, 22, 1)
+        for t, coins in big:
+            put(vt(t), forever, t, "🎁", 22 if coins < 1000 else 28, 2)
+    except Exception as ex:                              # bez písma s emoji: zlaté tečky (titulky)
+        print(f"Ikonky na časové ose nejdou ({type(ex).__name__}: {ex}) – kreslím tečky.")
+        ass.tl = None
+        for t, coins in big:
+            r = 7 if coins < 1000 else 9
+            ass.shape(vt(t), forever, xt(t) - r, bar_y + bar_h / 2 - r, rrect(2 * r, 2 * r, r), P_GOLD, layer=6)
     # uplynulý čas vysílání (po minutách)
     total_txt = fmt_hm(span)
     m0 = max(0, int((a - out0) // 60))
@@ -2661,6 +2681,12 @@ def main() -> None:
             if lst:
                 cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                 layers.append({"idx": idx, "x": ass.pics.box[0], "y": ass.pics.box[1]})
+                idx += 1
+        if ass.tl:                                       # ikonky na časové ose (malý pruh, mění se zřídka)
+            lst = ass.tl.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
+            if lst:
+                cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                layers.append({"idx": idx, "x": ass.tl.box[0], "y": ass.tl.box[1], "enable": ass.tl.spans(layer_end)})
                 idx += 1
         if ass.cm:                                       # panel komentářů (obrázky)
             cm_spans = ass.cm.spans(layer_end)
