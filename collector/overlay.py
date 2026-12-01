@@ -1695,6 +1695,13 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
 
 
+def _grey(im):
+    """Šedá verze obrázku (ikonky na časové ose, ke kterým se ve videu ještě nedošlo)."""
+    out = im.convert("LA").convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
 def _faded(im, alpha: float):
     if alpha >= 0.999:
         return im
@@ -1793,17 +1800,29 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             bb = im.getbbox()
             return im.crop(bb) if bb else im
 
-        def put(t_from: float, t_to: float, t_axis: float, ch: str, size: int, z: int) -> None:
-            im = ass.tl._cache.get(("ic", ch, size)) or icon(ch, size)
-            ass.tl.image(t_from, t_to, xt(t_axis) - im.width / 2, bar_y + bar_h - im.height + 3,
-                         ("ic", ch, size), lambda im=im: im, z)
+        icons: dict[tuple, object] = {}
 
+        def put(t_from: float, t_to: float, t_axis: float, ch: str, size: int, z: int, alpha: float = 1.0) -> None:
+            if t_to - t_from < 0.02:
+                return
+            if (ch, size) not in icons:
+                icons[(ch, size)] = icon(ch, size)
+            im = icons[(ch, size)]
+            ass.tl.image(t_from, t_to, xt(t_axis) - im.width / 2, bar_y + bar_h - im.height + 3,
+                         ("ic", ch, size, alpha), lambda im=im, alpha=alpha: _faded(_grey(im) if alpha < 1 else im, alpha), z)
+
+        # vše je na ose od začátku (jako kapitoly): co ještě nebylo, je poloprůhledné; výsledek duelu až po konci
+        early = -1.0
         for d in ass.battle_results:
             res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
-            put(vt(d["start"]), vt(d["finish"]), (d["start"] + d["finish"]) / 2, "⚔️", 22, 1)
-            put(vt(d["finish"]), forever, (d["start"] + d["finish"]) / 2, res, 22, 1)
+            mid = (d["start"] + d["finish"]) / 2
+            put(early, vt(d["start"]), mid, "⚔️", 22, 1, 0.55)
+            put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 22, 1)
+            put(vt(d["finish"]), forever, mid, res, 22, 1)
         for t, coins in big:
-            put(vt(t), forever, t, "🎁", 22 if coins < 1000 else 28, 2)
+            size = 22 if coins < 1000 else 28
+            put(early, vt(t), t, "🎁", size, 2, 0.55)
+            put(vt(t), forever, t, "🎁", size, 2)
     except Exception as ex:                              # bez písma s emoji: zlaté tečky (titulky)
         print(f"Ikonky na časové ose nejdou ({type(ex).__name__}: {ex}) – kreslím tečky.")
         ass.tl = None
