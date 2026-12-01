@@ -1741,7 +1741,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     record = int(rec.get("diamonds") or 0)
     y0 = py + 70
     x0, x1 = px + 24, px + pw - 24
-    bar_y, bar_h, bar_w = y0 + 50, 10, x1 - x0
+    bar_y, bar_h, bar_w = y0 + 58, 10, x1 - x0         # níž pod součtem – ikonky nad osou nesmí sahat k textu
     ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
     points: list[tuple[float, int]] = [(float("-inf"), 0)]
@@ -1808,7 +1808,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             if (ch, size) not in icons:
                 icons[(ch, size)] = icon(ch, size)
             im = icons[(ch, size)]
-            ass.tl.image(t_from, t_to, xt(t_axis) - im.width / 2, bar_y + bar_h - im.height + 3,
+            ass.tl.image(t_from, t_to, xt(t_axis) - im.width / 2, bar_y + bar_h / 2 - im.height * 0.62,
                          ("ic", ch, size, alpha), lambda im=im, alpha=alpha: _faded(_grey(im) if alpha < 1 else im, alpha), z)
 
         # vše je na ose od začátku (jako kapitoly): co ještě nebylo, je poloprůhledné; výsledek duelu až po konci
@@ -1816,11 +1816,11 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         for d in ass.battle_results:
             res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
             mid = (d["start"] + d["finish"]) / 2
-            put(early, vt(d["start"]), mid, "⚔️", 22, 1, 0.55)
-            put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 22, 1)
-            put(vt(d["finish"]), forever, mid, res, 22, 1)
+            put(early, vt(d["start"]), mid, "⚔️", 20, 1, 0.55)
+            put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 20, 1)
+            put(vt(d["finish"]), forever, mid, res, 20, 1)
         for t, coins in big:
-            size = 22 if coins < 1000 else 28
+            size = 20 if coins < 1000 else 24
             put(early, vt(t), t, "🎁", size, 2, 0.55)
             put(vt(t), forever, t, "🎁", size, 2)
     except Exception as ex:                              # bez písma s emoji: zlaté tečky (titulky)
