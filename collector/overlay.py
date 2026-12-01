@@ -872,6 +872,7 @@ class Ass:
         self.title_steps: list[tuple[float, list[str]]] = []
         self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
         self.users: dict[str, dict] = {}                 # uid → odznaky a fotka komentujícího (události „user“)
+        self.stream_span: tuple[float, float] | None = None   # začátek a konec celého vysílání (časová osa)
         self.moments: list[dict] = []                    # velké dary, nové tituly, rekord → oznámení uprostřed
         self.chapters: list[dict] = []                   # kapitoly pro YouTube {t, title, prio}
         self.stats: dict = {}                            # rekord, nováčci (od sběrače)
@@ -1724,19 +1725,20 @@ def fmt_day(iso: str | None) -> str:
 
 
 def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
-    """Pod hlavičkou panelu komentářů: kolik se dnes vybralo, lišta k rekordu vysílání a skóre duelů.
-    Když součet překoná rekord, lišta zezlátne a uprostřed videa se ukáže „NOVÝ REKORD“."""
+    """Pod hlavičkou panelu komentářů: kolik se zatím vybralo, časová osa vysílání (postupně se plní, objevují
+    se na ní duely a velké dary) a skóre duelů. Překonaný rekord vysílání → „NOVÝ REKORD“ uprostřed videa."""
     px, py, pw, _ = ass.geo.panel
     forever = vt(video_end) + OUTRO_LEN + 60
     rec = (ass.stats.get("record") or {}) if ass.stats else {}
     record = int(rec.get("diamonds") or 0)
     y0 = py + 70
     x0, x1 = px + 24, px + pw - 24
-    bar_y, bar_h, bar_w = y0 + 46, 14, x1 - x0
+    bar_y, bar_h, bar_w = y0 + 50, 10, x1 - x0
     ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
     points: list[tuple[float, int]] = [(float("-inf"), 0)]
     total = 0
+    big: list[tuple[float, int]] = []
     for e in gifts:
         if e.get("streak"):
             continue
@@ -1744,6 +1746,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if coins > 0:
             total += coins
             points.append((vt(e["t"]), total))
+            if coins >= BIG_GIFT:
+                big.append((e["t"], coins))
     broke_at = next((t for t, v in points if record and v > record), None)
     if broke_at is not None and broke_at > -1e8:
         ass.moments.append({"kind": "record", "t": broke_at, "record": record, "prio": 3})
@@ -1753,21 +1757,50 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         s1 = points[i + 1][0] if i + 1 < len(points) else end_all + OUTRO_LEN + 60
         if s1 - s0 < 0.02:
             continue
-        over = record and v > record
-        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Vybráno ve vysílání", 2)
+        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Aktuálně vybráno", 2)
         ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{P_GOLD}}}{num(v)}"
                                 rf"{{\b0\fs20\c{P_MUTED}}} {coins_word(v)} · {kc(v)}", 2)
-        if record:
-            frac = min(v / record, 1.0)
-            ass.shape(s0, s1, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), P_TRACK, layer=2)
-            if frac > 0:
-                fw = max(bar_h, round(bar_w * frac))
-                ass.shape(s0, s1, x0, bar_y, rrect(fw, bar_h, bar_h / 2), P_GOLD if over else "&H552CFE&", layer=3)
-            label = (rf"{{\b1\c{P_GOLD}}}NOVÝ REKORD!{{\b0\c{P_MUTED}}} (dřív {num(record)})" if over
-                     else f"rekord {num(record)}" + (f" · {fmt_day(rec.get('started_at'))}" if rec.get("started_at") else ""))
-        else:
-            label = "první vysílání se záznamem"
-        ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c{P_MUTED}}}{label}", 2)
+
+    # časová osa celého vysílání (i když se vyrábí jen jeden díl): od začátku po poslední událost
+    s_start, s_end = ass.stream_span if ass.stream_span else (video_end - 1, video_end)
+    span = max(s_end - s_start, 1.0)
+    out0 = vt(s_start)                                   # výstupní čas, kdy by osa byla na nule
+    xt = lambda t: x0 + bar_w * min(max((t - s_start) / span, 0.0), 1.0)
+    a, b = max(0.0, -1.0), end_all                       # kreslí se po celou délku výstupu
+    ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), P_TRACK, layer=2)
+    # výplň podle času ve vysílání: po 2 px (animovaný \clip libass kreslí chybně); nejvýš ~šířka/2 řádků
+    c0 = xt(s_start + (a - out0))
+    c1 = xt(s_start + (b - out0))
+    steps = max(1, int((c1 - c0) // 2))
+    for k in range(steps + 1):
+        cx = c0 + (c1 - c0) * k / steps
+        t_from = a + (b - a) * k / steps
+        t_to = a + (b - a) * (k + 1) / steps if k < steps else forever
+        w = cx - x0
+        if w >= 1:
+            ass.shape(t_from, t_to, x0, bar_y, rrect(max(w, bar_h), bar_h, bar_h / 2), "&H552CFE&", layer=3)
+    # duely: proužek nad osou od začátku do konce duelu (zelená výhra, červená prohra), objeví se při začátku
+    for d in ass.battle_results:
+        col = "&H5BC86B&" if d["won"] is True else ("&H5A5AE8&" if d["won"] is False else "&HAAAAAA&")
+        dx0, dx1 = xt(d["start"]), xt(d["finish"])
+        ass.shape(vt(d["start"]), forever, dx0, bar_y - 8, rrect(max(dx1 - dx0, 4), 5, 2.5), col, layer=4)
+    # velké dary: zlatá tečka na ose (s bílým okrajem), objeví se v čase daru
+    for t, coins in big:
+        r = 7 if coins < 1000 else 9
+        ass.shape(vt(t), forever, xt(t) - r, bar_y + bar_h / 2 - r, rrect(2 * r, 2 * r, r), "&HFFFFFF&", layer=5)
+        ass.shape(vt(t), forever, xt(t) - r + 2, bar_y + bar_h / 2 - r + 2, rrect(2 * r - 4, 2 * r - 4, r - 2),
+                  P_GOLD, layer=6)
+    # uplynulý čas vysílání (po minutách)
+    total_txt = fmt_hm(span)
+    m0 = max(0, int((a - out0) // 60))
+    m1 = int((b - out0) // 60) + 1
+    for m in range(m0, m1 + 1):
+        t0_, t1_ = out0 + m * 60, out0 + (m + 1) * 60
+        if t1_ <= a:
+            continue
+        ass.add(max(t0_, a), min(t1_, forever) if m < m1 else forever, "Text",
+                rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}"
+                rf"{fmt_hm(min(m * 60, span))} z {total_txt}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
     marks: list[tuple[float, str]] = []
@@ -1782,6 +1815,12 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     for i, (t, txt) in enumerate(marks):
         s1 = marks[i + 1][0] if i + 1 < len(marks) else forever
         ass.add(t, s1, "Text", rf"{{\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}}}{txt}", 2)
+
+
+def fmt_hm(sec: float) -> str:
+    """Délka jako 0:42 / 1:05 (hodiny:minuty)."""
+    m = int(max(sec, 0) // 60)
+    return f"{m // 60}:{m % 60:02d}"
 
 
 def take_slot(ass: Ass, want: float, dur: float, max_delay: float) -> float | None:
@@ -2369,6 +2408,9 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     ass.stats = stats or {}
     ass.new_ids = {str(x) for x in ass.stats.get("new") or []}
     gifts = [e for e in events if e.get("type") == "gift"]
+    ts = [e["t"] for e in events if isinstance(e.get("t"), (int, float))]
+    if ts:
+        ass.stream_span = (min(ts), max(ts))
     for e in events:                                     # odznaky a fotky komentujících (sběrač od 1. 12.)
         if e.get("type") == "user" and e.get("uid"):
             ass.users[str(e["uid"])] = e
