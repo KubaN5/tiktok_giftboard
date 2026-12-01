@@ -1840,7 +1840,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         early = -1.0
         for d in ass.battle_results:
             res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
-            mid = (d["start"] + d["finish"]) / 2
+            mid = d["finish"]                            # na konci duelu: čára k ikonce dojede přesně s výsledkem
             put(early, vt(d["start"]), mid, "⚔️", 20, 1, 0.55)
             put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 20, 1)
             put(vt(d["finish"]), forever, mid, res, 20, 1)
