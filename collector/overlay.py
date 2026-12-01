@@ -1428,7 +1428,9 @@ def parse_battles(events: list[dict]) -> list[dict]:
                        "combo": {}, "combo_end": {}, "anchors": {}}
                 battles.append(cur)
             cur["scores"].append((e["t"], dict(e["scores"])))
-    return battles
+    # 1. 12.: „solo match“ (Adél + 2 hosté) – TikTok webovému klientovi skóre neposílá („Update to the latest
+    # version … to view solo matches“); pruh by celý duel ukazoval 0 : 0 a na konci falešnou remízu → vynechat.
+    return [b for b in battles if any(v for _, sc in b["scores"] for v in sc.values()) or any(b["result"].values())]
 
 
 # Časové značky: záznam z TikToku umí uprostřed „resetovat hodiny“ (skok o dny, snímky bez pts, zvuk mírně
