@@ -2030,17 +2030,21 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             client.parse_error_ignorelist.append("HashtagNamespace")
         state: dict = {"stream_id": None, "rec": None, "owner": None, "battles": {}}
 
-        async def finish(*_):
+        # state=state: finish patří k TOMUTO připojení. 1. 12. doběhl finish z DisconnectEvent až po dokončení
+        # nahrávání (~80 s), mezitím se sběrač znovu připojil do stejné místnosti – finish pak sáhl na nový `state`,
+        # uzavřel znovu otevřené vysílání (konec 09:06 místo 09:27) a vynuloval stream_id → další dary se zahazovaly.
+        # Proto taky nejdřív uzavřít vysílání a teprve pak čekat na dokončení záznamu.
+        async def finish(*_, state=state):
             LIVE.discard(streamer)
             rec, state["rec"] = state["rec"], None
-            if rec is not None:
-                await rec.stop()
             sid, state["stream_id"] = state["stream_id"], None
             if sid is not None:
                 try:
                     await store.close_stream(sid)
                 except Exception as ex:
                     log.warning("@%s: nepodařilo se uzavřít vysílání: %s", streamer, ex)
+            if rec is not None:
+                await rec.stop()
 
         try:
             live_now = await client.is_live()
