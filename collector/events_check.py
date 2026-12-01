@@ -40,3 +40,16 @@ for g0, g1 in gaps:
     for e in sy:
         if g0 - 20 <= e["t"] <= g1 + 20 and e.get("method") not in noisy:
             print("  [%.0f s] %s" % (e["t"] - t0, json.dumps(e, ensure_ascii=False)[:400]))
+
+# duely: každá událost battle zkráceně (kvůli remízám 0:0 apod.)
+bt = [e for e in ev if e.get("type") in ("battle", "score")]
+print("\n--- duely (battle; score jen první a poslední pro každý battle_id) ---")
+seen = {}
+for e in bt:
+    if e["type"] == "score":
+        seen.setdefault(e.get("battle_id"), []).append(e)
+        continue
+    print("  [%.0f s] %s" % (e["t"] - t0, json.dumps(e, ensure_ascii=False)[:500]))
+for bid, sc in seen.items():
+    print("  score %s: %d× , první [%.0f s] %s" % (bid, len(sc), sc[0]["t"] - t0, json.dumps(sc[0], ensure_ascii=False)[:250]))
+    print("        poslední [%.0f s] %s" % (sc[-1]["t"] - t0, json.dumps(sc[-1], ensure_ascii=False)[:250]))
