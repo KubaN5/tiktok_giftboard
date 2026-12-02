@@ -485,6 +485,31 @@ class Store:
     def add_avatar(self, user_id: str, src: str | None) -> None:
         self.add_image("avatar", user_id, src)
 
+    async def sync_gift_images(self, client, room_id) -> None:
+        """Obrázky všech darů z nabídky TikToku (~900), které ještě v úložišti nemáme – nový nebo vzácný dar
+        (i ručně doplněný) pak má obrázek hned. Nejvýš jednou za 24 h; fronta se plní postupně (await put)."""
+        if self.token or time.time() - getattr(self, "_gift_sync_at", 0) < 86400:
+            return
+        self._gift_sync_at = time.time()
+        try:
+            data = await asyncio.wait_for(client.web.fetch_gift_list(room_id=str(room_id)), 30)
+            gifts = (data or {}).get("gifts") or ((data or {}).get("data") or {}).get("gifts") or []
+            have = {str(r["gift_id"]) for r in (await self._req(
+                "GET", "/gift_images", params={"select": "gift_id", "limit": "10000"})).json() or []}
+            todo = []
+            for g in gifts:
+                gid = str(g.get("id") or "")
+                urls = ((g.get("image") or {}).get("url_list") or (g.get("icon") or {}).get("url_list") or [])
+                if gid and gid not in have and urls:
+                    todo.append((gid, urls[0]))
+            log.info("Nabídka darů TikToku: %d darů, chybí obrázek u %d – doplňuji na pozadí", len(gifts), len(todo))
+            for gid, url in todo:
+                self.image_done[("gift", gid)] = time.time()
+                await self.image_q.put(("gift", gid, url))
+        except Exception as ex:
+            log.warning("Nabídku darů TikToku se nepodařilo načíst: %s: %s", type(ex).__name__, ex)
+            self._gift_sync_at = time.time() - 86400 + 3600    # další pokus za hodinu
+
     async def image_worker(self) -> None:
         """Na pozadí stáhne obrázek z TikToku a uloží ho do Supabase (<bucket>/<klíč>) – odkazy TikToku
         po čase vyprší, uložená kopie ne. Selhání nevadí: zkusí se znovu při dalším daru (za 10 min+)."""
@@ -2363,6 +2388,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 continue
 
             async def room_start(stream_id: int) -> None:
+                if client.room_id:                          # obrázky všech darů z nabídky (1× za 24 h)
+                    task = asyncio.create_task(store.sync_gift_images(client, client.room_id))
+                    BACKGROUND.add(task)
+                    task.add_done_callback(BACKGROUND.discard)
                 try:
                     info = await fetch_room_info_any(client, streamer)
                 except Exception as ex:
