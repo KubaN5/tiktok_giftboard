@@ -2017,37 +2017,68 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         windows.append((s0, s1))
         cap = {"win": "VÝHRA!", "lose": "PROHRA", "draw": "REMÍZA"}[res]
         fade = r"\fad(250,250)"
-        if _L:   # světlá karta s výrazným barevným rámem a krátkým zábleskem při spuštění
-            accent = {"win": "&H00B7FF&", "lose": "&HB4764A&", "draw": "&H9A9690&"}[res]       # zlatá / modrá / šedá
-            cap_col = {"win": "&H0089C2&", "lose": "&H8A5A2E&", "draw": P_MUTED}[res]
-            card_fill, sep_col, sub_col = "&HFFFFFF&", P_TEXT, P_MUTED
-            ass.shape(s0, s1, px - 5, py - 5, rrect(pw + 10, ph + 10, 20), accent, layer=10, extra=fade)
-            ass.shape(s0, s1, px + 3, py + 3, rrect(pw - 6, ph - 6, 14), card_fill, layer=10, extra=fade)
-            ass.shape(s0, s0 + 0.55, px + 3, py + 3, rrect(pw - 6, ph - 6, 14), accent, "&H60&", layer=10,
-                      extra=r"\fad(0,450)")       # záblesk barvou výsledku
-        else:
-            cap_col = GOLD if res == "win" else "&HDDDDDD&"
-            sep_col, sub_col = "&HFFFFFF&", "&HAAAAAA&"
-            ass.shape(s0, s1, px, py, rrect(pw, ph, 16), "&H3A3A3A&", layer=10, extra=fade)
-            ass.shape(s0, s1, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), "&H221E1E&", layer=10, extra=fade)
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + 62})\b1\i1\fs68\c{cap_col}{fade}"
-                                rf"\fscx60\fscy60\t(0,250,\fscx110\fscy110)\t(250,450,\fscx100\fscy100)}}{cap}", 11)
+        # 2. 12.: přepracovaná karta – barevná hlavička s výsledkem (písmo Anton, odlesk), skóre ve dvou sloupcích
+        # se jmény, obrázek se zaoblenými rohy a stínem, patička s vysíláním
+        accent, deep = {"win": ("&H00B8FF&", "&H0086E0&"), "lose": ("&H805A3D&", "&H62412B&"),
+                        "draw": ("&H988F8A&", "&H79706B&")}[res]          # #FFB800 / #3D5A80 / #8A8F98
+        cx, hb = px + pw // 2, 196                       # střed, výška hlavičky
+        ass.shape(s0, s1, px, py + 8, rrect(pw, ph, 22), "&H000000&", "&HC0&" if _L else "&H60&", layer=9,
+                  extra=r"\blur14" + fade)               # měkký stín pod kartou
+        ass.shape(s0, s1, px, py, rrect(pw, ph, 22), P_BORDER, layer=10, extra=fade)
+        ass.shape(s0, s1, px + 1, py + 1, rrect(pw - 2, ph - 2, 21), P_FILL, layer=10, extra=fade)
+        clip = rf"\clip({px},{py},{px + pw},{py + hb})"
+        ass.shape(s0, s1, px, py, rrect(pw, hb + 40, 22), accent, layer=10, extra=clip + fade)
+        steps = 12                                       # přechod do tmavší barvy dole (pruhy s rostoucím krytím)
+        for k in range(steps):
+            ass.shape(s0, s1, px, py + round(hb * k / steps), rect(pw, hb - round(hb * k / steps)), deep,
+                      f"&H{255 - round(150 / steps):02X}&", layer=10, extra=clip + fade)
+        sheen = f"m 0 0 l 70 0 l 10 {hb} l -60 {hb}"      # odlesk přejede přes hlavičku
+        ass.add(s0, s0 + 1.4, "Shape", rf"{{\an7\move({px - 140},{py},{px + pw + 80},{py},250,1100)\p1\bord0\shad0"
+                                       rf"\c&HFFFFFF&\1a&H90&\blur6{clip}}}{sheen}", 10)
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 44})\b1\fs17\fsp4\c&HFFFFFF&\1a&H38&{fade}}}VÝSLEDEK DUELU", 11)
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 108})\fn{ALERT_FONT}\fs92\fsp3\c&HFFFFFF&"
+                                rf"\shad3\4c{deep}\4a&H40&{fade}\fscx60\fscy60\t(0,250,\fscx108\fscy108)"
+                                rf"\t(250,450,\fscx100\fscy100)}}{cap}", 11)
+        if res == "win":                                 # třpytky kolem nápisu
+            star = "m 0 -14 b 2 -3 3 -2 14 0 b 3 2 2 3 0 14 b -2 3 -3 2 -14 0 b -3 -2 -2 -3 0 -14"
+            for k, (dx, dy, sc) in enumerate(((-170, -38, 100), (168, -30, 70), (-150, 40, 60), (176, 44, 90), (128, -62, 50))):
+                d0 = 300 + 220 * k
+                ass.add(s0, s1, "Shape", rf"{{\an7\pos({cx + dx},{py + 118 + dy})\p1\bord0\shad0\c&HFFFFFF&"
+                                         rf"\fscx{sc}\fscy{sc}\alpha&HFF&\t({d0},{d0 + 250},\alpha&H00&)"
+                                         rf"\t({d0 + 600},{d0 + 1200},\alpha&H70&){fade}}}{star}", 11)
+        # skóre: Adél | VS | soupeř
         mine, other = b["final"]
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + 118})\b1\fs34{fade}}}"
-                                rf"{{\c&H552CFE&}}{num(mine)}{{\c{sep_col}}} : {{\c&HF6B34F&}}{num(other)}", 11)
-        if b.get("opp"):
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({px + pw // 2},{py + ph - 34})\fs24\c{sub_col}{fade}}}"
-                                    rf"duel s @{clean(b['opp'], 28)}", 11)
+        y0 = py + hb
+        cols = ((px + round(pw * 0.26), "ADÉL", mine, "&H552CFE&"),
+                (px + round(pw * 0.74), "@" + clean(b.get("opp") or "soupeř", 28), other, "&HF6B34F&"))
+        best = max(mine, other)
+        for x, label, val, col in cols:
+            while text_w(label, 17, True) > pw * 0.42 and len(label) > 4:
+                label = label[:-2] + "…" if not label.endswith("…") else label[:-2] + "…"
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({x},{y0 + 34})\b1\fs17\c{P_MUTED}{fade}}}{label}", 11)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({x},{y0 + 82})\b1\fs52\c{col}{fade}}}{num(val)}", 11)
+            if val == best and mine != other:            # vítěz má pod číslem proužek
+                ass.shape(s0, s1, x - 30, y0 + 114, rrect(60, 5, 2.5), col, layer=11, extra=fade)
+        ass.shape(s0, s1, cx - 21, y0 + 61, rrect(42, 42, 21), P_LINE, layer=11, extra=fade)
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{y0 + 82})\b1\fs16\c{P_MUTED}{fade}}}VS", 12)
+        ass.shape(s0, s1, px + 24, y0 + 140, rect(pw - 48, 2), P_LINE, layer=11, extra=fade)
+        # patička
+        no = (ass.stats or {}).get("stream_no")
+        foot = "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 34})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
         if not decks.get(res):
             decks[res] = rng.sample(ass.assets[res], len(ass.assets[res]))
         pick = decks[res].pop()
         size = asset_size(pick)
         if not size:
             continue
-        bx, by, bw, bh = px + 20, py + 150, pw - 40, ph - 150 - 70
+        bx, by, bw, bh = px + 28, py + 196 + 168, pw - 56, ph - 196 - 168 - 74
         k = min(bw / size[0], bh / size[1])
         dw, dh = even(size[0] * k), even(size[1] * k)
-        ass.asset_spans.setdefault(pick, []).append((s0 + 0.15, s1 - 0.15, bx + (bw - dw) // 2, by + (bh - dh) // 2, dw, dh))
+        ix, iy = bx + (bw - dw) // 2, by + (bh - dh) // 2
+        ass.shape(s0, s1, ix, iy + 6, rrect(dw, dh, 16), "&H000000&", "&HB0&" if _L else "&H50&", layer=11,
+                  extra=r"\blur10" + fade)               # stín pod obrázkem
+        ass.asset_spans.setdefault(pick, []).append((s0 + 0.15, s1 - 0.15, ix, iy, dw, dh))
     if ass.pics:
         ass.pics.cut(windows)                            # profilovky žebříčku pod kartou schovat
 
@@ -2568,7 +2599,13 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     for j, L in enumerate(layers):
         src = f"[{L['idx']}:v]"
         if L.get("scale"):
-            parts.append(f"{src}scale={L['scale'][0]}:{L['scale'][1]},format=rgba[l{j}]")
+            rr = L.get("radius", 0)
+            rnd = ""
+            if rr:                                       # zaoblené rohy (alfa mimo čtvrtkruhy v rozích = 0)
+                ex, ey = f"max(abs(X-W/2)-(W/2-{rr})\\,0)", f"max(abs(Y-H/2)-(H/2-{rr})\\,0)"
+                rnd = (f",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)'"
+                       f":a='alpha(X\\,Y)*lte(hypot({ex}\\,{ey})\\,{rr})'")
+            parts.append(f"{src}scale={L['scale'][0]}:{L['scale'][1]},format=rgba{rnd}[l{j}]")
             src = f"[l{j}]"
         en = f":enable='{spans(L['enable'])}'" if L.get("enable") else ""
         last = j == len(layers) - 1
@@ -2767,7 +2804,8 @@ def main() -> None:
         for path, spans_ in ass.asset_spans.items():     # obrázek / GIF Adél po duelu (přes kartu s výsledkem)
             for s0, s1, x, y, dw, dh in spans_:          # každé okno vlastní vstup – video vždy od začátku
                 cmd += asset_input(path, s0, s1 - s0)
-                layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True})
+                layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True,
+                               "radius": 16})
                 idx += 1
         cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro, lead=v_lead), "-map", "[out]"]
         if a.frame is not None:
