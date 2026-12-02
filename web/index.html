@@ -185,6 +185,7 @@
   .tl { position:relative; height:8px; border-radius:4px; background:#2f8f5b; margin:6px 0 4px; overflow:hidden; }
   .tl span { position:absolute; top:0; bottom:0; background:#ff4d4d; min-width:2px; }
   .cov .gaps { color:var(--muted); font-size:13px; }
+  .cov .gaps.filled { color:#3fbf6f; margin-top:2px; } :root[data-theme="light"] .cov .gaps.filled { color:#15803d; }
   /* žlutá mince (vlastní kresba, bez loga TikToku) */
   .coin { display:inline-block; position:relative; width:1em; height:1em; border-radius:50%; vertical-align:-0.14em;
           background:radial-gradient(circle at 35% 30%, #fff6b0 0, #ffd84a 40%, #f5b400 100%); box-shadow:inset 0 0 0 .08em #e09a00; }
@@ -551,7 +552,8 @@ function covRow(c) {
     : '<span class="ok">✓ bez výpadku</span>';
   return `<div class="row"><div class="head"><span>${day} ${hm(c.started_at)}–${end} · ${dur(c.total_seconds)}</span>${state}</div>
     <div class="tl">${marks}</div>
-    ${c.gaps?.length ? `<div class="gaps">Výpadky: ${c.gaps.map(gapText).join(", ")}</div>` : ""}</div>`;
+    ${c.gaps?.length ? `<div class="gaps">Výpadky: ${c.gaps.map(gapText).join(", ")}</div>` : ""}
+    ${c.missing_seconds && FILLED[c.stream_id] ? `<div class="gaps filled">✅ Dary z výpadku jsou doplněné ručně (${esc(FILLED[c.stream_id])}).</div>` : ""}</div>`;
 }
 
 const COV_PAGE = 20;
