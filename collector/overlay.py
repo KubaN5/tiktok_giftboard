@@ -2194,8 +2194,11 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         ass.shape(s0, s1, px + 24, y0 + 140, rect(pw - 48, 2), P_LINE, layer=11, extra=fade)
         # patička
         no = (ass.stats or {}).get("stream_no")
-        foot = ("Duel ukončen předčasně · " if b.get("cut") else "") + "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 34})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
+        foot = "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 30})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
+        if b.get("cut"):                                 # předčasný konec: vlastní řádek nad patičkou (nevejde se vedle)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 54})\b1\fs16\fsp1\c{accent}{fade}}}"
+                                    "Duel ukončen předčasně", 11)
         bx, by, bw, bh = px + 28, py + 196 + 168, pw - 56, ph - 196 - 168 - 74
         k = min(bw / size[0], bh / size[1])
         dw, dh = even(size[0] * k), even(size[1] * k)
@@ -2234,6 +2237,11 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     cw, ch = ass.geo.cw, ass.geo.ch
     end = start + OUTRO_LEN
     ass.chapters.append({"t": start, "title": "Závěr – top dárci vysílání", "prio": 4})
+    # 2. 12.: obrázkové vrstvy (komentáře, ikonky na ose, profilovky, nálepky) se skládají přes titulky → bez
+    # vyříznutí prosvítaly přes závěrečnou kartu; od začátku karty pryč
+    for layer in (ass.pics, ass.tl, ass.cm, ass.fx):
+        if layer is not None and hasattr(layer, "cut"):
+            layer.cut([(start, start + 10 ** 6)])
     fade = lambda d: rf"\fad({d},400)"
     ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H120F0F&", "&H00&", layer=20, extra=r"\fad(500,0)")
     cx = cw // 2
