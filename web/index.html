@@ -876,25 +876,58 @@ async function openComments(uid, back = false) {
 
 // ---------------------------------------------------------------- Kontrola s TikLeap (2. 12.; obnova á 60 s)
 // Den TikLeap končí ve 23:00 (počítá databáze). Tolerance: ✅ do 2 % nebo do 50 coinů.
-let tlAt = 0, tlFor = "", tlHtml = "", tlOpen = false;
+// Poznámka pod souhrnem počítá jen ověřené dny ve zvoleném období / vysílání (sekce dole ukazuje všechny).
+let tlAt = 0, tlFor = "", tlHtml = "", tlOpen = false, tlRows = [];
 document.addEventListener("toggle", e => { if (e.target.matches?.("details.tl-days")) tlOpen = e.target.open; }, true);
 const tlOk = (ours, tl) => Math.abs(ours - tl) <= 50 || (tl > 0 && Math.abs(ours - tl) / tl <= 0.02);
 const tlPct = (ours, tl) => (tl ? Math.abs(ours - tl) / tl * 100 : 0).toLocaleString("cs-CZ", { maximumFractionDigits: 1 });
-async function loadTikleap(s) {
-  if (s === tlFor && Date.now() - tlAt < 60000) return;
+const tlDay = ms => new Date(ms + 2 * 36e5).toISOString().slice(0, 10);     // den TikLeap (UTC+2) pro čas v ms
+const tlDayStart = d => Date.parse(d + "T00:00:00+02:00");
+const daysWord = n => n === 1 ? "den" : n > 1 && n < 5 ? "dny" : "dní";
+function tlNote(streams) {
+  const note = $("#tlnote");
+  if (!tlRows.length) { note.hidden = true; return; }
+  const id = streamId ? Number(streamId) : (period === "last" && streams && streams[0] ? streams[0].id : null);
+  const st = id && streams ? streams.find(x => x.id === id) : null;
+  let rows, scope;
+  if (st) {                                             // dny TikLeap, přes které vysílání běželo
+    const d0 = tlDay(new Date(st.started_at).getTime()), d1 = tlDay(st.ended_at ? new Date(st.ended_at).getTime() : Date.now());
+    rows = tlRows.filter(r => r.day >= d0 && r.day <= d1);
+    scope = d0 === d1 ? "den tohoto vysílání" : "dny tohoto vysílání";
+  } else if (period === "all" || (period === "range" && !rangeVals()[0] && !rangeVals()[1])) {
+    rows = tlRows;
+    scope = `${rows.length === 1 ? "" : "všech "}${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním`;
+  } else {
+    const [f, t] = period === "range" ? rangeVals() : period === "today" ? [ymd(new Date()), ymd(new Date())] : [null, null];
+    const since = periodSince();
+    rows = period === "range" || period === "today"   // Od–do / Dnes: dny tak, jak je píše TikLeap
+      ? tlRows.filter(r => (!f || r.day >= f) && (!t || r.day <= t))
+      : tlRows.filter(r => since === null || tlDayStart(r.day) + 864e5 > since);   // 24 h / 7 / 30 dní: den zasahuje do období
+    scope = `${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním (${periodLabel().toLowerCase()})`;
+  }
+  if (!rows.length) {
+    note.innerHTML = `<b>ℹ️ Kontrola s TikLeap:</b> ${st ? "tohle vysílání" : "vybrané období"} zatím není ověřené – číslo z TikLeap se zadává každé ráno za předchozí den`;
+    note.hidden = false;
+    return;
+  }
+  const so = rows.reduce((a, r) => a + r.ours, 0), stl = rows.reduce((a, r) => a + r.tikleap, 0);
+  const bad = rows.filter(r => !tlOk(r.ours, r.tikleap)).length;
+  note.innerHTML = bad
+    ? `<b class="bad">⚠️ Kontrola s TikLeap:</b> ${fmt(bad)} ${daysWord(bad)} s rozdílem – ${scope} → podrobnosti`
+    : `<b class="ok">✅ Ověřeno s TikLeap:</b> ${scope}, rozdíl ${tlPct(so, stl)} %`;
+  note.hidden = false;
+}
+async function loadTikleap(s, streams) {
+  if (s === tlFor && Date.now() - tlAt < 60000) return tlNote(streams);
   tlAt = Date.now(); tlFor = s;
   let rows;
   try { rows = await rpc("tikleap_checks", { p_streamer: s, p_limit: 400 }); } catch (e) { rows = []; }
-  const note = $("#tlnote"), box = $("#tl");
-  if (!rows || !rows.length) { note.hidden = box.hidden = true; return; }
-  rows = rows.map(r => ({ ...r, ours: Number(r.ours), tikleap: Number(r.tikleap) }));
-  const last = rows.slice(0, 7), bad = rows.filter(r => !tlOk(r.ours, r.tikleap));
-  const so = last.reduce((a, r) => a + r.ours, 0), st = last.reduce((a, r) => a + r.tikleap, 0);
-  const badLast = last.filter(r => !tlOk(r.ours, r.tikleap)).length;
-  note.innerHTML = badLast
-    ? `<b class="bad">⚠️ Kontrola s TikLeap:</b> ${fmt(badLast)} ${badLast === 1 ? "den" : badLast < 5 ? "dny" : "dní"} s rozdílem z posledních ${fmt(last.length)} → podrobnosti`
-    : `<b class="ok">✅ Ověřeno s TikLeap:</b> posledních ${fmt(last.length)} ${last.length === 1 ? "den" : last.length < 5 ? "dny" : "dní"} s vysíláním, rozdíl ${tlPct(so, st)} %`;
-  note.hidden = false;
+  const box = $("#tl");
+  tlRows = (rows || []).map(r => ({ ...r, ours: Number(r.ours), tikleap: Number(r.tikleap) }));
+  tlNote(streams);
+  if (!tlRows.length) { box.hidden = true; return; }
+  rows = tlRows;
+  const bad = rows.filter(r => !tlOk(r.ours, r.tikleap));
   const url = `https://www.tikleap.com/profile/${encodeURIComponent(s)}`;
   const row = r => {
     const d = r.ours - r.tikleap, ok = tlOk(r.ours, r.tikleap);
@@ -1111,7 +1144,7 @@ async function refresh() {
     if (rowsHtml !== rowsCache) $("#rows").innerHTML = rowsCache = rowsHtml;   // beze změny nepřekreslovat (fotky neblikají)
     renderPodium(rows);
     loadShame(s);
-    loadTikleap(s);
+    loadTikleap(s, streams);
     renderVideo(streams);
     loadBattles(args, my);
     const more = $("#more");
