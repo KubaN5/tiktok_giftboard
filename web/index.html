@@ -69,6 +69,7 @@
                  font:inherit; }
   main { max-width:900px; margin:auto; padding:8px 20px 40px; }
   .stats { display:flex; gap:10px; margin:12px 0; flex-wrap:wrap; }
+  .since { margin:10px 0 -6px; font-size:12.5px; color:var(--muted); }
   .stat { flex:1 1 130px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }   /* roztáhnou se na celou šířku */
   .stat b { display:block; font-size:20px; }
   .stat small { color:var(--muted); }
@@ -348,6 +349,7 @@
   </div>
 </header>
 <main>
+  <p class="since" id="since" hidden>Data sbíráme od <b>24. 11. 2026</b></p>
   <div class="stats">
     <div class="stat"><small><i class="coin" aria-hidden="true"></i> Coinů</small><b id="s-d">0</b></div>
     <div class="stat" title="Odhad: tvůrce dostane zhruba polovinu ceny daru (~0,005 USD za coin), před daní a poplatky"><small>Výdělek ≈</small><b id="s-k">0 Kč</b></div>
@@ -492,6 +494,7 @@ async function loadStreams() {
 
 // Výpadky sběru podle filtru: konkrétní / poslední vysílání = detail jednoho vysílání,
 // 24 h / 7 dní / 30 dní / Celkem = souhrn za období + jen vysílání s výpadkem (ostatní sbalená)
+const DATA_FROM = new Date(2026, 10, 24).getTime();   // začátek sběru dat (24. 11. 2026, místní čas)
 const PERIOD_MS = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
 // začátek zvoleného období (ms) – „Dnes“ od půlnoci místního času; null = bez omezení
 // Vlastní období Od–do (dny včetně, místní čas); hodnoty ve tvaru RRRR-MM-DD z <input type="date">
@@ -618,7 +621,6 @@ const CHANGES = [
   ["29. 11.", "Komentáře dárců – odkaz 💬 u dárce v žebříčku"],
   ["29. 11.", "Detail dárce po kliknutí, profilovky, posun v žebříčku a štítek NOVÁČEK"],
   ["29. 11.", "Světlý vzhled – přepínač vpravo nahoře"],
-  ["25. 11.", "Živé vysílání přímo na webu (filtr Poslední LIVE)"],
 ];
 let newsAll = false;
 function renderNews() {
@@ -984,6 +986,9 @@ async function refresh() {
     renderCoverage(streams);
     renderMonitor(s, streams);
     renderNews();
+    // „Data sbíráme od 24. 11.“ nad souhrnem, jen když zvolené období začíná dřív (Celkem, 30 dní do 24. 12.)
+    const from0 = periodSince();
+    $("#since").hidden = !!streamId || period === "last" || (from0 !== null && from0 >= DATA_FROM);
     const live = streams.some(x => !x.ended_at);
     $("#who").innerHTML = "@" + esc(s) + (live ? '<span class="live">LIVE</span>' : "");
     const my = ++seq;      // starší odpověď (pomalá síť) nesmí přepsat novější
