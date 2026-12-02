@@ -120,8 +120,9 @@ def norm(username: str) -> str:
 
 
 def env_feed() -> bool:
-    """LIVE_FEED: posílat komentáře / dary / duely pro přehrávač na webu (výchozí zapnuto)."""
-    return (os.getenv("LIVE_FEED") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
+    """LIVE_FEED: posílat komentáře / dary / duely pro přehrávač na webu. Výchozí vypnuto – přehrávač LIVE byl
+    z webu 2. 12. odebrán (nikdo se nedíval); LIVE_FEED=1 zapne (tabulka live_feed v databázi zůstává)."""
+    return (os.getenv("LIVE_FEED") or "0").strip().lower() not in ("0", "off", "no", "ne", "false")
 
 
 def env_on(name: str) -> bool:
@@ -2383,7 +2384,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                                         "display_id": owner.get("display_id") or streamer,
                                                         "nick": owner.get("nickname") or ""})
                 # video pro web: výchozí hd (540p) šetří data divákům; WEB_QUALITY=off přehrávač vypne
-                quality = (os.getenv("WEB_QUALITY") or "hd").strip().lower()
+                quality = (os.getenv("WEB_QUALITY") or "off").strip().lower()   # přehrávač z webu odebrán 2. 12.
                 if quality in ("0", "off", "ne", "no"):
                     return
                 url = pick_stream_url(info, quality if quality in QUALITIES else "hd")
@@ -2812,7 +2813,7 @@ async def run(usernames: list[str], interval: int) -> None:
     name = token_name or (os.getenv("COLLECTOR_NAME") or socket.gethostname() or "sběrač").strip()[:60]
     feed = [store.feed_writer()] if env_feed() else []
     if not feed:
-        log.info("Živé dění pro web (komentáře, dary, duely) vypnuto (LIVE_FEED=0)")
+        log.debug("Živé dění pro web (komentáře, dary, duely) vypnuto (LIVE_FEED=0)")
     async def resume_later() -> None:                    # nedokončené nahrávání z minula (restart, pád)
         await asyncio.sleep(30)
         try:
