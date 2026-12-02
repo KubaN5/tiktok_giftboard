@@ -1417,3 +1417,55 @@ end;
 $$;
 revoke all on function public.rename_streamer(text, text) from public, anon, authenticated;
 grant execute on function public.rename_streamer(text, text) to service_role;
+-- ---------------------------------------------------------------- kontrola s TikLeap (2. 12. 2026)
+-- Každé ráno se sběrač na Telegramu zeptá Jakuba, kolik ukazuje TikLeap za předchozí den; odpověď se uloží sem.
+-- Den TikLeap (TikTok) končí ve 23:00 našeho času (zimní čas) = půlnoc UTC+2 → okno dne je v pásmu 'Etc/GMT-2'.
+create table if not exists public.tikleap_checks (
+    streamer    text        not null,
+    day         date        not null,                 -- den podle TikLeap (TikToku)
+    tikleap     bigint,                               -- diamanty (= coiny) podle TikLeap
+    asked_at    timestamptz,                          -- kdy se sběrač zeptal na Telegramu
+    answered_at timestamptz,
+    note        text,                                 -- vysvětlení rozdílu (např. výpadek)
+    primary key (streamer, day)
+);
+alter table public.tikleap_checks enable row level security;
+grant select, insert, update on public.tikleap_checks to service_role;
+
+-- coiny podle nás v okně dne TikLeap
+create or replace function public._tikleap_ours(p_streamer text, p_day date)
+returns bigint language sql stable security definer set search_path = public as $$
+    select coalesce(sum(diamonds), 0)::bigint from gifts
+    where streamer = lower(ltrim(p_streamer, '@'))
+      and ts >= p_day::timestamp at time zone 'Etc/GMT-2'
+      and ts <  (p_day + 1)::timestamp at time zone 'Etc/GMT-2';
+$$;
+
+-- pro sběrač (secret klíč): naše číslo za den, počet vysílání v tom dni a stav kontroly
+create or replace function public.tikleap_day(p_streamer text, p_day date)
+returns jsonb language sql stable security definer set search_path = public as $$
+    select jsonb_build_object(
+        'ours', _tikleap_ours(p_streamer, p_day),
+        'streams', (select count(*) from streams s where s.streamer = lower(ltrim(p_streamer, '@'))
+                      and s.started_at < (p_day + 1)::timestamp at time zone 'Etc/GMT-2'
+                      and coalesce(s.ended_at, now()) >= p_day::timestamp at time zone 'Etc/GMT-2'),
+        'tikleap', c.tikleap, 'asked_at', c.asked_at, 'note', c.note)
+    from (select 1) x left join tikleap_checks c on c.streamer = lower(ltrim(p_streamer, '@')) and c.day = p_day;
+$$;
+
+-- pro web: ověřené dny (nejnovější první)
+create or replace function public.tikleap_checks(p_streamer text, p_limit int default 60)
+returns table (day date, ours bigint, tikleap bigint, note text)
+language sql stable security definer set search_path = public as $$
+    select c.day, _tikleap_ours(c.streamer, c.day), c.tikleap, c.note
+    from tikleap_checks c
+    where c.streamer = lower(ltrim(p_streamer, '@')) and c.tikleap is not null
+    order by c.day desc
+    limit least(greatest(coalesce(p_limit, 60), 1), 400);
+$$;
+
+revoke all on function public._tikleap_ours(text, date)     from public, anon, authenticated;
+revoke all on function public.tikleap_day(text, date)       from public, anon, authenticated;
+revoke all on function public.tikleap_checks(text, int)     from public, anon, authenticated;
+grant execute on function public.tikleap_day(text, date)    to service_role;
+grant execute on function public.tikleap_checks(text, int)  to anon, authenticated, service_role;

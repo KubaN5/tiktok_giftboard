@@ -138,6 +138,17 @@
   footer .meta a { color:var(--muted); }
   .gapnote { display:none; margin:0 0 12px; padding:10px 14px; border-radius:10px; background:#2a1a12; border:1px solid #7a4a1f; color:#ffcf9a; font-size:14px; }
   .gapnote.show { display:block; cursor:pointer; }
+  .tlnote { margin:-4px 0 12px; font-size:13px; color:var(--muted); cursor:pointer; }
+  .tlnote b.ok { color:#3fbf6f; } .tlnote b.bad { color:#ffb36b; } .tlnote:hover { color:var(--fg); }
+  .tlk .tl-sum { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:14px; margin:4px 0 2px; }
+  .tlk .tl-sum a { color:var(--muted); font-size:13px; }
+  .tlk[hidden], .tlnote[hidden] { display:none; }
+  .tlk details summary { cursor:pointer; font-size:14px; padding:8px 0 2px; }
+  .tlk .tl-row { display:grid; grid-template-columns:70px 1fr 1fr 1.3fr 24px; gap:8px; align-items:center; padding:7px 0;
+                border-top:1px solid var(--line); font-size:14px; font-variant-numeric:tabular-nums; }
+  .tlk .tl-row.h { color:var(--muted); font-size:12px; border-top:0; padding-bottom:2px; }
+  .tlk .tl-row span:nth-child(2), .tlk .tl-row span:nth-child(3), .tlk .tl-row span:nth-child(4) { text-align:right; }
+  .tlk .tl-row small { display:block; grid-column:1 / -1; color:var(--muted); font-size:12px; text-align:left !important; }
   .gapnote:hover { border-color:#c27a3a; } .gapnote u { text-underline-offset:2px; }
   .cov.flash { animation:covflash 1.4s ease-out; }
   @keyframes covflash { 0%, 30% { box-shadow:0 0 0 3px rgba(255,170,90,.75); } 100% { box-shadow:0 0 0 3px rgba(255,170,90,0); } }
@@ -198,6 +209,7 @@
   :root[data-theme="light"] .hos h2, :root[data-theme="light"] .cov h2 { color:#0f1115; }
   :root[data-theme="light"] .rank.r1 { color:#c48a00; } :root[data-theme="light"] .rank.r2 { color:#6f7a87; } :root[data-theme="light"] .rank.r3 { color:#a8601f; }
   :root[data-theme="light"] .podium .ttl { stroke-width:1.5px; font-size:11px; }   /* RICO / PONGO / CHARLEY čitelněji */
+  :root[data-theme="light"] .tlnote b.ok { color:#15803d; } :root[data-theme="light"] .tlnote b.bad { color:#c2410c; }
   :root[data-theme="light"] .gapnote { background:#fff4e8; border-color:#f0b67a; color:#8a4a10; }
   :root[data-theme="light"] .av-s { background:linear-gradient(145deg,#e4e7ec,#cfd4db); color:#4a505b; }
   /* přepínač vzhledu */
@@ -359,6 +371,7 @@
     <div class="stat stat-top" title="Nejdražší jednotlivý dar ve zvoleném období (série darů = jeden dar)"><small>Největší dar</small><b id="s-g">–</b><span class="sub" id="s-gi"></span><span class="gbig" id="s-gb"></span></div>
   </div>
   <div class="gapnote" id="gapnote" role="button" tabindex="0" title="Přejít na výpadky sběru"></div>
+  <div class="tlnote" id="tlnote" role="button" tabindex="0" title="Přejít na kontrolu s TikLeap" hidden></div>
   <section class="yt" id="ytbox" hidden aria-label="Záznam vysílání">
     <div class="yt-head"><span>📼 Záznam vysílání</span><span class="yt-parts" id="yt-parts"></span><a id="yt-link" href="#" target="_blank" rel="noopener noreferrer">Otevřít na YouTube ↗</a></div>
     <div class="yt-frame" id="yt-frame"></div>
@@ -391,6 +404,10 @@
     <h2>Výpadky sběru</h2>
     <div class="hint">Kdy během vysílání sběrač nesbíral (pád PC, výpadek internetu, pozdní spuštění) – dary z té doby chybí. Řídí se zvoleným obdobím nebo vysíláním. Zelená = sbíralo se, červená = výpadek (od 1 min).</div>
     <div id="covlist"></div>
+  </section>
+  <section class="cov tlk" id="tl" hidden>
+    <h2>🔎 Kontrola s TikLeap</h2>
+    <div id="tl-body"></div>
   </section>
   <section class="cov news" id="news">
     <h2>Co je nového</h2>
@@ -618,6 +635,7 @@ let collectors = null, allTot = null, allTotAt = 0, allTotFor = "";
 // Novinky na webu pro návštěvníky (nejnovější nahoře, ukazuje se prvních 5).
 // PRAVIDLO: každou novou položku nejdřív poslat Jakubovi ke schválení (potvrdí / přeformuluje / nepřidávat).
 const CHANGES = [
+  ["2. 12.", "Kontrola s TikLeap: aplikace každý den večer porovná výslednou částku s TikLeap"],
   ["1. 12.", "Chybí video odpoledního vysílání 1. 12. (15:54–16:19): bylo jen pro 18+ a sběrač ho nemohl nahrát. Dary a duely jsou kompletní, pro příště opraveno."],
   ["1. 12.", "Opravena chyba sběru při přerušeném spojení s TikTokem – 1. 12. kvůli ní chyběly dary z posledních cca 20 minut ranního vysílání. Doplnili jsme je ručně: dary @dodosmile17 (9 188 coinů) a zbytek do celkové částky podle TikLeap jako „❓ Nedohledané dary“ (1 440 coinů)"],
   ["30. 11.", "Záznamy vysílání se nahrávají na YouTube kanál Galerie hanby"],
@@ -853,6 +871,46 @@ async function openComments(uid, back = false) {
   } catch (e) { console.error(e); if (my === ddSeq) body.innerHTML = `<div class="dd-load">⚠️ Nepodařilo se načíst: ${esc(e.message)}</div>`; }
 }
 
+// ---------------------------------------------------------------- Kontrola s TikLeap (2. 12.; obnova á 60 s)
+// Den TikLeap končí ve 23:00 (počítá databáze). Tolerance: ✅ do 2 % nebo do 50 coinů.
+let tlAt = 0, tlFor = "", tlHtml = "", tlOpen = false;
+document.addEventListener("toggle", e => { if (e.target.matches?.("details.tl-days")) tlOpen = e.target.open; }, true);
+const tlOk = (ours, tl) => Math.abs(ours - tl) <= 50 || (tl > 0 && Math.abs(ours - tl) / tl <= 0.02);
+const tlPct = (ours, tl) => (tl ? Math.abs(ours - tl) / tl * 100 : 0).toLocaleString("cs-CZ", { maximumFractionDigits: 1 });
+async function loadTikleap(s) {
+  if (s === tlFor && Date.now() - tlAt < 60000) return;
+  tlAt = Date.now(); tlFor = s;
+  let rows;
+  try { rows = await rpc("tikleap_checks", { p_streamer: s, p_limit: 400 }); } catch (e) { rows = []; }
+  const note = $("#tlnote"), box = $("#tl");
+  if (!rows || !rows.length) { note.hidden = box.hidden = true; return; }
+  rows = rows.map(r => ({ ...r, ours: Number(r.ours), tikleap: Number(r.tikleap) }));
+  const last = rows.slice(0, 7), bad = rows.filter(r => !tlOk(r.ours, r.tikleap));
+  const so = last.reduce((a, r) => a + r.ours, 0), st = last.reduce((a, r) => a + r.tikleap, 0);
+  const badLast = last.filter(r => !tlOk(r.ours, r.tikleap)).length;
+  note.innerHTML = badLast
+    ? `<b class="bad">⚠️ Kontrola s TikLeap:</b> ${fmt(badLast)} ${badLast === 1 ? "den" : badLast < 5 ? "dny" : "dní"} s rozdílem z posledních ${fmt(last.length)} → podrobnosti`
+    : `<b class="ok">✅ Ověřeno s TikLeap:</b> posledních ${fmt(last.length)} ${last.length === 1 ? "den" : last.length < 5 ? "dny" : "dní"} s vysíláním, rozdíl ${tlPct(so, st)} %`;
+  note.hidden = false;
+  const url = `https://www.tikleap.com/profile/${encodeURIComponent(s)}`;
+  const row = r => {
+    const d = r.ours - r.tikleap, ok = tlOk(r.ours, r.tikleap);
+    return `<div class="tl-row"><span>${czDay(r.day)}</span><span>${fmt(r.ours)}</span><span>${fmt(r.tikleap)}</span>
+      <span>${d > 0 ? "+" : d < 0 ? "−" : "±"}${fmt(Math.abs(d))} (${tlPct(r.ours, r.tikleap)} %)</span><span>${ok ? "✅" : "⚠️"}</span>
+      ${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>`;
+  };
+  const html = `<div class="tl-sum"><span>Ověřeno ${fmt(rows.length)} ${rows.length === 1 ? "den" : rows.length < 5 ? "dny" : "dní"}${bad.length ? ` · <span class="bad">⚠️ ${fmt(bad.length)} s rozdílem</span>` : ' · <span class="ok">✅ všechny sedí</span>'}</span>
+      <a href="${url}" target="_blank" rel="noopener noreferrer">profil na TikLeap ↗</a></div>
+    <details class="tl-days"${tlOpen ? " open" : ""}><summary>Po dnech (${fmt(rows.length)})</summary>
+      <div class="tl-row h"><span>Den</span><span>Podle nás</span><span>TikLeap</span><span>Rozdíl</span><span></span></div>
+      ${rows.map(row).join("")}</details>`;
+  box.hidden = false;
+  if (html !== tlHtml) $("#tl-body").innerHTML = tlHtml = html;
+}
+function goTikleap() { const t = $("#tl"); t.scrollIntoView({ behavior: "smooth", block: "start" }); }
+$("#tlnote").addEventListener("click", goTikleap);
+$("#tlnote").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goTikleap(); } });
+
 // ---------------------------------------------------------------- Síň hanby (rekordy za celou dobu, obnova á 60 s)
 let shameAt = 0, shameFor = "", shameHtml = "";
 async function loadShame(s) {
@@ -1049,6 +1107,7 @@ async function refresh() {
     if (rowsHtml !== rowsCache) $("#rows").innerHTML = rowsCache = rowsHtml;   // beze změny nepřekreslovat (fotky neblikají)
     renderPodium(rows);
     loadShame(s);
+    loadTikleap(s);
     renderVideo(streams);
     loadBattles(args, my);
     const more = $("#more");

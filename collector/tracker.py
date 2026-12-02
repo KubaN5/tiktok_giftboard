@@ -2089,6 +2089,152 @@ async def weekly_visits_report(store: "Store") -> None:
         await asyncio.sleep(3600)
 
 
+# --------------------------------------------------------------------------
+# Kontrola s TikLeap (2. 12.): každé ráno se bot zeptá, kolik TikLeap ukazuje za předchozí den; odpověď jde
+# do tabulky tikleap_checks a web ukazuje rozdíl. TikLeap (TikTok) má den do 23:00 našeho času (půlnoc UTC+2) –
+# počítá to databáze (_tikleap_ours). Jen se secret klíčem a zapnutým Telegramem.
+# --------------------------------------------------------------------------
+
+TIKLEAP_HOUR = int(os.getenv("TIKLEAP_HOUR", "9"))            # v kolik se bot ptá (čas PC / kontejneru)
+TIKLEAP_URL = "https://www.tikleap.com/profile/{ucet}"
+TIKLEAP_TOL = (0.02, 50)                                       # ✅ do 2 % nebo do 50 coinů
+
+
+def tikleap_verdict(ours: int, theirs: int) -> str:
+    diff = ours - theirs
+    pct = abs(diff) / theirs * 100 if theirs else (0.0 if not diff else 100.0)
+    ok = abs(diff) <= TIKLEAP_TOL[1] or pct <= TIKLEAP_TOL[0] * 100
+    sign = "+" if diff > 0 else ("−" if diff < 0 else "±")
+    return f"{'✅' if ok else '⚠️'} rozdíl {sign}{tl_num(abs(diff))} ({pct:.1f} %)".replace(".", ",")
+
+
+def tl_num(n: int) -> str:
+    return f"{int(n):,}".replace(",", "\u00a0")
+
+
+def tikleap_parse(text: str, today: date) -> tuple[date | None, int | None, bool] | None:
+    """Odpověď na dotaz: „12580“ (diamanty), „62,9 $“ / „$62.9“ (dolary × 200), „ok“ (sedí s naším číslem);
+    volitelně s datem na začátku „1.12. 12580“ (doplnění / oprava jiného dne). → (den | None, diamanty | None, ok?)"""
+    t = text.strip().lower().replace(" ", " ")
+    day = None
+    m = re.match(r"^(\d{1,2})\.\s*(\d{1,2})\.?(?:\s*(\d{4}))?\s+(.*)$", t)
+    if m:
+        y = int(m.group(3)) if m.group(3) else today.year
+        try:
+            day = date(y, int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return None
+        if day > today:                                  # „31.12.“ v lednu = loňský rok
+            day = date(y - 1, day.month, day.day)
+        t = m.group(4).strip()
+    if t in ("ok", "sedí", "sedi", "souhlasí", "souhlasi", "✅", "👍"):
+        return day, None, True
+    dollars = "$" in t or "usd" in t
+    num = re.sub(r"[^\d,.k]", "", t.replace(" ", ""))
+    mult = 1000 if num.endswith("k") else 1             # „12,6k“ = 12 600
+    num = num.rstrip("k")
+    if not num or not num[0].isdigit():
+        return None
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", num) and mult == 1:
+        num = re.sub(r"[.,]", "", num)                   # „12.580“ / „12,580“ = tisíce
+    else:
+        num = num.replace(",", ".")
+    try:
+        val = float(num) * mult
+    except ValueError:
+        return None
+    if dollars or ("." in num and mult == 1):            # desetinné číslo = dolary (diamanty jsou celé)
+        val *= 200                                       # 1 diamant = 0,005 $
+    return day, int(round(val)), False
+
+
+async def tikleap_check(store: "Store", streamers: list[str]) -> None:
+    if store.token or TELEGRAM is None:
+        return
+    ucet = streamers[0]
+    api = f"{TELEGRAM_API}/bot{TELEGRAM.token}"
+    offset = None
+    pending: date | None = None                          # na který den se bot naposledy ptal (odpověď bez data)
+
+    async def day_info(d: date) -> dict:
+        r = await store._req("POST", "/rpc/tikleap_day", json={"p_streamer": ucet, "p_day": str(d)})
+        return r.json() or {}
+
+    async def save(d: date, **row) -> None:
+        await store._req("POST", "/tikleap_checks", params={"on_conflict": "streamer,day"},
+                         headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                         json={"streamer": ucet, "day": str(d), **row})
+
+    def fmt_day(d: date) -> str:
+        return f"{d.day}. {d.month}."
+
+    async def ask(d: date, info: dict) -> None:
+        nonlocal pending
+        ours = int(info.get("ours") or 0)
+        url = TIKLEAP_URL.format(ucet=ucet)
+        usd = f"{ours * 0.005:.2f}".replace(".", ",")
+        ok = await TELEGRAM.send(
+            f"🔎 <b>Kontrola s TikLeap</b> – {fmt_day(d)} (den do 23:00)\n"
+            f"Podle nás: <b>{tl_num(ours)}</b> 💎 (≈ {usd} $)\n"
+            + f'<a href="{url}">Otevřít profil na TikLeap</a>\n'
+            "Odpověz číslem (diamanty, nebo dolary se znakem $), případně <code>ok</code>, když sedí.\n"
+            "Jiný den: <code>1.12. 12580</code>")
+        if ok:
+            pending = d
+            await save(d, asked_at=datetime.now(timezone.utc).isoformat())
+
+    async def handle(text: str) -> None:
+        nonlocal pending
+        today = datetime.now().date()
+        parsed = tikleap_parse(text, today)
+        if parsed is None:
+            await TELEGRAM.send("Nerozumím – pošli číslo (např. <code>12580</code> nebo <code>62,9 $</code>), "
+                                "<code>ok</code>, nebo s datem <code>1.12. 12580</code>.")
+            return
+        d, val, same = parsed
+        d = d or pending or (today - timedelta(days=1))
+        info = await day_info(d)
+        ours = int(info.get("ours") or 0)
+        if same:
+            val = ours
+        await save(d, tikleap=val, answered_at=datetime.now(timezone.utc).isoformat())
+        if d == pending:
+            pending = None
+        await TELEGRAM.send(f"Uloženo {fmt_day(d)}: TikLeap <b>{tl_num(val)}</b> 💎, podle nás {tl_num(ours)} → "
+                            f"{tikleap_verdict(ours, val)}")
+
+    last_check = 0.0
+    while True:
+        try:
+            # 1) ráno se zeptat na včerejšek (jen když se ve dni vysílalo a ještě se neptal)
+            if time.time() - last_check > 600 and datetime.now().hour >= TIKLEAP_HOUR:
+                last_check = time.time()
+                d = datetime.now().date() - timedelta(days=1)
+                info = await day_info(d)
+                if (int(info.get("ours") or 0) or int(info.get("streams") or 0)) \
+                        and info.get("asked_at") is None and info.get("tikleap") is None:
+                    await ask(d, info)
+                elif info.get("asked_at") and info.get("tikleap") is None:
+                    pending = pending or d
+            # 2) odpovědi (dlouhé čekání na zprávy; jen z Jakubova chatu)
+            async with httpx.AsyncClient(timeout=70) as http:
+                r = await http.get(f"{api}/getUpdates", params={"timeout": 50, **({"offset": offset} if offset else {}),
+                                                                "allowed_updates": json.dumps(["message"])})
+            for u in (r.json().get("result") or []) if r.status_code == 200 else []:
+                offset = u["update_id"] + 1
+                msg = u.get("message") or {}
+                if str((msg.get("chat") or {}).get("id")) != str(TELEGRAM.chat_id) or not msg.get("text"):
+                    continue
+                if msg["text"].startswith("/"):
+                    continue
+                await handle(msg["text"])
+            if r.status_code != 200:
+                await asyncio.sleep(60)
+        except Exception as ex:
+            log.warning("Kontrola s TikLeap: %s (zkusím za minutu)", ex)
+            await asyncio.sleep(60)
+
+
 async def telegram_test() -> int:
     """--telegram-test: bez TELEGRAM_CHAT_ID vypíše chaty, které botovi napsaly; s ním pošle zkušební zprávu."""
     token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
@@ -2891,6 +3037,7 @@ async def run(usernames: list[str], interval: int) -> None:
     resume = [resume_later()] if rec_cfg and rec_cfg.upload else []
     await asyncio.gather(store.writer(), store.image_worker(), store.comment_writer(), store.heartbeat(name, streamers, bool(rec_cfg)), *feed, *resume,
                          weekly_visits_report(store),
+                         tikleap_check(store, streamers),
                          youtube_sync(store, norm(os.getenv("YOUTUBE_STREAMER") or streamers[0])),
                          og_worker(store, streamers[0]),
                          *(watch(s, store, interval, rec_cfg) for s in streamers))
