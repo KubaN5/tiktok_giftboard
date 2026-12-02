@@ -299,6 +299,7 @@
   @media (max-width:560px) { .bt-row { flex-wrap:wrap; gap:4px 8px; } .bt-row .vs { flex-basis:calc(100% - 80px); } .bt-row .sc { margin-left:76px; } .bt-row .dt { margin-left:auto; } }
   .bt details summary { cursor:pointer; color:var(--muted); font-size:13px; padding:8px 0 0; }
   .bt .note { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .bt details.bt-list > summary { color:var(--fg); font-size:14px; padding:10px 0 2px; }
   :root[data-theme="light"] .bt { box-shadow:0 1px 2px rgba(20,24,34,.08), 0 4px 14px rgba(20,24,34,.07); }
   /* Síň hanby */
   .hos { margin-top:22px; }
@@ -918,7 +919,8 @@ $("#yt-parts").addEventListener("click", e => {
 });
 
 // ---------------------------------------------------------------- duely (historie podle filtru)
-let btHtml = "", btKey = "", btShown = 8;
+let btHtml = "", btKey = "", btShown = 8, btOpen = false;   // seznam duelů sbalený (2. 12.); rozbalení vydrží obnovu
+document.addEventListener("toggle", e => { if (e.target.matches?.("details.bt-list")) btOpen = e.target.open; }, true);
 const BT_PAGE = 25;
 async function loadBattles(args, my) {
   const key = JSON.stringify(args);
@@ -953,8 +955,9 @@ async function loadBattles(args, my) {
   const html = `<div class="bt-sum"><span class="w">${fmt(w)}× výhra</span><span class="l">${fmt(l)}× prohra</span>${dr ? `<span class="dr">${fmt(dr)}× remíza</span>` : ""}
       <span><small>úspěšnost</small> ${Math.round(100 * w / Math.max(total, 1))} %</span></div>
     ${sum.fav_opponent && sum.fav_n > 1 ? `<div class="note">Nejčastější soupeř: @${esc(sum.fav_opponent)} (${fmt(sum.fav_n)}× · ${fmt(sum.fav_wins)} výher)</div>` : ""}
+    ${total ? `<details class="bt-list"${btOpen ? " open" : ""}><summary>Jednotlivé duely (${fmt(total)})</summary>
     ${shown.map(row).join("")}
-    ${total > 8 ? `<div class="more">${next > 0 && rows.length > btShown ? `<button type="button" id="btmore">Zobrazit dalších ${next}</button>` : ""}<span>Zobrazeno ${fmt(shown.length)} z ${fmt(total)} duelů</span></div>` : ""}`;
+    ${total > 8 ? `<div class="more">${next > 0 && rows.length > btShown ? `<button type="button" id="btmore">Zobrazit dalších ${next}</button>` : ""}<span>Zobrazeno ${fmt(shown.length)} z ${fmt(total)} duelů</span></div>` : ""}</details>` : ""}`;
   $("#bt-note").textContent = (streamId || period === "last" ? "Duely v tomto vysílání" : periodLabel() + " – výsledky z pohledu Adél") + ".";
   box.hidden = false;
   if (html !== btHtml) $("#bt-body").innerHTML = btHtml = html;
