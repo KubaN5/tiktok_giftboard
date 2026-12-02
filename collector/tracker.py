@@ -2692,12 +2692,18 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     return
                 opp = others[0]
                 our, their = scores.get(ours, 0), scores.get(opp, 0)
+                verdict = "win" if our > their else "lose" if our < their else "draw"
+                # 2. 12.: u předčasně ukončeného duelu (výpadek spojení Adél) TikTok určí výsledek sám – prohra
+                # i při vedení (82:18 → LOSE). U běžného konce výsledek TikToku vždy sedí se skóre → přednost má TikTok.
+                tk = str(((data.get("result") or {}).get(ours) or {}).get("result") or "").upper()
+                if tk in ("WIN", "LOSE", "DRAW"):
+                    verdict = tk.lower()
                 b["saved"] = True
                 row = {"stream_id": sid, "battle_id": bid, "started": b["started"] or 0, "ended": time.time(),
                        "opponent": b["anchors"].get(opp, {}).get("display_id") or "",
                        "opponent_nick": b["anchors"].get(opp, {}).get("nick") or "",
                        "our_score": our, "their_score": their,
-                       "result": "win" if our > their else "lose" if our < their else "draw", "cut_short": cut_short,
+                       "result": verdict, "cut_short": cut_short,
                        "anchors": {k: {**b["anchors"].get(k, {}), "score": scores.get(k, 0)} for k in ids}}
 
                 async def save() -> None:

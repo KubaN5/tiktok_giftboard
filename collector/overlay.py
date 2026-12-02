@@ -2194,7 +2194,7 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         ass.shape(s0, s1, px + 24, y0 + 140, rect(pw - 48, 2), P_LINE, layer=11, extra=fade)
         # patička
         no = (ass.stats or {}).get("stream_no")
-        foot = "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
+        foot = ("Duel ukončen předčasně · " if b.get("cut") else "") + "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
         ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 34})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
         bx, by, bw, bh = px + 28, py + 196 + 168, pw - 56, ph - 196 - 168 - 74
         k = min(bw / size[0], bh / size[1])
@@ -2353,6 +2353,8 @@ def parse_battles(events: list[dict]) -> list[dict]:
             if action in finish_actions:
                 cur["finish"] = e["t"]
                 cur["result"] = {k: v.get("score", 0) for k, v in (e.get("result") or {}).items()}
+                cur["outcome"] = {k: str(v.get("result") or "").upper() for k, v in (e.get("result") or {}).items()}
+                cur["cut"] = "CUT_SHORT" in action
         elif typ == "score" and e.get("scores"):
             if cur is None or cur["id"] != bid:
                 cur = {"id": bid, "start": e["t"], "end_at": None, "finish": None, "scores": [], "result": {},
@@ -2583,11 +2585,17 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 labels = ("DRAW", "DRAW")
             else:
                 labels = ("WIN", "LOSE") if final[1] > final[2] else ("LOSE", "WIN")
+            # 2. 12.: výsledek od TikToku má přednost – u předčasně ukončeného duelu (výpadek spojení) může být
+            # prohra i při vedení (82:18 → LOSE); u běžného konce sedí se skóre vždy
+            tk = (b.get("outcome") or {}).get(ours) if ours else None
+            if tk in ("WIN", "LOSE", "DRAW"):
+                labels = {"WIN": ("WIN", "LOSE"), "LOSE": ("LOSE", "WIN"), "DRAW": ("DRAW", "DRAW")}[tk]
             b["won"] = labels[0] == "WIN"
             opp = next((a.get("display_id") or a.get("nick") for k, a in (b.get("anchors") or {}).items()
                         if k != ours and (a.get("display_id") or a.get("nick"))), None)
             ass.battle_results.append({"start": b["start"], "finish": b["finish"], "final": final[1:],
-                                       "won": None if labels[0] == "DRAW" else labels[0] == "WIN", "opp": opp})
+                                       "won": None if labels[0] == "DRAW" else labels[0] == "WIN", "opp": opp,
+                                       "cut": bool(b.get("cut"))})
             word = {"WIN": "výhra", "LOSE": "prohra", "DRAW": "remíza"}[labels[0]]
             ass.chapters.append({"t": vt(b["start"]), "title": f"Duel{' s @' + clean(opp, 30) if opp else ''} – {word}",
                                  "prio": 3})
