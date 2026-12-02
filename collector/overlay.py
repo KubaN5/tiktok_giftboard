@@ -96,7 +96,7 @@ CENTER_HOLD = 4.0        # s – oznámení uprostřed videa (velký dar, nový 
 OUTRO_LEN = 12.0         # s – závěrečná karta za koncem videa (poslední díl)
 TOAST_BOTTOM = 90        # px (při 1280) – odsazení bublin darů od spodku obrazu (2. 12.: dřív 28, byly utopené dole)
 INTRO_LEN = 4.5          # s – úvodní titulek (první díl)
-RESULT_PIC = 10.0        # s – obrázek / GIF Adél po konci duelu (když je v OVERLAY_ASSETS)
+RESULT_PIC = 10.0        # s – obrázek Adél po konci duelu (video / GIF běží celou svou délku)
 SHORT_W, SHORT_H = 1080, 1920                # klip na výšku (Shorts)
 ASSET_NAMES = {"win": "vyhra", "lose": "prohra", "draw": "remiza", "off": "komenty"}   # off = klip při vypnutí komentářů
 ASSET_EXT = (".gif", ".png", ".jpg", ".jpeg", ".mp4", ".webm", ".mov")
@@ -2121,9 +2121,16 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         if res not in ass.assets or not b.get("finish"):
             continue
         s0 = vt(b["finish"]) + 0.6
+        if not decks.get(res):
+            decks[res] = rng.sample(ass.assets[res], len(ass.assets[res]))
+        pick = decks[res].pop()
+        size = asset_size(pick)
+        # 2. 12.: karta trvá celou délku vybraného videa / GIFu (dřív pevně RESULT_PIC = 10 s → delší se uřízly,
+        # kratší se pustily znovu); obrázek bez délky RESULT_PIC. Zkrátí ji jen další duel nebo konec videa.
+        length = (asset_duration(pick) or RESULT_PIC) + 0.3
         nxt = ass.battle_results[i + 1]["start"] if i + 1 < len(ass.battle_results) else None
-        s1 = min(s0 + RESULT_PIC, vt(nxt) if nxt else s0 + RESULT_PIC, vt(video_end))
-        if s1 - s0 < 2:
+        s1 = min(s0 + length, vt(nxt) if nxt else s0 + length, vt(video_end))
+        if s1 - s0 < 2 or not size:
             continue
         windows.append((s0, s1))
         cap = {"win": "VÝHRA!", "lose": "PROHRA", "draw": "REMÍZA"}[res]
@@ -2177,12 +2184,6 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         no = (ass.stats or {}).get("stream_no")
         foot = "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
         ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 34})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
-        if not decks.get(res):
-            decks[res] = rng.sample(ass.assets[res], len(ass.assets[res]))
-        pick = decks[res].pop()
-        size = asset_size(pick)
-        if not size:
-            continue
         bx, by, bw, bh = px + 28, py + 196 + 168, pw - 56, ph - 196 - 168 - 74
         k = min(bw / size[0], bh / size[1])
         dw, dh = even(size[0] * k), even(size[1] * k)
