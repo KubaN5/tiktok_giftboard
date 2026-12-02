@@ -142,6 +142,7 @@
   .tlnote b.ok { color:#3fbf6f; } .tlnote b.bad { color:#ffb36b; } .tlnote:hover { color:var(--fg); }
   .tlk .tl-sum { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:14px; margin:4px 0 2px; }
   .tlk .tl-sum a { color:var(--muted); font-size:13px; }
+  .tlk .tl-unit { color:var(--muted); font-size:12.5px; margin-top:2px; }
   .tlk[hidden], .tlnote[hidden] { display:none; }
   .tlk details summary { cursor:pointer; font-size:14px; padding:8px 0 2px; }
   .tlk .tl-row { display:grid; grid-template-columns:70px 1fr 1fr 1.3fr 24px; gap:8px; align-items:center; padding:7px 0;
@@ -901,8 +902,9 @@ async function loadTikleap(s) {
   };
   const html = `<div class="tl-sum"><span>Ověřeno ${fmt(rows.length)} ${rows.length === 1 ? "den" : rows.length < 5 ? "dny" : "dní"}${bad.length ? ` · <span class="bad">⚠️ ${fmt(bad.length)} s rozdílem</span>` : ' · <span class="ok">✅ všechny sedí</span>'}</span>
       <a href="${url}" target="_blank" rel="noopener noreferrer">profil na TikLeap ↗</a></div>
+    <div class="tl-unit">Čísla jsou v diamantech 💎 (1 diamant = 1 coin). Malé rozdíly můžou být způsobené zaokrouhlením na TikLeap.</div>
     <details class="tl-days"${tlOpen ? " open" : ""}><summary>Po dnech (${fmt(rows.length)})</summary>
-      <div class="tl-row h"><span>Den</span><span>Podle nás</span><span>TikLeap</span><span>Rozdíl</span><span></span></div>
+      <div class="tl-row h"><span>Den</span><span>Podle nás 💎</span><span>TikLeap 💎</span><span>Rozdíl 💎</span><span></span></div>
       ${rows.map(row).join("")}</details>`;
   box.hidden = false;
   if (html !== tlHtml) $("#tl-body").innerHTML = tlHtml = html;
