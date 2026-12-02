@@ -758,8 +758,8 @@ async def fetch_room_info_any(client, streamer: str) -> dict:
     room, user = data.get("liveRoom") or {}, data.get("user") or {}
     sd = _find_stream_data(room.get("streamData") or room)
     if not sd:
-        raise AgeRestrictedError("vysílání 18+: adresa videa není ani v odpovědi webu "
-                                 "(chybí platné přihlášení TIKTOK_SESSIONID / TIKTOK_TARGET_IDC?)")
+        raise AgeRestrictedError("adresa videa není ani v odpovědi webu TikToku (začátek vysílání, "
+                                 "nebo 18+ bez platného přihlášení TIKTOK_SESSIONID / TIKTOK_TARGET_IDC)")
     status = room.get("status") or user.get("status")
     info = {"stream_url": {"live_core_sdk_data": {"pull_data": {"stream_data": sd}}},
             "status": 4 if status == 4 else 2,
@@ -820,12 +820,19 @@ class Recorder:
                 info = await fetch_room_info_any(self.client, self.streamer)
                 age_fails = 0
             except AgeRestrictedError as ex:
+                # 2. 12.: TikTokLive hlásí „18+“ i tehdy, když TikTok vrátí prázdná data – typicky hned po startu
+                # vysílání (dotaz 1 s po začátku, o 30 s později vše v pořádku, vysílání 18+ nebylo). Proto první
+                # pokusy rychleji a zpráva na Telegram až po ~2 min neúspěchů.
                 age_fails += 1
                 if age_fails == 1:
-                    log.warning("@%s: nahrávání – %s; zkouším dál každých 30 s", self.streamer, ex)
-                    notify(f"⚠️ @{self.streamer}: vysílání je 18+ a video se nedaří načíst – nenahrává se. "
-                           "Zkontroluj přihlášení (TIKTOK_SESSIONID / TIKTOK_TARGET_IDC v .env).")
-                await asyncio.sleep(30)
+                    log.info("@%s: nahrávání – TikTok zatím nevrátil info o vysílání (%s); zkouším znovu", self.streamer, ex)
+                elif age_fails == 6:
+                    log.warning("@%s: nahrávání – info o vysílání se nedaří načíst ani po ~2 min (%s); zkouším dál "
+                                "každých 30 s", self.streamer, ex)
+                    notify(f"⚠️ @{self.streamer}: video vysílání se nedaří načíst už ~2 minuty – zatím se nenahrává "
+                           "(dary se sbírají dál). Možná je vysílání 18+ – pak zkontroluj přihlášení "
+                           "(TIKTOK_SESSIONID / TIKTOK_TARGET_IDC v .env). Sběrač to zkouší dál každých 30 s.")
+                await asyncio.sleep(10 if age_fails < 4 else 30)
                 continue
             except Exception as ex:
                 log.warning("@%s: nahrávání – nepodařilo se načíst info o vysílání: %s: %s",
