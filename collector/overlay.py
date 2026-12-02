@@ -2578,6 +2578,20 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
 
 
 # ---------------------------------------------------------------- CLI
+def clock(v: str) -> float:
+    """Čas z příkazové řádky: 95, 95.5, 1:35, 25:00 nebo 1:02:30 → sekundy."""
+    parts = str(v).strip().replace(",", ".").split(":")
+    try:
+        if not 1 <= len(parts) <= 3:
+            raise ValueError
+        sec = 0.0
+        for x in parts:
+            sec = sec * 60 + float(x)
+        return sec
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"čas „{v}“ – zadej sekundy nebo mm:ss / h:mm:ss")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Vypálí do záznamu LIVE dary, komentáře a bitvy.")
     p.add_argument("video", type=Path)
@@ -2585,8 +2599,9 @@ def main() -> None:
     p.add_argument("--out", type=Path, help="výstup (výchozí: <video>_overlay.mp4)")
     p.add_argument("--delay", type=float, default=float(os.getenv("OVERLAY_DELAY", DEFAULT_DELAY)),
                    help="posun událostí v s (+ později, - dřív)")
-    p.add_argument("--start", type=float, default=0.0, help="ukázka: od které sekundy videa")
-    p.add_argument("--duration", type=float, default=0.0, help="ukázka: kolik sekund")
+    p.add_argument("--start", type=clock, default=0.0, help="ukázka: od kdy – sekundy nebo 25:00 / 1:02:30")
+    p.add_argument("--duration", type=clock, default=0.0, help="ukázka: jak dlouho – sekundy nebo 0:45")
+    p.add_argument("--end", type=clock, default=0.0, help="ukázka: do kdy (místo --duration) – např. 25:45")
     p.add_argument("--frame", type=float, help="uložit jen jeden snímek v dané sekundě (PNG)")
     p.add_argument("--start-time", help="ruční začátek videa, např. '2026-11-23 16:55:43'")
     p.add_argument("--preset", default=os.getenv("OVERLAY_PRESET", "veryfast"), help="x264 preset (rychlost)")
@@ -2605,6 +2620,8 @@ def main() -> None:
     p.add_argument("--short-title", default="", help="popisek klipu nahoře (např. „Duel s @xyz – VÝHRA!“)")
     p.add_argument("--ffmpeg")
     a = p.parse_args()
+    if a.end and not a.duration:                         # --end 25:45 = do kdy (místo délky)
+        a.duration = max(a.end - a.start, 0.0)
 
     load_env()                                           # SUPABASE_URL → profilovky (veřejný bucket avatars)
     load_rate()                                          # kurz USD/CZK pro „≈ Kč“
