@@ -94,6 +94,7 @@ MIN_CROP = 6.0           # s – nejkratší úsek s černými pruhy (co-host / 
 MAX_CROPS = 4            # kolik různých výřezů nejvýš (každý = jedna větev ve filtru ffmpeg)
 CENTER_HOLD = 4.0        # s – oznámení uprostřed videa (velký dar, nový titul, rekord)
 OUTRO_LEN = 12.0         # s – závěrečná karta za koncem videa (poslední díl)
+TOAST_BOTTOM = 90        # px (při 1280) – odsazení bublin darů od spodku obrazu (2. 12.: dřív 28, byly utopené dole)
 INTRO_LEN = 4.5          # s – úvodní titulek (první díl)
 RESULT_PIC = 10.0        # s – obrázek / GIF Adél po konci duelu (když je v OVERLAY_ASSETS)
 SHORT_W, SHORT_H = 1080, 1920                # klip na výšku (Shorts)
@@ -955,7 +956,7 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
     for c, start, end, lane in plan:
         (rx, ry, rw, rh), _ = ass.geo.at(start)          # bubliny vlevo dole v obraze (i ve výřezu duelu)
         x = rx + round(14 * u)
-        e, y = c["ev"], round(ry + rh - 28 * u - ph - lane * (ph + 12 * u))
+        e, y = c["ev"], round(ry + rh - TOAST_BOTTOM * u - ph - lane * (ph + 12 * u))
         who, gift = name_of(e), clean(e.get("gift"), 22) or "dárek"
         sub = f"poslal(a) {gift}"
         uid = str(e.get("uid") or "")
@@ -2057,7 +2058,8 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
     u = ass.u
     cx, cy = rx + rw // 2, ry + round(rh * 0.42)
     s0, s1 = 0.3, 0.3 + INTRO_LEN
-    ass.shape(s0, s1, rx, cy - round(150 * u), rect(rw, round(300 * u)), "&H000000&", "&H58&", layer=12,
+    # černý pruh přes celou šířku výstupu (i přes panely), dole stejný okraj jako nahoře (2. 12.)
+    ass.shape(s0, s1, 0, cy - round(150 * u), rect(ass.geo.cw, round(360 * u)), "&H000000&", "&H58&", layer=12,
               extra=r"\fad(300,500)")
     no = (ass.stats or {}).get("stream_no")
     when = f"{stamp.day}. {stamp.month}. {stamp.year}" if stamp else ""
