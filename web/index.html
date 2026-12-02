@@ -905,11 +905,7 @@ function tlNote(streams) {
       : tlRows.filter(r => since === null || tlDayStart(r.day) + 864e5 > since);   // 24 h / 7 / 30 dní: den zasahuje do období
     scope = `${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním (${periodLabel().toLowerCase()})`;
   }
-  if (!rows.length) {
-    note.innerHTML = `<b>ℹ️ Kontrola s TikLeap:</b> ${st ? "tohle vysílání" : "vybrané období"} zatím není ověřené – číslo z TikLeap se zadává každé ráno za předchozí den`;
-    note.hidden = false;
-    return;
-  }
+  if (!rows.length) { note.hidden = true; return; }   // nic ověřeného (dnešek, čerstvé vysílání) → bez poznámky
   const so = rows.reduce((a, r) => a + r.ours, 0), stl = rows.reduce((a, r) => a + r.tikleap, 0);
   const bad = rows.filter(r => !tlOk(r.ours, r.tikleap)).length;
   note.innerHTML = bad
