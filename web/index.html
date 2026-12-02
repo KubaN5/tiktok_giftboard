@@ -532,6 +532,11 @@ function covRow(c) {
 
 const COV_PAGE = 20;
 let covShown = COV_PAGE;   // kolik vysílání bez výpadku ukázat po rozbalení (při změně filtru zpět na 20)
+// vysílání, kde jsou dary z výpadku sběru doplněné ručně (SQL, msg_id „rucne-…“) – web pak nepíše, že chybí
+const FILLED = {
+  27: "dodosmile17 a dorovnání součtu podle TikLeap",          // 1. 12. 08:37, výpadek 09:06–09:26
+};
+
 function renderCoverage(streams) {
   const box = $("#covlist"), note = $("#gapnote");
   note.classList.remove("show");
@@ -545,7 +550,8 @@ function renderCoverage(streams) {
     const c = coverage.find(x => x.stream_id === id);
     box.innerHTML = c ? covRow(c) : '<div class="gaps">Pro tohle vysílání nejsou údaje o sběru.</div>';
     if (c && c.missing_seconds) {
-      note.innerHTML = `⚠️ V tomhle vysílání sběrač nesbíral ${dur(c.missing_seconds)}: ${c.gaps.map(gapText).join(", ")}. Dary z té doby v žebříčku chybí.`;
+      note.innerHTML = `⚠️ V tomhle vysílání sběrač nesbíral ${dur(c.missing_seconds)}: ${c.gaps.map(gapText).join(", ")}. `
+        + (FILLED[id] ? `Dary z té doby jsou doplněné ručně (${FILLED[id]}).` : "Dary z té doby v žebříčku chybí.");
       note.classList.add("show");
     }
     return;
@@ -580,7 +586,10 @@ function renderCoverage(streams) {
     + "</details>";
   box.innerHTML = html;
   if (miss) {
-    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – dary z té doby v žebříčku chybí. <u>Podrobnosti ↓</u>`;
+    const filled = bad.filter(c => FILLED[c.stream_id]).length;
+    const what = filled === bad.length ? "dary z té doby jsou doplněné ručně"
+      : filled ? `dary z té doby chybí (u ${filled} z ${bad.length} doplněné ručně)` : "dary z té doby v žebříčku chybí";
+    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – ${what}. <u>Podrobnosti ↓</u>`;
     note.classList.add("show");
   }
 }

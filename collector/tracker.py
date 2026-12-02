@@ -1803,7 +1803,19 @@ YT_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 YT_EVERY = 1800                       # s; jak často kontrolovat kanál
 YT_DATE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})")
 YT_TIME = re.compile(r"(?<![\d.])(\d{1,2}):(\d{2})(?!\d)")
-YT_PART = re.compile(r"díl\s*(\d+)", re.I)
+YT_PART = re.compile(r"(?:díl|část)\s*(\d+)|(\d+)\.\s*(?:díl|část)|"
+                     r"(první|druh[áý]|třetí|čtvrt[áý]|pát[áý])\s+(?:díl|část)", re.I)
+YT_PART_WORDS = {"první": 1, "druhá": 2, "druhý": 2, "třetí": 3, "čtvrtá": 4, "čtvrtý": 4, "pátá": 5, "pátý": 5}
+
+
+def yt_part(title: str) -> int:
+    """Díl záznamu z názvu videa: „díl 2“, „2. část“, „DRUHÁ ČÁST“ (1. 12.: druhé video vysílání bylo díl 1)."""
+    m = YT_PART.search(title or "")
+    if not m:
+        return 1
+    if m.group(1) or m.group(2):
+        return int(m.group(1) or m.group(2))
+    return YT_PART_WORDS.get(m.group(3).lower(), 1)
 
 
 def yt_parse(xml_text: str) -> list[dict]:
@@ -1843,8 +1855,7 @@ def yt_match(videos: list[dict], streams: list[dict]) -> list[tuple[dict, int, i
             near = by_day.get(day - timedelta(days=1), []) + by_day.get(day + timedelta(days=1), [])
             cands = near if len(near) == 1 else []
         tm = YT_TIME.search((v["title"] or "")[m.end():])
-        pm = YT_PART.search(v["title"] or "")
-        part = int(pm.group(1)) if pm else 1
+        part = yt_part(v["title"] or "")
         if tm and cands:
             want = datetime.combine(day, dtime(int(tm.group(1)) % 24, int(tm.group(2)) % 60), tz)
             start, sid = min(cands, key=lambda c: abs((c[0] - want).total_seconds()))
