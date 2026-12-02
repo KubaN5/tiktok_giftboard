@@ -1309,12 +1309,11 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
             elif ass.alltime_rank.get(uid, 99) <= 10:
                 add(e["t"], "🏅", f"{who} (#{ass.alltime_rank[uid]} v žebříčku) dorazil(a)", f"join:{uid}")
             continue
-        if e.get("type") == "social":                    # sledování / sdílení (sběrač od 1. 12. večer)
+        if e.get("type") == "social":                    # sledování (sběrač od 1. 12. večer)
             who = (e.get("nick") or "").strip() or ("@" + e["user"] if e.get("user") else "Někdo")
             if e.get("kind") == "follow":
                 add(e["t"], "💜", f"{who} začal(a) sledovat {host}", f"follow:{e.get('uid') or who}")
-            elif e.get("kind") == "share":
-                add(e["t"], "🔗", f"{who} sdílel(a) vysílání", f"share:{e.get('uid') or who}")
+            # sdílení vysílání se neukazuje (2. 12.: zahlcovalo panel komentářů, nic neříká)
             continue
         if e.get("type") != "sys":
             continue
