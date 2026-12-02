@@ -1966,17 +1966,17 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         for t, coins in big:
             r = 7 if coins < 1000 else 9
             ass.shape(vt(t), forever, xt(t) - r, bar_y + bar_h / 2 - r, rrect(2 * r, 2 * r, r), P_GOLD, layer=6)
-    # uplynulý čas vysílání (po minutách)
-    total_txt = fmt_hm(span)
+    # kolik do konce vysílání zbývá (po minutách; poslední minutu a po konci nic) – 2. 12. místo „0:10 z 0:40“
     m0 = max(0, int((a - out0) // 60))
     m1 = int((b - out0) // 60) + 1
     for m in range(m0, m1 + 1):
         t0_, t1_ = out0 + m * 60, out0 + (m + 1) * 60
-        if t1_ <= a:
+        left = span - m * 60
+        if t1_ <= a or left < 60:
             continue
-        ass.add(max(t0_, a), min(t1_, forever) if m < m1 else forever, "Text",
+        ass.add(max(t0_, a), min(t1_, forever), "Text",
                 rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}"
-                rf"{fmt_hm(min(m * 60, span))} z {total_txt}", 2)
+                rf"do konce zbývá {fmt_left(left)}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
     marks: list[tuple[float, str]] = []
@@ -1997,6 +1997,15 @@ def fmt_hm(sec: float) -> str:
     """Délka jako 0:42 / 1:05 (hodiny:minuty)."""
     m = int(max(sec, 0) // 60)
     return f"{m // 60}:{m % 60:02d}"
+
+
+def fmt_left(sec: float) -> str:
+    """Zbývající čas: „35 min“ / „1 h 5 min“ / „2 h“ (celé minuty dolů)."""
+    m = int(max(sec, 0) // 60)
+    h, m = divmod(m, 60)
+    if not h:
+        return f"{m} min"
+    return f"{h} h {m} min" if m else f"{h} h"
 
 
 def take_slot(ass: Ass, want: float, dur: float, max_delay: float) -> float | None:
