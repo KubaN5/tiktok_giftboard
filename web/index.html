@@ -268,6 +268,8 @@
   .cm-st::after { content:""; flex:1; height:1px; background:var(--line); }
   .cm-li { display:flex; gap:10px; padding:6px 0; font-size:14.5px; line-height:1.4; }
   .cm-li time { flex:none; width:42px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; padding-top:2px; }
+  .cm-li.del span { color:var(--muted); }
+  .cm-li.del em { display:block; margin-top:2px; font-size:12px; font-style:normal; font-weight:700; color:#e03a4a; }
   .cm-li span { min-width:0; overflow-wrap:anywhere; background:var(--bg); border:1px solid var(--line); border-radius:4px 12px 12px 12px; padding:6px 10px; }
   /* záznam vysílání z YouTube */
   .yt { margin:20px auto 0; max-width:640px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
@@ -836,7 +838,9 @@ async function openComments(uid, back = false) {
     let cur = null;
     for (const c of list) {                             // nejnovější vysílání nahoře, v něm komentáře popořadě
       if (c.stream_id !== cur) { cur = c.stream_id; html += `<div class="cm-st">LIVE ${dayTime(c.started_at)}</div>`; }
-      html += `<div class="cm-li"><time>${hm(c.ts)}</time><span>${esc(c.text)}</span></div>`;
+      html += c.deleted                                  // smazaný během vysílání (2. 12.)
+        ? `<div class="cm-li del"><time>${hm(c.ts)}</time><span><s>${esc(c.text)}</s><em>🗑 komentář smazán</em></span></div>`
+        : `<div class="cm-li"><time>${hm(c.ts)}</time><span>${esc(c.text)}</span></div>`;
     }
     body.innerHTML = html;
   } catch (e) { console.error(e); if (my === ddSeq) body.innerHTML = `<div class="dd-load">⚠️ Nepodařilo se načíst: ${esc(e.message)}</div>`; }
