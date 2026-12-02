@@ -47,6 +47,8 @@ TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
 BIG_GIFT = 99            # mincí – od kolika se dar ukáže i velký uprostřed
+EPIC_GIFT = int(os.getenv("OVERLAY_EPIC_GIFT", "1000"))   # od kolika coinů velkolepé oznámení (záře, paprsky, velký dar)
+EPIC_HOLD = 8.0          # s
 COMMENT_LAG = float(os.getenv("OVERLAY_COMMENT_LAG", "5"))  # s – komentáře navíc později než ostatní události:
                          # TikTok je posílá dřív, než je divák vidí (30. 11.: overlay byl ~5 s napřed oproti chatu v appce)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
@@ -2027,17 +2029,128 @@ def take_slot(ass: Ass, want: float, dur: float, max_delay: float) -> float | No
     return t
 
 
+def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo) -> None:
+    """2. 12.: velkolepé oznámení daru od EPIC_GIFT coinů – zlatá záře, otáčející se paprsky, třpytky, velký obrázek
+    daru („naskočí“ a jemně pulzuje), pod ním dárce, název daru a částka. Náhrada za animace TikToku (ty jsou jen
+    v aplikaci, ve videu z vysílání nejsou)."""
+    import random
+    u = ass.u
+    (rx, ry, rw, rh), cropped = ass.geo.at(start)
+    cx = rx + rw // 2
+    gs = round(min(rw * 0.62, rh * 0.34))                # velikost obrázku daru
+    cy = round(ry + rh * 0.37)                           # střed obrázku
+    fade = r"\fad(250,450)"
+    vclip = rf"\clip({rx},{ry},{rx + rw},{ry + rh})"      # záře a paprsky jen v obraze, ne přes panely
+    # tmavší závoj, ať záře vynikne
+    ass.shape(start, end, rx, ry, rect(rw, rh), "&H000000&", "&H90&", layer=6, extra=fade)
+    # 1) slunce: zářivá koule vyroste uprostřed (0–0,5 s), pak pulzuje
+    T_RAYS, T_GIFT, T_TEXT = 500, 1000, 2000             # ms od začátku: paprsky, dar, text
+    for r_mul, col, alpha, blur in ((1.0, GOLD, "&H78&", 0.45), (0.42, "&H9CF0FF&", "&H10&", 0.35),
+                                    (0.22, "&HE8FBFF&", "&H00&", 0.3)):
+        rr = round(gs * r_mul)
+        ass.add(start, end, "Shape", rf"{{\an5\pos({cx},{cy})\p1\bord0\shad0\c{col}\1a{alpha}\blur{round(rr * blur)}"
+                                     rf"{fade}{vclip}\fscx0\fscy0\t(0,450,0.6,\fscx115\fscy115)\t(450,650,\fscx100\fscy100)"
+                                     rf"\t(900,1700,\fscx108\fscy108)\t(1700,2600,\fscx100\fscy100)"
+                                     rf"\t(2600,3500,\fscx108\fscy108)\t(3500,4400,\fscx100\fscy100)}}"
+                                     rf"{rrect(2 * rr, 2 * rr, rr)}", 6)
+    # 2) paprsky vyjedou ze slunce (rostou ze středu) a pomalu se otáčí – dvě vrstvy proti sobě, štíhlé paprsky
+    # různé délky, zúžené do ztracena se zaobleným koncem a hodně rozmazané (ne tuctové hranaté klíny)
+    import math
+    R = round(gs * 1.1)
+
+    def rays(n: int, lens: list[float], wid: float, phase: float) -> str:
+        out = []
+        for i in range(n):
+            a = 2 * math.pi * i / n + phase
+            L = R * lens[i % len(lens)]
+            w = wid * (0.7 + 0.3 * ((i * 7) % 5) / 4)
+            bx1, by1 = R + L * 0.08 * math.cos(a - w * 3), R + L * 0.08 * math.sin(a - w * 3)
+            bx2, by2 = R + L * 0.08 * math.cos(a + w * 3), R + L * 0.08 * math.sin(a + w * 3)
+            tx, ty_ = R + L * math.cos(a), R + L * math.sin(a)
+            c1x, c1y = R + L * 0.95 * math.cos(a - w * 0.5), R + L * 0.95 * math.sin(a - w * 0.5)
+            c2x, c2y = R + L * 0.95 * math.cos(a + w * 0.5), R + L * 0.95 * math.sin(a + w * 0.5)
+            out.append(f"m {bx1:.0f} {by1:.0f} l {c1x:.0f} {c1y:.0f} b {tx:.0f} {ty_:.0f} {tx:.0f} {ty_:.0f} "
+                       f"{c2x:.0f} {c2y:.0f} l {bx2:.0f} {by2:.0f}")
+        # rohové body 0,0 a 2R,2R (nulová plocha) → rámeček kresby je přesně 0…2R a \an5 drží střed na slunci
+        return f"m 0 0 l 1 0 l 0 1 m {2 * R} {2 * R} l {2 * R - 1} {2 * R} l {2 * R} {2 * R - 1} " + " ".join(out)
+
+    total_ms = round((end - start) * 1000)
+    for drawing, alpha, blur, turn in ((rays(18, [1.0, 0.62, 0.85], 0.05, 0.0), "&HB0&", 10, -40),
+                                       (rays(12, [0.55, 0.75], 0.07, 0.13), "&H98&", 6, 30)):
+        ass.add(start, end, "Shape", rf"{{\an5\pos({cx},{cy})\org({cx},{cy})\p1\bord0\shad0\c&HB4F4FF&\1a{alpha}"
+                                     rf"\blur{round(blur * u)}{fade}{vclip}\fscx0\fscy0"
+                                     rf"\t({T_RAYS},{T_RAYS + 700},0.5,\fscx100\fscy100)"
+                                     rf"\t(0,{total_ms},\frz{turn})}}{drawing}", 6)
+    # 3) dar se vynoří ze slunce do popředí: z malého a průhledného přes 112 % na 100 %, pak jemně „dýchá“
+    g0 = T_GIFT / 1000
+    G_DUR, G_N = 2.4, 30                                 # vynoření: 2,4 s, plynule, bez „vystřelení“
+    steps = []
+    for i in range(G_N):
+        x = i / (G_N - 1)
+        ease = x * x * (3 - 2 * x)                     # plynulý rozjezd i dojezd (dřív ease-out = rychlý začátek)
+        steps.append((g0 + G_DUR * x, 0.1 + 0.94 * ease, min(1.0, 0.1 + 0.9 * x ** 0.7)))
+    steps.append((g0 + G_DUR + 0.25, 1.0, 1.0))
+    t, k = g0 + G_DUR + 0.25, 1
+    while t + 0.6 < end - start - 0.4:
+        steps.append((t + 0.6, 1.04 if k else 1.0, 1.0))
+        t += 0.6
+        k ^= 1
+    for i, (dt, sc, al) in enumerate(steps):
+        s0 = start + dt
+        s1 = start + steps[i + 1][0] if i + 1 < len(steps) else end - 0.3
+        sz = max(8, round(gs * sc))
+        ass.fx.image(s0, s1, cx - sz / 2, cy - sz / 2, ("epic", str(m.get("gift_id")), sz, al),
+                     lambda g=gimg, sz=sz, al=al: _faded(fit_image(g, sz), al), z=3)
+    # třpytky kolem
+    rnd = random.Random(int(start * 10))
+    star = "m 0 -14 b 2 -3 3 -2 14 0 b 3 2 2 3 0 14 b -2 3 -3 2 -14 0 b -3 -2 -2 -3 0 -14"
+    for i in range(10):
+        a = rnd.uniform(0, 2 * math.pi)
+        dist = rnd.uniform(0.55, 0.85) * gs
+        sx, sy = cx + dist * math.cos(a), cy + dist * math.sin(a)
+        d0 = rnd.randint(150, 1800)
+        sc = rnd.randint(60, 130)
+        ass.add(start, end, "Shape", rf"{{\an5\pos({sx:.0f},{sy:.0f})\p1\bord0\shad0\c&HFFFFFF&\blur1"
+                                     rf"\fscx{sc}\fscy{sc}\alpha&HFF&\t({d0},{d0 + 220},\alpha&H00&)"
+                                     rf"\t({d0 + 500},{d0 + 1100},\alpha&HFF&)\t({d0 + 1500},{d0 + 1700},\alpha&H30&)"
+                                     rf"\t({d0 + 2100},{d0 + 2600},\alpha&HFF&){fade}}}{star}", 9)
+    # dárce (fotka) + text pod darem
+    ty = cy + round(gs * 0.40)                       # text trochu výš (pod spodní částí daru)
+    av = round(56 * u)
+    who_fs, gift_fs, sub_fs = round(36 * u), round(58 * u), round(26 * u)
+    if photo is not None:
+        ass.fx.avatar(start + T_TEXT / 1000, end - 0.3, cx - av // 2, ty, str(m.get("uid")), photo, av, z=3,
+                      ring=((255, 213, 74), max(2, round(av * 0.06))), pop=True)
+        ty += av + round(6 * u)
+    pop = r"\fscx70\fscy70\t(100,350,\fscx106\fscy106)\t(350,500,\fscx100\fscy100)"
+    ass.add(start + T_TEXT / 1000, end, "Shadowed", rf"{{\an8\pos({cx},{ty})\b1\fs{who_fs}{fade}{pop}}}{m['who']}"
+                                           rf"{{\b0\fs{sub_fs}\c&HDDDDDD&}}  poslal(a)", 9)
+    ass.add(start + T_TEXT / 1000 + 0.12, end, "Text", rf"{{\an8\pos({cx},{ty + round(who_fs * 1.15)})\fn{ALERT_FONT}\fs{gift_fs}\fsp2"
+                                       rf"\c{GOLD}\bord{round(3 * u)}\3c&H202020&\shad{round(3 * u)}\4a&H60&{fade}{pop}}}"
+                                       rf"{m['gift'].upper()}{' ×' + str(m['count']) if m['count'] > 1 else ''}", 9)
+    ass.add(start + T_TEXT / 1000 + 0.25, end, "Shadowed", rf"{{\an8\pos({cx},{ty + round(who_fs * 1.15 + gift_fs * 1.25)})\b1"
+                                          rf"\fs{sub_fs + 4}{fade}}}{num(m['total'])} {coins_word(m['total'])}"
+                                          rf"{{\b0\c&HCCCCCC&}}  {kc(m['total'])}", 9)
+
+
 def build_center(ass: Ass, video_end: float) -> None:
     """Oznámení uprostřed videa: velký dar (fotka dárce + obrázek daru), nový RICO / PONGO / CHARLEY, nový rekord.
     Nepřekrývají se – co se nevejde, počká (tituly a rekord až 30 s, dary 10 s)."""
     u = ass.u
     order = {"gift": 0, "title": 1, "record": 2}           # dar napřed, titul (který způsobil) až po něm
     for m in sorted(ass.moments, key=lambda m: (round(m["t"], 1), order[m["kind"]])):
-        dur = CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0)
+        epic = m["kind"] == "gift" and m.get("total", 0) >= EPIC_GIFT \
+            and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
+        dur = EPIC_HOLD if epic else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0)
         start = take_slot(ass, m["t"], dur, 10.0 if m["kind"] == "gift" else 30.0)
         if start is None or start > video_end:
             continue
         end = start + dur
+        if epic:
+            build_epic_gift(ass, m, start, end, ass.gift_imgs[str(m["gift_id"])], ass.avatars.get(str(m.get("uid") or "")))
+            ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+            continue
         (rx, ry, rw, rh), cropped = ass.geo.at(start)
         cx, anchor = rx + rw // 2, round(ry + rh * (0.46 if cropped else 0.40))
         photo_sz = round(min(150 * u, rh * 0.26))
@@ -2131,6 +2244,8 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
     for i, b in enumerate(ass.battle_results):
         res = {True: "win", False: "lose", None: "draw"}[b["won"]]
         if res not in ass.assets or not b.get("finish"):
+            continue
+        if b.get("cut"):                                 # 2. 12.: předčasně ukončený duel (výpadek) – bez karty a klipu
             continue
         s0 = vt(b["finish"]) + 0.6
         if not decks.get(res):
