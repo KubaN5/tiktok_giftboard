@@ -2899,6 +2899,22 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 try:
                     scores = {str(k): int(v.hostscore) for k, v in (ev.armies or {}).items()}
                     rec_event({"type": "score", "battle_id": str(ev.battle_id), "scores": scores}, ev)
+                    if not scores:
+                        # 2. 12.: ligový zápas / trojduel (Adél + 2) – armies chodí prázdné (693× za zápas), skóre musí
+                        # být jinde (team_armies, fuzzy_display_config_v2, enigma_battle_extra_info…). Celou zprávu
+                        # uložit do záznamu, nejvýš 1× za 3 s, ať jde rozluštit.
+                        now = time.time()
+                        if now - state.get("armies_raw_at", 0) >= 3:
+                            state["armies_raw_at"] = now
+                            try:
+                                d = ev.to_dict()
+                                d.pop("common", None)
+                                d.pop("giftIconImage", None)
+                                js = json.dumps(d, ensure_ascii=False, default=str)
+                                rec_event({"type": "armies_raw", "battle_id": str(ev.battle_id),
+                                           **({"data": d} if len(js) <= 20000 else {"text": js[:20000]})}, ev)
+                            except Exception as ex2:
+                                log.debug("armies_raw: %s", ex2)
                     battle_track({"battle_id": str(ev.battle_id), "scores": scores})
                     top = {str(k): army_top(v) for k, v in (ev.armies or {}).items()}
                     feed("score", {"battle_id": str(ev.battle_id), "scores": scores,
