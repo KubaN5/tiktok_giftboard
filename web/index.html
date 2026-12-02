@@ -580,11 +580,13 @@ function renderCoverage(streams) {
     const full = bad.filter(c => gotPct(c.total_seconds, c.missing_seconds) === 0).length, part = bad.length - full;
     const kind = !full ? "s částečným výpadkem" : !part ? "bez sběru (chybí celé)"
       : `s výpadkem (${fmt(part)} částečně, ${fmt(full)} celé)`;
-    html += `<div class="row badhead"><span class="bad">⚠️ ${fmt(bad.length)} vysílání ${kind}</span></div>`;
+    // 2. 12.: i vysílání s výpadkem sbalená (jako „bez výpadku“); rozbalí je i klik na upozornění nahoře
+    const badOpen = !!box.querySelector("details.badfold")?.open;
+    html += `<details class="row okfold badfold"${badOpen ? " open" : ""}><summary class="bad">⚠️ ${fmt(bad.length)} vysílání ${kind}</summary>`
+      + bad.map(covRow).join("") + "</details>";
   }
-  html += bad.map(covRow).join("");
   // obnova každých 10 s překreslí seznam – rozbalený přehled musí zůstat rozbalený
-  const wasOpen = !!box.querySelector("details.okfold")?.open;
+  const wasOpen = !!box.querySelector("details.okfold:not(.badfold)")?.open;
   const okShown = ok.slice(0, covShown), okNext = Math.min(COV_PAGE, ok.length - okShown.length);
   if (ok.length) html += `<details class="row okfold"${wasOpen ? " open" : ""}><summary class="ok">✓ ${fmt(ok.length)} vysílání bez výpadku</summary>${okShown.map(covRow).join("")}`
     + (okNext > 0 ? `<div class="more"><button type="button" id="covmore">Zobrazit dalších ${okNext}</button><span>Zobrazeno ${fmt(okShown.length)} z ${fmt(ok.length)}</span></div>` : "")
@@ -602,6 +604,8 @@ function renderCoverage(streams) {
 // klik na upozornění o výpadku → sjet na „Výpadky sběru“ a krátce je zvýraznit
 function goCoverage() {
   const c = $("#cov");
+  const bf = c.querySelector("details.badfold");
+  if (bf) bf.open = true;                        // výpadky jsou sbalené – po kliknutí na upozornění je ukázat
   c.scrollIntoView({ behavior: "smooth", block: "start" });
   c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
 }
