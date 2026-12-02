@@ -57,20 +57,64 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Balíčky (~100 MB) z mirroru Ubuntu se občas stahují rychlostí jednotek kB/s (2. 12.: krok visel 2–7 min, po
+      # zrušení a novém spuštění byl na jiném stroji hotový za 30 s). Proto se .deb ukládají do cache GitHubu
+      # (klíč = verze obrazu runneru + seznam balíčků): při shodě se instaluje bez stahování z mirroru. Nový obraz
+      # runneru (zhruba 1× týdně) = jeden běh stahuje z mirroru a uloží novou cache.
+      - name: Verze obrazu runneru
+        id: img
+        if: steps.cfg.outputs.skip != '1'
+        run: echo "ver=${ImageOS:-ubuntu}-${ImageVersion:-0}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache balíčků (apt)
+        id: aptcache
+        if: steps.cfg.outputs.skip != '1'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-cache
+          key: apt-${{ steps.img.outputs.ver }}-${{ hashFiles('.github/apt-packages.txt') }}
+
       - name: Instalace (ffmpeg, rclone, písma)
         if: steps.cfg.outputs.skip != '1'
+        timeout-minutes: 12
         run: |
-          sudo apt-get update -q
           # písma pro komentáře jako na TikToku: barevná emoji, ozdobná písmena 𝐟𝐚𝐧𝐜𝐲 (DejaVu Math / Noto Math),
-          # ozdoby z cizích abeced v přezdívkách (Noto); fonttools = které písmo má který znak
-          sudo apt-get install -y -q --no-install-recommends ffmpeg rclone fonts-liberation fonts-dejavu-core \
-            fonts-dejavu-extra fonts-noto-core fonts-noto-color-emoji fonts-freefont-ttf
+          # ozdoby z cizích abeced v přezdívkách (Noto); seznam v .github/apt-packages.txt
+          PKGS=$(grep -v '^#' .github/apt-packages.txt | xargs)
+          mkdir -p ~/apt-cache/partial
+          sudo rm -f /var/lib/man-db/auto-update        # bez přestavby manuálových stránek (zdržuje)
+          installed=0
+          if [ "${{ steps.aptcache.outputs.cache-hit }}" = "true" ] && ls ~/apt-cache/*.deb >/dev/null 2>&1; then
+            # přesná shoda (stejný obraz runneru) → rovnou z cache, bez mirroru
+            if sudo dpkg -i ~/apt-cache/*.deb >/tmp/dpkg.log 2>&1; then
+              installed=1; echo "Nainstalováno z cache ($(ls ~/apt-cache/*.deb | wc -l) balíčků)"
+            else
+              echo "Z cache to nešlo (tail logu níže) – instaluji přes apt"; tail -5 /tmp/dpkg.log
+              sudo apt-get -f install -y -q || true
+            fi
+          fi
+          if [ "$installed" != 1 ]; then
+            # cache jen z tohoto běhu (přesně to, co apt na tomhle obrazu potřeboval) – žádné staré balíčky
+            rm -rf ~/apt-cache && mkdir -p ~/apt-cache/partial
+            APT="-o Dir::Cache::Archives=$HOME/apt-cache -o Acquire::Retries=5 -o Acquire::http::Timeout=20"
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends $APT $PKGS
+            sudo chown -R "$USER" ~/apt-cache
+            rm -rf ~/apt-cache/partial ~/apt-cache/lock
+          fi
           pip install -q "httpx>=0.27" "pillow>=10.1" "fonttools>=4.40"
           umask 077
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
           ffmpeg -version | head -1
           rclone version | head -1
+
+      - name: Uložit cache balíčků
+        if: steps.cfg.outputs.skip != '1' && steps.aptcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-cache
+          key: apt-${{ steps.img.outputs.ver }}-${{ hashFiles('.github/apt-packages.txt') }}
 
       - name: Místo na disku
         if: steps.cfg.outputs.skip != '1'

@@ -1,0 +1,9 @@
+# Balíčky pro workflow Overlay videí (změna seznamu = nová cache)
+ffmpeg
+rclone
+fonts-liberation
+fonts-dejavu-core
+fonts-dejavu-extra
+fonts-noto-core
+fonts-noto-color-emoji
+fonts-freefont-ttf
