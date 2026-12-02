@@ -136,7 +136,10 @@
   footer { color:var(--muted); font-size:12px; text-align:center; padding-bottom:64px; }   /* místo pro odznak Netlify */
   footer .meta a { color:var(--muted); }
   .gapnote { display:none; margin:0 0 12px; padding:10px 14px; border-radius:10px; background:#2a1a12; border:1px solid #7a4a1f; color:#ffcf9a; font-size:14px; }
-  .gapnote.show { display:block; }
+  .gapnote.show { display:block; cursor:pointer; }
+  .gapnote:hover { border-color:#c27a3a; } .gapnote u { text-underline-offset:2px; }
+  .cov.flash { animation:covflash 1.4s ease-out; }
+  @keyframes covflash { 0%, 30% { box-shadow:0 0 0 3px rgba(255,170,90,.75); } 100% { box-shadow:0 0 0 3px rgba(255,170,90,0); } }
   /* oddíl Monitoring – oddělený od zábavy nahoře (čára + vlastní nadpis) */
   .sec { margin-top:38px; padding-top:20px; border-top:1px solid var(--line); }
   .sec h2 { margin:0 0 2px; font-family:var(--display); font-size:19px; font-weight:900; letter-spacing:-.01em; }
@@ -350,7 +353,7 @@
     <div class="stat"><small>Vysílání</small><b id="s-s">0</b></div>
     <div class="stat stat-top" title="Nejdražší jednotlivý dar ve zvoleném období (série darů = jeden dar)"><small>Největší dar</small><b id="s-g">–</b><span class="sub" id="s-gi"></span><span class="gbig" id="s-gb"></span></div>
   </div>
-  <div class="gapnote" id="gapnote"></div>
+  <div class="gapnote" id="gapnote" role="button" tabindex="0" title="Přejít na výpadky sběru"></div>
   <section class="yt" id="ytbox" hidden aria-label="Záznam vysílání">
     <div class="yt-head"><span>📼 Záznam vysílání</span><span class="yt-parts" id="yt-parts"></span><a id="yt-link" href="#" target="_blank" rel="noopener noreferrer">Otevřít na YouTube ↗</a></div>
     <div class="yt-frame" id="yt-frame"></div>
@@ -577,10 +580,19 @@ function renderCoverage(streams) {
     + "</details>";
   box.innerHTML = html;
   if (miss) {
-    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – dary z té doby v žebříčku chybí. Podrobnosti dole.`;
+    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – dary z té doby v žebříčku chybí. <u>Podrobnosti ↓</u>`;
     note.classList.add("show");
   }
 }
+
+// klik na upozornění o výpadku → sjet na „Výpadky sběru“ a krátce je zvýraznit
+function goCoverage() {
+  const c = $("#cov");
+  c.scrollIntoView({ behavior: "smooth", block: "start" });
+  c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+}
+$("#gapnote").addEventListener("click", goCoverage);
+$("#gapnote").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goCoverage(); } });
 
 // ---------------------------------------------------------------- Monitoring: stav teď, kolik dat máme, co je nového
 let collectors = null, allTot = null, allTotAt = 0, allTotFor = "";
