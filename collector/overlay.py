@@ -1369,6 +1369,58 @@ ALERT_FONT = os.getenv("OVERLAY_ALERT_FONT", "Anton")
 ALERT_FS = 84
 
 
+DELETED_NOTE = "smazáno"   # štítek u komentáře, který během vysílání zmizel (2. 12.)
+
+
+def mark_deleted(events: list[dict]) -> int:
+    """Smazané komentáře: TikTok divákům pošle WebcastImDeleteMessage s id zpráv (smazaný komentář) a id uživatelů
+    (ztlumený / zablokovaný divák → zmizí všechny jeho komentáře). Sběrač od 2. 12. ukládá událost „delete“
+    {mids, uids} a ke komentářům „mid“; starší záznamy mají jen „sys“ (párovat jde jen podle uživatele).
+    Komentáři doplní c["del"] = čas smazání (hodiny PC). Vrací počet označených komentářů."""
+    by_mid: dict[str, float] = {}
+    by_uid: dict[str, list[float]] = {}
+    for e in events:
+        if e.get("type") == "delete":
+            mids, uids = e.get("mids") or [], e.get("uids") or []
+        elif e.get("type") == "sys" and e.get("method") == "WebcastImDeleteMessage":
+            d = e.get("data") or {}
+            mids = d.get("deleteMsgIds") or d.get("delete_msg_ids") or []
+            uids = d.get("deleteUserIds") or d.get("delete_user_ids") or []
+        else:
+            continue
+        for m in mids:
+            by_mid.setdefault(str(m), e["t"])
+        for u in uids:
+            by_uid.setdefault(str(u), []).append(e["t"])
+    if not by_mid and not by_uid:
+        return 0
+    n = 0
+    for c in events:
+        if c.get("type") != "comment":
+            continue
+        cand = []
+        if c.get("mid") and str(c["mid"]) in by_mid:
+            cand.append(max(by_mid[str(c["mid"])], c["t"]))
+        cand += [t for t in by_uid.get(str(c.get("uid") or ""), ()) if t >= c["t"] - 2]
+        if cand:
+            c["del"] = min(cand)
+            n += 1
+    return n
+
+
+def split_deleted(c: dict, vt, s0: float, s1: float) -> list[tuple[float, float, bool]]:
+    """Úsek zobrazení komentáře rozdělí podle chvíle smazání: [(od, do, smazaný?)]."""
+    d = c.get("del")
+    if d is None:
+        return [(s0, s1, False)]
+    dv = vt(d)
+    if dv <= s0:
+        return [(s0, s1, True)]
+    if dv >= s1:
+        return [(s0, s1, False)]
+    return [(s0, dv, False), (dv, s1, True)]
+
+
 def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
                    off: list[tuple[float, float]] | None = None) -> None:
     """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text tmavě (světlé) / bíle (tmavé).
@@ -1469,8 +1521,13 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             ass.add(start, r_end, "Text", rf"{{\an5\move({ax + av // 2},{ay + av // 2 + dy},{ax + av // 2},{ay + av // 2},0,180)"
                                         rf"{clip}\b1\fs22{fx}}}{initial(r['who'])}", 3)
             body = r"\N".join(r["lines"])
-            ass.add(start, r_end, "Text", rf"{{\an7\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180){clip}{fx}"
-                                        rf"\b1\fs{fs_n}\c{P_NAME}}}{r['who']}\N{{\b0\fs{fs_t}\c{P_TEXT}}}{body}", 3)
+            for a0, a1, gone in split_deleted(e if depth == 0 else comments[j], vt, start, r_end):
+                mv = (rf"\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180)" if a0 == start
+                      else rf"\pos({tx},{y + pad - 2})")
+                note = rf" {{\fs{fs_n - 4}\c&H4A3AE0&}}· {DELETED_NOTE}" if gone else ""
+                ass.add(a0, a1, "Text", rf"{{\an7{mv}{clip}{fx if a0 == start else ''}"
+                                        rf"\b1\fs{fs_n}\c{P_NAME}}}{r['who']}{note}\N{{\b0\fs{fs_t}"
+                                        rf"\c{P_FAINT if gone else P_TEXT}{chr(92) + 's1' if gone else ''}}}{body}", 3)
             if r["emo"] and y >= top:                    # nálepky: obrázky přes titulky (posun o půl přejezdu textu)
                 ex_ = tx
                 for u, im in r["emo"]:
@@ -1625,7 +1682,10 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         return {"c": c, "uid": uid, "who": who, "lines": lines, "emo": emo, "h": h,
                 "rank": title_of(ass, uid, c["t"]) if uid else None}
 
-    def render(r: dict):
+    c_gone = ass_rgb(P_FAINT) + (255,)
+    del_pill = pill(DELETED_NOTE.upper(), ass_rgb("&H4A3AE0&"), (255, 255, 255), BADGE_H)   # červená #E03A4A
+
+    def render(r: dict, gone: bool = False):
         im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
         if r.get("notice"):                              # událost TikToku: zvýrazněný pruh přes šířku panelu
             from PIL import ImageDraw
@@ -1650,7 +1710,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             fi = rich_font(22, True)
             fi.draw(im, ax + (av - fi.width(ini)) / 2, pad + av / 2 + fi.ascent * 0.36, ini, (255, 255, 255, 255))
         # jméno + štítek + odznaky TikToku (co se nevejde, zkrátí se jméno)
-        extras = []
+        extras = [del_pill] if gone else []              # smazaný komentář: štítek hned za jménem
         if r["rank"]:
             bg, fg = MEDALS[r["rank"]]
             extras.append(pill(TITLES[r["rank"]], ass_rgb(bg), ass_rgb(fg), BADGE_H))
@@ -1670,7 +1730,12 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             x += e.width + 6
         y = pad - 2 + name_h
         for line in r["lines"]:
-            f_text.draw(im, tx, y + round(line_h * 0.8), line, c_text)
+            base_t = y + round(line_h * 0.8)
+            wl = f_text.draw(im, tx, base_t, line, c_gone if gone else c_text)
+            if gone:                                     # přeškrtnutí
+                from PIL import ImageDraw
+                ly = base_t - round(fs_t * 0.3)
+                ImageDraw.Draw(im).line((tx - 2, ly, tx + round(wl or f_text.width(line)) + 2, ly), fill=c_gone, width=2)
             y += line_h
         ex_ = tx
         for e in r["emo"]:
@@ -1681,10 +1746,10 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     cache: dict[int, object] = {}
 
-    def render_cached(r: dict):
-        k = id(r)
+    def render_cached(r: dict, gone: bool = False):
+        k = (id(r), gone)
         if k not in cache:
-            cache[k] = render(r)
+            cache[k] = render(r, gone)
         return cache[k]
 
     rows = [row(c) for c in comments]
@@ -1715,8 +1780,9 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                 if s1 <= s0 or yy < 0 or yy + r["h"] > box_h:
                     continue                             # mimo panel (nahoře mizí, dole ještě nepřijel)
                 alpha = (0.4, 0.8, 1.0)[k] if depth == 0 else 1.0
-                ass.cm.image(s0, s1, px, top + yy, ("cm", j, alpha),
-                             lambda r=r, alpha=alpha: _faded(render_cached(r), alpha))
+                for a0, a1, gone in split_deleted(comments[j], vt, s0, s1):
+                    ass.cm.image(a0, a1, px, top + yy, ("cm", j, alpha, gone),
+                                 lambda r=r, alpha=alpha, gone=gone: _faded(render_cached(r, gone), alpha))
             y -= gap
 
 
@@ -2535,6 +2601,9 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
+        n_del = mark_deleted(events)
+        if n_del:
+            print(f"Smazané komentáře: {n_del}")
         build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer, ass),
                                    key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))

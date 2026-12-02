@@ -1199,19 +1199,36 @@ create index if not exists donor_comments_user on public.donor_comments (streame
 alter table public.donor_comments enable row level security;
 grant select, insert on public.donor_comments to service_role;
 
+-- Smazané komentáře (2. 12. 2026): TikTok pošle WebcastImDeleteMessage (id zpráv / id uživatelů) → sběrač
+-- pošle do stejné fronty řádek {"del": 1, stream_id, msg_ids, user_ids}; web smazané ukáže přeškrtnuté.
+alter table public.donor_comments add column if not exists deleted_at timestamptz;
+
 create or replace function public._add_comments(p_rows jsonb)
 returns void
-language sql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = public as $$
+declare rows jsonb := case when jsonb_typeof(p_rows) = 'array' then p_rows else '[]'::jsonb end;
+begin
     insert into donor_comments (stream_id, streamer, user_id, ts, text, msg_id)
     select s.id, s.streamer, left(r->>'user_id', 40),
            coalesce(to_timestamp(nullif((r->>'ts')::double precision, 0) / 1000), now()),
            left(r->>'text', 500), nullif(left(r->>'msg_id', 40), '')
-    from jsonb_array_elements(case when jsonb_typeof(p_rows) = 'array' then p_rows else '[]'::jsonb end) r
+    from jsonb_array_elements(rows) r
     join streams s on s.id = (r->>'stream_id')::bigint
-    where nullif(btrim(r->>'text'), '') is not null and nullif(r->>'user_id', '') is not null
+    where coalesce(r->>'del', '') = ''
+      and nullif(btrim(r->>'text'), '') is not null and nullif(r->>'user_id', '') is not null
     limit 300
     on conflict (msg_id) do nothing;
-$$;
+    -- smazání: konkrétní komentáře (msg_ids) nebo všechny komentáře ztlumeného diváka v tom vysílání (user_ids)
+    update donor_comments c set deleted_at = now()
+    from (select (r->>'stream_id')::bigint as sid,
+                 case when jsonb_typeof(r->'msg_ids') = 'array' then r->'msg_ids' else '[]'::jsonb end as m,
+                 case when jsonb_typeof(r->'user_ids') = 'array' then r->'user_ids' else '[]'::jsonb end as u
+          from jsonb_array_elements(rows) r
+          where coalesce(r->>'del', '') <> '' limit 300) d
+    where c.deleted_at is null and c.stream_id = d.sid
+      and (c.msg_id in (select left(x, 40) from jsonb_array_elements_text(d.m) x)
+           or c.user_id in (select left(x, 40) from jsonb_array_elements_text(d.u) x));
+end $$;
 create or replace function public.add_comments(p_rows jsonb)                -- sběrač vlastníka (secret klíč)
 returns void language sql volatile security definer set search_path = public as $$
     select _add_comments(p_rows);
@@ -1271,13 +1288,14 @@ language sql stable security definer set search_path = public as $$
     group by c.user_id;
 $$;
 
+drop function if exists public.donor_comments(text, text, text, bigint, date, date, int);
 create or replace function public.donor_comments(p_streamer text, p_user_id text, p_period text default 'all',
                                                  p_stream_id bigint default null,
                                                  p_from date default null, p_to date default null,
                                                  p_limit int default 1000)
-returns table (stream_id bigint, started_at timestamptz, ts timestamptz, text text)
+returns table (stream_id bigint, started_at timestamptz, ts timestamptz, text text, deleted boolean)
 language sql stable security definer set search_path = public as $$
-    select c.stream_id, s.started_at, c.ts, c.text
+    select c.stream_id, s.started_at, c.ts, c.text, c.deleted_at is not null
     from donor_comments c join streams s on s.id = c.stream_id,
          _comment_filter(p_streamer, p_period, p_stream_id, p_from, p_to) f
     where c.streamer = f.streamer and c.user_id = p_user_id

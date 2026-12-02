@@ -2237,7 +2237,8 @@ async def last_live_time(store: "Store", streamer: str) -> float | None:
 
 # zprávy, které sběrač zpracovává sám nebo které jsou jen šum – do „sys“ se nezapisují
 SYS_SKIP = {"WebcastChatMessage", "WebcastGiftMessage", "WebcastLikeMessage", "WebcastMemberMessage",
-            "WebcastRoomUserSeqMessage", "WebcastSocialMessage", "WebcastLinkMicBattle", "WebcastLinkMicArmies"}
+            "WebcastRoomUserSeqMessage", "WebcastSocialMessage", "WebcastLinkMicBattle", "WebcastLinkMicArmies",
+            "WebcastImDeleteMessage"}                   # smazání komentářů má vlastní událost „delete“
 SYS_MAX = 3000           # nejvýš tolik „sys“ záznamů na jedno spojení
 SYS_PER_METHOD = 300     # z jednoho typu zprávy nejvýš tolik (zbytek se jen spočítá do souhrnu)
 
@@ -2339,6 +2340,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                    LinkMicBattleEvent, LiveEndEvent)
     from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
     from TikTokLive.events import FollowEvent, ShareEvent, JoinEvent
+    try:
+        from TikTokLive.events import ImDeleteEvent         # smazaný komentář / ztlumený divák (2. 12.)
+    except ImportError:
+        ImDeleteEvent = None
 
     session_logged: dict[str, bool] = {}
     session_fails = 0       # po sobě jdoucí pokusy s cookie, které skončily dřív než připojením
@@ -2561,8 +2566,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             async def _on_comment(ev: CommentEvent):
                 try:
                     if ev.user is not None:
+                        mid = str(getattr(getattr(ev, "common", None), "msg_id", "") or "")
                         rec_event({"type": "comment", "uid": rec_user(ev.user), "user": ev.user.unique_id,
-                                   "nick": ev.user.nickname, "text": ev.content}, ev)
+                                   "nick": ev.user.nickname, "text": ev.content, **({"mid": mid} if mid else {})}, ev)
                         feed("comment", {"uid": str(ev.user.id), "user": ev.user.unique_id, "nick": ev.user.nickname,
                                          "av": avatar_url(ev.user), "text": (ev.content or "")[:300]}, ev)
                         uid = str(ev.user.id)
@@ -2574,6 +2580,27 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                                                "msg_id": str(getattr(common, "msg_id", "") or "") or None})
                 except Exception as ex:
                     log.debug("komentář: %s", ex)
+
+            if ImDeleteEvent is not None:
+                @client.on(ImDeleteEvent)
+                async def _on_delete(ev):
+                    """Smazaný komentář (delete_msg_ids) nebo ztlumený / zablokovaný divák (delete_user_ids – zmizí všechny
+                    jeho komentáře). Do záznamu jako „delete“ (overlay komentář přeškrtne) a komentáře dárců se označí
+                    v databázi (web je ukáže přeškrtnuté). Kdo mazal (Adél / moderátor / filtr TikToku), zpráva neříká."""
+                    try:
+                        mids = [str(x) for x in (getattr(ev, "delete_msg_ids", None) or []) if x][:200]
+                        uids = [str(x) for x in (getattr(ev, "delete_user_ids", None) or []) if x][:200]
+                        if not mids and not uids:
+                            return
+                        rec_event({"type": "delete", "mids": mids, "uids": uids}, ev)
+                        if state["stream_id"] is not None:
+                            donors = store.donors.get(streamer, ())
+                            du = [u for u in uids if u in donors]
+                            if mids or du:                      # stejná fronta jako komentáře → smazání až po zápisu
+                                store.add_comment({"del": 1, "stream_id": state["stream_id"],
+                                                   "msg_ids": mids, "user_ids": du})
+                    except Exception as ex:
+                        log.debug("smazání komentáře: %s", ex)
 
             # Ostatní zprávy TikToku (systémové: nastavení místnosti, oznámení…) do souboru událostí jako „sys“.
             # Slouží k zjištění, kterou zprávou TikTok oznamuje vypnutí / zapnutí komentářů (29. 11. je Adél vypnula
