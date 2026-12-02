@@ -1953,9 +1953,9 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         for d in ass.battle_results:
             res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
             mid = d["finish"]                            # na konci duelu: čára k ikonce dojede přesně s výsledkem
-            put(early, vt(d["start"]), mid, "⚔️", 20, 1, 0.55)
-            put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 20, 1)
-            put(vt(d["finish"]), forever, mid, res, 20, 1)
+            put(early, vt(d["start"]), mid, "⚔️", 14, 3, 0.55)   # duely menší než dary (2. 12.)
+            put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 14, 3)
+            put(vt(d["finish"]), forever, mid, res, 14, 3)
         for t, coins in big:
             size = 20 if coins < 1000 else 24
             put(early, vt(t), t, "🎁", size, 2, 0.55)
