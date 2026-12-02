@@ -49,6 +49,7 @@ COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako 
 BIG_GIFT = 99            # mincí – od kolika se dar ukáže i velký uprostřed
 EPIC_GIFT = int(os.getenv("OVERLAY_EPIC_GIFT", "1000"))   # od kolika coinů velkolepé oznámení (záře, paprsky, velký dar)
 EPIC_HOLD = 8.0          # s
+EPIC_THUMB = 3.5         # s od začátku velkolepého oznámení – dar už vyjel celý a je vidět text (snímek na miniaturu)
 COMMENT_LAG = float(os.getenv("OVERLAY_COMMENT_LAG", "5"))  # s – komentáře navíc později než ostatní události:
                          # TikTok je posílá dřív, než je divák vidí (30. 11.: overlay byl ~5 s napřed oproti chatu v appce)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
@@ -880,6 +881,8 @@ class Ass:
         self.stream_span: tuple[float, float] | None = None   # začátek a konec celého vysílání (časová osa)
         self.moments: list[dict] = []                    # velké dary, nové tituly, rekord → oznámení uprostřed
         self.chapters: list[dict] = []                   # kapitoly pro YouTube {t, title, prio}
+        self.thumbs: list[dict] = []                     # 3. 12.: momenty pro miniaturu {t, kind, score} (thumbs.py)
+        self.span: tuple[float, float] | None = None     # úsek se záznamem vysílání (bez úvodu a závěrečné karty)
         self.stats: dict = {}                            # rekord, nováčci (od sběrače)
         self.new_ids: set[str] = set()
         self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
@@ -2145,6 +2148,9 @@ def build_center(ass: Ass, video_end: float) -> None:
         if start is None or start > video_end:
             continue
         end = start + dur
+        if m["kind"] in ("gift", "record"):              # snímek pro miniaturu: oznámení už je celé vidět
+            ass.thumbs.append({"t": round(start + (EPIC_THUMB if epic else 1.2), 2), "kind": m["kind"],
+                               "score": m.get("total") or m.get("record") or 0})
         if epic:
             build_epic_gift(ass, m, start, end, ass.gift_imgs[str(m["gift_id"])], ass.avatars.get(str(m.get("uid") or "")))
             ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
@@ -2734,6 +2740,8 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             # velký nápis uprostřed na pár sekund (jako animace v aplikaci); oznámení uprostřed počkají
             ass.slots.append((vt(b["finish"]), vt(b["finish"]) + 3.0))
             big = "WIN" if labels[0] == "WIN" else ("DRAW" if labels[0] == "DRAW" else "LOSE")
+            if big == "WIN" and not b.get("cut"):        # výhra duelu → kandidát na miniaturu (nápis WIN naskočil)
+                ass.thumbs.append({"t": round(vt(b["finish"]) + 0.8, 2), "kind": "win", "score": int(final[1] or 0)})
             ymid = ry + rh // 2
             ass.add(vt(b["finish"]), vt(b["finish"]) + 3.0, "Big",
                     rf"{{\pos({cx},{ymid})\fs{round(72*u)}\i1\c{GOLD if big == 'WIN' else '&HDDDDDD&'}"
@@ -2809,6 +2817,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         build_intro(ass, stamp)
     if outro:
         build_outro(ass, end_out, stamp)
+    ass.span = ((0.3 + INTRO_LEN + 0.5) if intro and offset < 1 else 0.0, end_out)   # bez úvodu a závěrečné karty
     if geo.short:
         build_short_caption(ass, short_title, end_out)
     ass.chapters = [c for c in ass.chapters if 0 <= c["t"] <= end_out + 1]
@@ -3094,6 +3103,11 @@ def main() -> None:
             sys.exit(f"ffmpeg skončil s chybou {code}")
     if a.frame is None and not a.short and ass.chapters:  # kapitoly pro popis na YouTube (sběrač je přečte)
         out.with_suffix(".chapters.json").write_text(json.dumps(ass.chapters, ensure_ascii=False), encoding="utf-8")
+    if a.frame is None and not a.short:                  # momenty pro miniaturu + přepočet na Kč (sběrač je přečte)
+        out.with_suffix(".thumbs.json").write_text(json.dumps({
+            "moments": ass.thumbs, "span": ass.span, "czk_per_coin": USD_PER_COIN * CZK_PER_USD,
+            "coins": sum(int(d.get("coins") or 0) for d in ass.totals_final.values())}, ensure_ascii=False),
+            encoding="utf-8")
     print("Hotovo:", out)
 
 

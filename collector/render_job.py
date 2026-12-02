@@ -168,6 +168,8 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
 
     messages: list[str] = []
     tracker.notify = lambda *m: messages.extend(m)          # zprávy poslat až po nahrání na Drive
+    albums: list[tuple[list, str]] = []                      # kandidáti na miniaturu – album až po zprávě o videu
+    tracker.notify_photos = lambda photos, caption="": albums.append((photos, caption))
     done: list[Path] = []
     if ok:
         yt = job.get("youtube")
@@ -194,6 +196,10 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
         shown = str(up)
         await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
+        if tracker.TELEGRAM:
+            for photos, caption in albums:
+                await tracker.TELEGRAM.send_photos(
+                    photos, caption.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)), retries=2)
         log.info("Hotovo: %s", ", ".join(p.name for p in done))
     else:
         job["attempts"] = int(job.get("attempts") or 0) + 1

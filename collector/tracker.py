@@ -1373,6 +1373,9 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         rendered: list[tuple[Path, Path]] = []           # (zdrojové video, overlay)
         failed = False
         chapters: list[dict] = []                        # kapitoly pro popis na YouTube (čas ve výsledném videu)
+        thumb_moments: list[dict] = []                   # momenty pro miniaturu (čas ve výsledném videu)
+        thumb_rate, thumb_coins = 0.005 * 22.35, 0     # Kč za coin (overlay pošle aktuální kurz), coinů ve videu
+        thumb_span: tuple[float, float] | None = None    # úsek se záznamem (bez úvodu a závěrečné karty)
         offset = 0.0
         for idx, video in enumerate(videos):
             out = cfg.out_dir / streamer / f"{video.stem}_overlay.mp4"
@@ -1402,6 +1405,19 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                     except (OSError, ValueError, KeyError) as ex:
                         log.debug("kapitoly %s: %s", side.name, ex)
                     side.unlink(missing_ok=True)
+                side = out.with_suffix(".thumbs.json")      # momenty pro miniaturu (thumbs.py)
+                if side.exists():
+                    try:
+                        info = json.loads(side.read_text(encoding="utf-8"))
+                        thumb_moments.extend({**m, "t": float(m["t"]) + offset} for m in info.get("moments") or [])
+                        thumb_rate = float(info.get("czk_per_coin") or thumb_rate)
+                        thumb_coins = max(thumb_coins, int(info.get("coins") or 0))
+                        if info.get("span"):
+                            s0, s1 = (float(x) + offset for x in info["span"])
+                            thumb_span = (thumb_span[0] if thumb_span else s0, s1)
+                    except (OSError, ValueError, KeyError, TypeError) as ex:
+                        log.debug("miniatury %s: %s", side.name, ex)
+                    side.unlink(missing_ok=True)
                 offset += await video_duration(cfg.ffmpeg, out) or 0.0
             except Exception as ex:
                 failed = True
@@ -1423,6 +1439,9 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                                                  chapters if len(rendered) == 1 else None)
                     if dest:
                         done.append(dest)
+                        if len(rendered) == 1 and env_thumbs():
+                            await youtube_thumbnails(streamer, dest, cfg, store, stream_id,
+                                                     thumb_moments, thumb_rate, thumb_coins, thumb_span)
                     continue
                 if cfg.share_dir:
                     dest = cfg.share_dir / streamer / out.name
@@ -1602,6 +1621,46 @@ async def prepare_youtube(streamer: str, source: Path, rendered: Path, cfg: Reco
     return dest
 
 
+def env_thumbs() -> bool:
+    """YOUTUBE_THUMBS=0 vypne kandidáty na miniaturu (jinak se s YOUTUBE_PREP vyrábí automaticky)."""
+    return (os.getenv("YOUTUBE_THUMBS") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
+
+
+async def youtube_thumbnails(streamer: str, video: Path, cfg: RecordConfig, store: "Store | None",
+                             stream_id: int | None, moments: list[dict], rate: float, coins: int,
+                             span: tuple[float, float] | None = None) -> list[Path]:
+    """3. 12.: 4 kandidáti na miniaturu (snímky z nejlepších momentů + částka vysílání v Kč) do <sdílená>/_miniatury
+    a na Telegram jako album. Částka = součet vysílání z databáze (jako na webu), jinak součet z overlaye.
+    Selhání nevadí – video je hotové i bez miniatur."""
+    import thumbs
+    try:
+        if store is not None and stream_id is not None:
+            try:
+                _, totals = await store.stream_top(streamer, stream_id, 1)
+                coins = int(totals.get("diamonds") or 0) or coins
+            except Exception as ex:
+                log.debug("@%s: součet vysílání pro miniaturu: %s", streamer, ex)
+        if coins <= 0:
+            log.info("@%s: miniatura bez částky se nedělá (vysílání bez darů)", streamer)
+            return []
+        amount = thumbs.kc_text(coins, rate)
+        folder = (cfg.share_dir or video.parent.parent) / "_miniatury"
+        duration = await video_duration(cfg.ffmpeg, video)
+        files = await asyncio.to_thread(thumbs.make, cfg.ffmpeg, video, moments, amount, folder, duration,
+                                        span=span)
+    except Exception as ex:
+        log.warning("@%s: kandidáty na miniaturu se nepodařilo vyrobit: %s", streamer, ex)
+        return []
+    if not files:
+        log.warning("@%s: z videa se nepodařilo vytáhnout žádný snímek na miniaturu", streamer)
+        return []
+    log.info("@%s: kandidáti na miniaturu (%s): %s", streamer, amount, ", ".join(f.name for f in files))
+    notify_photos([(f.name, f.read_bytes()) for f in files],
+                  f"🖼 <b>Kandidáti na miniaturu</b> · {tg_escape(amount)}\n"
+                  f"📁 <code>{tg_escape(str(folder))}</code>")
+    return files
+
+
 def env_shorts() -> bool:
     """YOUTUBE_SHORTS=0 vypne krátký klip na výšku (jinak se s YOUTUBE_PREP vyrábí automaticky)."""
     return (os.getenv("YOUTUBE_SHORTS") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
@@ -1778,6 +1837,40 @@ class Telegram:
         log.warning("Zprávu na Telegram se nepodařilo poslat: %s", err)
         return False
 
+    async def send_photos(self, photos: list[tuple[str, bytes]], caption: str = "", retries: int = 3) -> bool:
+        """Pošle 2–10 fotek jako album (sendMediaGroup), jednu fotku přes sendPhoto; popisek (HTML) u první."""
+        photos = photos[:10]
+        if not photos:
+            return False
+        delays = [10, 60, 300]
+        err = ""
+        for attempt in range(retries + 1):
+            try:
+                files = {f"p{i}": (name, data, "image/jpeg") for i, (name, data) in enumerate(photos)}
+                async with httpx.AsyncClient(timeout=60) as http:
+                    if len(photos) == 1:
+                        r = await http.post(f"{TELEGRAM_API}/bot{self.token}/sendPhoto",
+                                            data={"chat_id": self.chat_id, "caption": caption, "parse_mode": "HTML"},
+                                            files={"photo": files["p0"]})
+                    else:
+                        media = [{"type": "photo", "media": f"attach://p{i}",
+                                  **({"caption": caption, "parse_mode": "HTML"} if i == 0 and caption else {})}
+                                 for i in range(len(photos))]
+                        r = await http.post(f"{TELEGRAM_API}/bot{self.token}/sendMediaGroup",
+                                            data={"chat_id": self.chat_id, "media": json.dumps(media)}, files=files)
+                if r.status_code == 200:
+                    return True
+                err = f"HTTP {r.status_code}: {r.text[:200]}"
+                if r.status_code in (400, 401, 403, 404):
+                    log.warning("Telegram fotky odmítl (%s)", err)
+                    return False
+            except Exception as ex:
+                err = f"{type(ex).__name__}: {ex}"
+            if attempt < retries:
+                await asyncio.sleep(delays[min(attempt, len(delays) - 1)])
+        log.warning("Fotky na Telegram se nepodařilo poslat: %s", err)
+        return False
+
 
 TELEGRAM: Telegram | None = None
 
@@ -1793,6 +1886,15 @@ def notify(*messages: str) -> None:
             await TELEGRAM.send(m)
 
     task = asyncio.create_task(_send())
+    BACKGROUND.add(task)
+    task.add_done_callback(BACKGROUND.discard)
+
+
+def notify_photos(photos: list[tuple[str, bytes]], caption: str = "") -> None:
+    """Album fotek na Telegram na pozadí (jako notify). render_job.py ho přesměruje, ať jde až po nahrání na Drive."""
+    if TELEGRAM is None or not photos:
+        return
+    task = asyncio.create_task(TELEGRAM.send_photos(photos, caption))
     BACKGROUND.add(task)
     task.add_done_callback(BACKGROUND.discard)
 

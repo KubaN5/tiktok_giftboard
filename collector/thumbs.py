@@ -1,0 +1,196 @@
+"""Kandidáti na miniaturu YouTube (3. 12. 2026).
+
+Z hotového videa s overlayem vytáhne snímky z nejlepších momentů vysílání a do každého vepíše velkou zlatou
+částku vysílání v Kč (dole uprostřed, jako miniatura, kterou Jakub vybral). Snímek se jinak nemění – žádný ořez,
+přiblížení ani ztmavení.
+
+Momenty zapisuje overlay.py do <video>.thumbs.json (čas ve videu s overlayem):
+  gift   – velký dar (snímek ve chvíli, kdy je oznámení uprostřed celé vidět), score = coinů
+  record – nový rekord vysílání
+  win    – výhra duelu (nápis WIN)
+Výběr (nejvýš COUNT, výchozí 4): 3 největší dary (od sebe aspoň 20 s), pak rekord / výhra duelu, zbytek
+doplní další dary a nakonec rovnoměrně rozložené snímky (vysílání bez velkých darů má kandidáty taky).
+
+Ručně (třeba na starší video):  python thumbs.py video_overlay.mp4 --kc 179 [--out složka]
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+COUNT = 4
+MIN_GAP = 20.0                     # s – dva kandidáti nesmí být skoro stejný záběr
+MAX_BYTES = 1_900_000              # YouTube bere miniatury do 2 MB
+FONT = Path(__file__).resolve().with_name("fonts") / "Anton-Regular.ttf"
+GOLD_TOP, GOLD_BOTTOM = (255, 241, 150), (255, 170, 20)
+# rozměry odladěné na snímku 1792×991 (Jakubova volba 3. 12.), pro jiné rozlišení se škálují podle výšky
+REF_H, FONT_PX, STROKE, CENTER_Y = 991, 215, 12, 838
+
+
+def kc_text(coins: int, czk_per_coin: float) -> str:
+    return f"{round(coins * czk_per_coin):,} Kč".replace(",", " ")
+
+
+def pick(moments: list[dict], duration: float | None, count: int = COUNT,
+         span: tuple[float, float] | None = None) -> list[dict]:
+    """Vybere nejvýš `count` momentů (viz popis modulu); vrací je v pořadí podle toho, jak jsou dobré.
+    span = úsek se záznamem vysílání (bez úvodního titulku a závěrečné karty) – jen v něm se doplňuje rovnoměrně."""
+    end = duration or max((float(m["t"]) for m in moments), default=0.0) + 5.0
+    s0, s1 = span if span else (0.0, end)
+    s0, s1 = max(float(s0), 0.0), min(float(s1), end)
+    usable = [m for m in moments if 1.0 <= float(m["t"]) <= end - 1.0]
+    chosen: list[dict] = []
+
+    def take(m: dict) -> bool:
+        if len(chosen) >= count or any(abs(float(m["t"]) - float(c["t"])) < MIN_GAP for c in chosen):
+            return False
+        chosen.append(m)
+        return True
+
+    gifts = sorted((m for m in usable if m["kind"] == "gift"), key=lambda m: -int(m.get("score") or 0))
+    taken = 0
+    for m in gifts:                                    # 3 největší dary
+        if taken >= max(count - 1, 1):
+            break
+        taken += take(m)
+    for kind in ("record", "win"):                     # rekord, výhra duelu
+        for m in sorted((m for m in usable if m["kind"] == kind), key=lambda m: -int(m.get("score") or 0)):
+            if take(m):
+                break
+    for m in gifts:                                    # další dary
+        take(m)
+    for frac in (0.5, 0.25, 0.75, 0.9, 0.1, 0.375, 0.625):   # rovnoměrně (když dárků není dost)
+        if len(chosen) >= count or s1 - s0 < 10:
+            break
+        take({"t": round(s0 + (s1 - s0) * frac, 2), "kind": "even", "score": 0})
+    return chosen
+
+
+def grab(ffmpeg: str, video: Path, t: float) -> Image.Image | None:
+    """Jeden snímek videa v čase t (rychlé hledání před -i, pak přesně)."""
+    pre = max(t - 5.0, 0.0)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{pre:.3f}", "-i", str(video),
+           "-ss", f"{t - pre:.3f}", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0 or not r.stdout:
+        return None
+    return Image.open(io.BytesIO(r.stdout)).convert("RGBA")
+
+
+def _gradient(w: int, h: int, top: tuple, bottom: tuple) -> Image.Image:
+    col = Image.new("RGB", (1, max(h, 1)))
+    for y in range(h):
+        k = y / max(h - 1, 1)
+        col.putpixel((0, y), tuple(round(top[i] + (bottom[i] - top[i]) * k) for i in range(3)))
+    return col.resize((w, max(h, 1)))
+
+
+def _amount_layer(text: str, size: int, stroke: int) -> Image.Image:
+    """Zlatý text s přechodem, černým obrysem a měkkým stínem (RGBA)."""
+    font = ImageFont.truetype(str(FONT), size)
+    pad = round(size * 0.28)
+    l, t, r, b = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text, font=font, stroke_width=stroke)
+    tw, th = r - l, b - t
+    w, h = tw + 2 * pad, th + 2 * pad
+    o = (pad - l, pad - t)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sh = Image.new("L", (w, h), 0)
+    off = round(size * 0.05)
+    ImageDraw.Draw(sh).text((o[0] + off, o[1] + off), text, font=font, fill=255, stroke_width=stroke, stroke_fill=255)
+    layer.paste(Image.new("RGBA", (w, h), (0, 0, 0, 190)), (0, 0), sh.filter(ImageFilter.GaussianBlur(off)))
+    ol = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(ol).text(o, text, font=font, fill=255, stroke_width=stroke, stroke_fill=255)
+    layer.paste(Image.new("RGBA", (w, h), (0, 0, 0, 255)), (0, 0), ol)
+    fm = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(fm).text(o, text, font=font, fill=255)
+    fill = Image.new("RGB", (w, h), GOLD_BOTTOM)
+    fill.paste(Image.new("RGB", (w, pad), GOLD_TOP), (0, 0))
+    fill.paste(_gradient(w, th, GOLD_TOP, GOLD_BOTTOM), (0, pad))
+    layer.paste(fill.convert("RGBA"), (0, 0), fm)
+    return layer
+
+
+def draw_amount(frame: Image.Image, text: str) -> Image.Image:
+    """Velká zlatá částka dole uprostřed; zbytek snímku beze změny."""
+    w, h = frame.size
+    k = h / REF_H
+    layer = _amount_layer(text, max(round(FONT_PX * k), 20), max(round(STROKE * k), 2))
+    if layer.width > w * 0.9:                          # dlouhá částka na úzkém snímku – zmenšit
+        s = w * 0.9 / layer.width
+        layer = layer.resize((round(layer.width * s), round(layer.height * s)), Image.LANCZOS)
+    out = frame.copy()
+    y = round(CENTER_Y * k - layer.height / 2)
+    y = min(y, h - layer.height + round(layer.height * 0.12))   # spodek stínu smí přesahovat, text ne
+    out.alpha_composite(layer, (round((w - layer.width) / 2), y))
+    return out
+
+
+def save_jpg(img: Image.Image, dest: Path) -> Path:
+    rgb = img.convert("RGB")
+    for q in (92, 88, 82, 75, 65):
+        buf = io.BytesIO()
+        rgb.save(buf, "JPEG", quality=q, optimize=True)
+        if buf.tell() <= MAX_BYTES or q == 65:
+            dest.write_bytes(buf.getvalue())
+            return dest
+    return dest
+
+
+def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Path,
+         duration: float | None = None, count: int = COUNT, span: tuple[float, float] | None = None) -> list[Path]:
+    """Vyrobí kandidáty <video>_miniatura_N.jpg do out_dir; vrací seznam souborů (prázdný = nic)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = video.stem
+    done: list[Path] = []
+    for m in pick(moments, duration, count, span):
+        frame = grab(ffmpeg, video, float(m["t"]))
+        if frame is None:
+            continue
+        done.append(save_jpg(draw_amount(frame, amount), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
+    return done
+
+
+def _duration(ffmpeg: str, video: Path) -> float | None:
+    r = subprocess.run([ffmpeg, "-hide_banner", "-i", str(video)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                       text=True, errors="replace")
+    for line in r.stderr.splitlines():
+        line = line.strip()
+        if line.startswith("Duration:"):
+            h, m, s = line.split(",")[0].split()[1].split(":")
+            return int(h) * 3600 + int(m) * 60 + float(s)
+    return None
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Kandidáti na miniaturu YouTube z videa s overlayem")
+    ap.add_argument("video", type=Path)
+    ap.add_argument("--kc", required=True, help="částka v Kč, např. 179")
+    ap.add_argument("--moments", type=Path, help="<video>.thumbs.json (výchozí: vedle videa)")
+    ap.add_argument("--out", type=Path, help="složka (výchozí: _miniatury vedle videa)")
+    ap.add_argument("--ffmpeg", default=os.getenv("FFMPEG") or "ffmpeg")
+    ap.add_argument("--count", type=int, default=COUNT)
+    a = ap.parse_args()
+    side = a.moments or a.video.with_suffix(".thumbs.json")
+    info = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
+    amount = a.kc if "kč" in a.kc.lower() else f"{a.kc} Kč"
+    files = make(a.ffmpeg, a.video, info.get("moments") or [], amount, a.out or a.video.parent / "_miniatury",
+                 _duration(a.ffmpeg, a.video), a.count, info.get("span"))
+    if not files:
+        sys.exit("Žádný snímek se nepodařilo vytáhnout.")
+    for f in files:
+        print(f)
+
+
+if __name__ == "__main__":
+    main()

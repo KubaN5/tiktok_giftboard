@@ -452,3 +452,15 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - **27. 11. bez celkového top 3 a rekordu**: názvy záznamů do 29. 11. byly v UTC (Docker bez TZ), dohrávání bralo čas jako místní
   → ±20 min nespárovalo vysílání. `match_stream()`: vysílání, během kterého nahrávání začalo, jinak nejbližší začátek do 3 h.
   `render_job.fill_from_db()`: chybí-li v úloze stream_id / alltime / stats / top, doplní je přes veřejné RPC (publishable klíč ve workflow).
+
+- **Kandidáti na miniaturu YouTube** (3. 12.): `thumbs.py`. overlay.py zapisuje `<video>.thumbs.json` – momenty `gift`
+  (snímek 1,2 s po začátku oznámení uprostřed, u velkolepého oznámení `EPIC_THUMB` 3,5 s), `record`, `win` (nápis WIN,
+  ne u předčasně ukončeného duelu), `span` (úsek bez úvodu a závěrečné karty) a `czk_per_coin`. `render_overlays()` je
+  posčítá přes díly (jako kapitoly) a po `prepare_youtube` zavolá `youtube_thumbnails()`: výběr 4 (3 největší dary od sebe
+  ≥ 20 s, pak rekord / výhra, pak další dary, nakonec rovnoměrně ve `span`), snímek z hotového videa (ffmpeg) a do něj
+  velká zlatá částka vysílání v Kč dole uprostřed (Jakubova volba – snímek jinak beze změny, bez ořezu). Částka = součet
+  vysílání z DB (`stream_top` → `diamonds`), jinak součet z overlaye. JPG ≤ 1,9 MB (limit YouTube 2 MB).
+  Soubory `<sdílená>/_miniatury/<video>_miniatura_N.jpg` (v GitHub Actions → `gdrive:Shopadel/_miniatury`) a album na
+  Telegram (`Telegram.send_photos`, `notify_photos`; render_job pošle album až po nahrání a po zprávě o videu).
+  `YOUTUBE_THUMBS=0` vypne. Ručně pro starší video: `python thumbs.py video_overlay.mp4 --kc 179`.
+  Otestováno: skutečný overlay.py na syntetickém videu, celé `render_overlays` s falešným store, Telegram přes MockTransport.
