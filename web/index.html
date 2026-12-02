@@ -573,7 +573,7 @@ function renderCoverage(streams) {
   if (id) {
     const c = coverage.find(x => x.stream_id === id);
     box.innerHTML = c ? covRow(c) : '<div class="gaps">Pro tohle vysílání nejsou údaje o sběru.</div>';
-    if (c && c.missing_seconds) {
+    if (c && c.missing_seconds && !FILLED[id]) {        // doplněný výpadek: jen v detailu dole, bez banneru (2. 12.)
       note.innerHTML = `⚠️ V tomhle vysílání sběrač nesbíral ${dur(c.missing_seconds)}: ${c.gaps.map(gapText).join(", ")}. `
         + (FILLED[id] ? `Dary z té doby jsou doplněné ručně (${FILLED[id]}).` : "Dary z té doby v žebříčku chybí.");
       note.classList.add("show");
@@ -611,11 +611,11 @@ function renderCoverage(streams) {
     + (okNext > 0 ? `<div class="more"><button type="button" id="covmore">Zobrazit dalších ${okNext}</button><span>Zobrazeno ${fmt(okShown.length)} z ${fmt(ok.length)}</span></div>` : "")
     + "</details>";
   box.innerHTML = html;
-  if (miss) {
-    const filled = bad.filter(c => FILLED[c.stream_id]).length;
-    const what = filled === bad.length ? "dary z té doby jsou doplněné ručně"
-      : filled ? `dary z té doby chybí (u ${filled} z ${bad.length} doplněné ručně)` : "dary z té doby v žebříčku chybí";
-    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(miss)} (výpadek u ${bad.length} z ${n} vysílání, sebráno ${pct} %) – ${what}. <u>Podrobnosti ↓</u>`;
+  // banner jen u výpadků, kde dary opravdu chybí; ručně doplněné výpadky zůstávají jen v detailu dole (2. 12.)
+  const open = bad.filter(c => !FILLED[c.stream_id]);
+  if (open.length) {
+    const m = open.reduce((a, c) => a + c.missing_seconds, 0);
+    note.innerHTML = `⚠️ ${label} sběrač nesbíral ${dur(m)} (výpadek u ${open.length} z ${n} vysílání, sebráno ${gotPct(total, m)} %) – dary z té doby v žebříčku chybí. <u>Podrobnosti ↓</u>`;
     note.classList.add("show");
   }
 }
