@@ -2492,12 +2492,17 @@ def parse_battles(events: list[dict]) -> list[dict]:
 # Časové značky: záznam z TikToku umí uprostřed „resetovat hodiny“ (skok o dny, snímky bez pts, zvuk mírně
 # pozpátku) – přehrávač to přejde, ale kodér/muxer MP4 skončí chybou („Packet duration … out of range“).
 # Obraz: čas běží dál o skutečný rozdíl mezi snímky, nesmyslný skok (záporný, > max_gap s, chybějící pts)
-# se nahradí jedním snímkem (1/30 s). Malý rozdíl (i 0) se NEnahrazuje: záznam z TikToku má ~3 % snímků skoro
+# se nahradí jedním snímkem (1/30 s). Skutečný výpadek streamu (díra v obraze i ve zvuku) se zachová: obraz
+# na něm stojí (fps=30 opakuje snímek), zvuk mlčí (aresample async). 2. 12.: díl 2 měl hned na začátku díru
+# ~8 s, dřívější mez 5 s ji v obraze smrskla na 1/30 s, zvuk ji vyplnil tichem → celý díl zvuk ~8 s za obrazem. Malý rozdíl (i 0) se NEnahrazuje: záznam z TikToku má ~3 % snímků skoro
 # se stejným časem a každý by přidal 1/30 s navíc (30. 11.: +76 s za 82 min → obraz se natahoval, zvuk ho předbíhal);
 # snímky se stejným časem pak zahodí filtr fps=30.
 # První snímek se pozná podle N, ne podle isnan(PREV_INPTS): po snímku bez pts je PREV_INPTS taky NaN
 # a výraz by se „resetoval“ zpět na původní (rozbitý) čas → ffmpeg zahodil desítky sekund obrazu.
-def fix_pts(max_gap: float = 5.0, lead: float = 0.0) -> str:
+MAX_PTS_GAP = 60.0          # s – delší skok časových značek obrazu = rozbité hodiny, ne výpadek
+
+
+def fix_pts(max_gap: float = MAX_PTS_GAP, lead: float = 0.0) -> str:
     """lead: o kolik obraz v souboru začíná později než zvuk (první snímek se posune na skutečný čas)."""
     first = f"PTS-STARTPTS+{lead:.6f}/TB" if lead > 0 else "PTS-STARTPTS"
     return (f"setpts='if(eq(N,0),{first},"
@@ -2523,7 +2528,7 @@ def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length
     if length:
         cmd += ["-t", f"{length:.3f}"]
     # klíčové snímky bývají po 2–4 s → skok do 30 s je skutečná mezera, ne rozbitá časová značka
-    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(30, lead)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
+    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(lead=lead)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=1800)
     except (subprocess.TimeoutExpired, OSError) as ex:
@@ -3021,7 +3026,7 @@ def main() -> None:
         # frekvence při bitvě / co-hostu, výjimečně i rozměr obrazu). Kopírování zvuku do MP4 pak novější ffmpeg
         # odmítne („Error muxing a packet … Not yet implemented“) → zvuk se znovu kóduje do jednotného AAC
         # a obraz se drží v pevném rozměru (při změně se zmenší a doplní okraji, nedeformuje se).
-        # Časové značky viz fix_pts(). Zvuk: čas podle počtu vzorků (souvislý, bez skoků).
+        # Časové značky viz fix_pts(). Zvuk: čas podle značek ze záznamu, díry vyplní tichem (viz -af níže).
         # fps=30: setpts mění jen čas snímku, ne jeho délku – a novější ffmpeg nesmyslnou délku z poškozeného snímku
         # předá kodéru („Application provided duration … invalid“). Filtr fps skládá výstup jen podle času
         # a každému snímku nastaví délku přesně 1/30 s (zároveň srovná proměnlivou snímkovou frekvenci TikToku).

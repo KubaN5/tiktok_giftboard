@@ -4,8 +4,8 @@ Použití:  python av_check.py video.mp4 [další.mp4 ...]
 
 Pro každé video vypíše začátky a délky stop, mezery v časových značkách (výpadky streamu) a odhad,
 o kolik by se zvuk rozešel s obrazem při současném zpracování v overlay.py:
-  obraz  – fix_pts(5): mezery do 5 s zachová, delší skok / rozbitou značku nahradí 1/30 s, začátek = 0
-  zvuk   – asetpts=N/SR/TB: čas podle počtu vzorků → každá mezera ve zvuku se „smrskne“, začátek = 0
+  obraz  – fix_pts(): mezery do MAX_PTS_GAP s zachová, delší skok / rozbitou značku nahradí 1/30 s, začátek = 0
+  zvuk   – aresample async: čas podle značek, mezery vyplní tichem (zachová je), začátek = 0
 Kladný rozjezd = zvuk běží PŘED obrazem (rty se hýbou až po zvuku).
 """
 from __future__ import annotations
@@ -13,6 +13,8 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+
+MAX_PTS_GAP = 60.0   # stejně jako overlay.MAX_PTS_GAP
 
 
 def packets(path: str, sel: str) -> list[tuple[float, float]]:
@@ -73,12 +75,12 @@ def check(path: str) -> None:
         print(f"    obraz {fmt(t - v0)}  {g:+.3f} s")
 
     # odhad rozjezdu při současném zpracování (viz docstring)
-    def video_out(T: float) -> float:          # čas ve výstupu pro čas zdroje T (fix_pts(5))
-        lost = sum(g - 1 / 30 for t, g in vg if t <= T and (g >= 5 or g < 0))
+    def video_out(T: float) -> float:          # čas ve výstupu pro čas zdroje T (fix_pts())
+        lost = sum(g - 1 / 30 for t, g in vg if t <= T and (g >= MAX_PTS_GAP or g < 0))
         return T - v0 - lost
 
-    def audio_out(T: float) -> float:          # asetpts=N/SR/TB: mezery zmizí
-        return T - a0 - sum(g for t, g in ag if t <= T)
+    def audio_out(T: float) -> float:          # aresample async: mezery zůstanou (ticho)
+        return T - a0
 
     print("  odhad rozjezdu (zvuk před obrazem):")
     step = 300.0
