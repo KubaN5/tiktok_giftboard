@@ -708,7 +708,7 @@ function renderPodium(rows) {
     return `<div class="p p${r.rank}">
       <div class="wr" data-uid="${esc(r.user_id)}" title="Detail dárce">${wreath(r.rank)}<div class="av" style="background:${m.bg};box-shadow:0 0 0 2.5px ${m.b},0 6px 18px rgba(0,0,0,.45)">${ini}${img}</div>
         <span class="num" style="background:${m.bg};box-shadow:0 0 0 1.5px ${m.a},0 2px 6px rgba(0,0,0,.6)"><b>${r.rank}.</b></span></div>
-      <div class="nm">${r.unique_id ? `<a href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer">@${esc(name)}</a>` : "@" + esc(name)}</div>
+      <div class="nm">${r.unique_id ? `<a href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer">@${esc(name)}</a>` : String(r.user_id).startsWith("rucne:") ? esc(r.nickname || name) : "@" + esc(name)}</div>
       <div class="ck"><i class="coin" aria-hidden="true"></i>${fmt(r.diamonds)}</div>
       <div class="kc">≈ ${czk(r.diamonds)}</div></div>`;
   }).join("");
@@ -1013,7 +1013,7 @@ async function refresh() {
         <td class="rank${r.rank <= 3 ? " r" + r.rank : ""}">${r.rank}${single ? "" : mv(r)}</td>
         <td><div class="who-c">${avS(avUrl(r.user_id, r.avatar_ver), r.unique_id || r.nickname)}<div class="who-t">${tt(r.rank)}${r.is_new ? '<span class="newb" title="První dar poslal(a) v posledním vysílání">NOVÁČEK</span> ' : ""}${r.unique_id
               ? `<a class="prof" href="https://www.tiktok.com/@${encodeURIComponent(r.unique_id)}" target="_blank" rel="noopener noreferrer" title="Otevřít profil na TikToku">@${esc(r.unique_id)}</a>`
-              : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span>${cmtCounts[r.user_id] ? ` <button type="button" class="cmt" data-cuid="${esc(r.user_id)}" title="Komentáře z vysílání">💬 komentáře · ${fmt(cmtCounts[r.user_id])}</button>` : ""}</div></div>
+              : String(r.user_id).startsWith("rucne:") ? "" : `@${esc(r.user_id)}`} <span class="nick">${esc(r.nickname)}</span>${cmtCounts[r.user_id] ? ` <button type="button" class="cmt" data-cuid="${esc(r.user_id)}" title="Komentáře z vysílání">💬 komentáře · ${fmt(cmtCounts[r.user_id])}</button>` : ""}</div></div>
             <div class="barfill" style="width:${Math.max(2, 100*r.diamonds/max)}%"></div></td>
         <td class="n"><b>${fmt(r.diamonds)}</b><span class="czk">≈ ${czk(r.diamonds)}</span></td>
         <td class="n">${fmt(r.gifts)}</td>
