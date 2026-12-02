@@ -1370,6 +1370,7 @@ ALERT_FS = 84
 
 
 DELETED_NOTE = "smazáno"   # štítek u komentáře, který během vysílání zmizel (2. 12.)
+MUTED_NOTE = "umlčen/a"    # divák ztlumený / zablokovaný (TikTok smaže všechny jeho komentáře)
 
 
 def mark_deleted(events: list[dict]) -> int:
@@ -1400,10 +1401,10 @@ def mark_deleted(events: list[dict]) -> int:
             continue
         cand = []
         if c.get("mid") and str(c["mid"]) in by_mid:
-            cand.append(max(by_mid[str(c["mid"])], c["t"]))
-        cand += [t for t in by_uid.get(str(c.get("uid") or ""), ()) if t >= c["t"] - 2]
+            cand.append((max(by_mid[str(c["mid"])], c["t"]), "msg"))
+        cand += [(t, "user") for t in by_uid.get(str(c.get("uid") or ""), ()) if t >= c["t"] - 2]
         if cand:
-            c["del"] = min(cand)
+            c["del"], c["del_kind"] = min(cand)
             n += 1
     return n
 
@@ -1569,7 +1570,8 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             for a0, a1, gone in split_deleted(e if depth == 0 else comments[j], vt, start, r_end):
                 mv = (rf"\move({tx},{y + pad - 2 + dy},{tx},{y + pad - 2},0,180)" if a0 == start
                       else rf"\pos({tx},{y + pad - 2})")
-                note = rf" {{\fs{fs_n - 4}\c&H4A3AE0&}}· {DELETED_NOTE}" if gone else ""
+                kind = (e if depth == 0 else comments[j]).get("del_kind")
+                note = rf" {{\fs{fs_n - 4}\c&H4A3AE0&}}· {MUTED_NOTE if kind == 'user' else DELETED_NOTE}" if gone else ""
                 ass.add(a0, a1, "Text", rf"{{\an7{mv}{clip}{fx if a0 == start else ''}"
                                         rf"\b1\fs{fs_n}\c{P_NAME}}}{r['who']}{note}\N{{\b0\fs{fs_t}"
                                         rf"\c{P_FAINT if gone else P_TEXT}{chr(92) + 's1' if gone else ''}}}{body}", 3)
@@ -1729,6 +1731,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     c_gone = ass_rgb(P_FAINT) + (255,)
     del_pill = pill(DELETED_NOTE.upper(), ass_rgb("&H4A3AE0&"), (255, 255, 255), BADGE_H)   # červená #E03A4A
+    mute_pill = pill(MUTED_NOTE.upper(), ass_rgb("&H4A3AE0&"), (255, 255, 255), BADGE_H)
 
     def render(r: dict, gone: bool = False):
         im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
@@ -1755,7 +1758,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             fi = rich_font(22, True)
             fi.draw(im, ax + (av - fi.width(ini)) / 2, pad + av / 2 + fi.ascent * 0.36, ini, (255, 255, 255, 255))
         # jméno + štítek + odznaky TikToku (co se nevejde, zkrátí se jméno)
-        extras = [del_pill] if gone else []              # smazaný komentář: štítek hned za jménem
+        extras = [(mute_pill if r["c"].get("del_kind") == "user" else del_pill)] if gone else []   # štítek za jménem
         if r["rank"]:
             bg, fg = MEDALS[r["rank"]]
             extras.append(pill(TITLES[r["rank"]], ass_rgb(bg), ass_rgb(fg), BADGE_H))
