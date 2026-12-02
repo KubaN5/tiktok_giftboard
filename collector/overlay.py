@@ -98,7 +98,7 @@ TOAST_BOTTOM = 90        # px (při 1280) – odsazení bublin darů od spodku o
 INTRO_LEN = 4.5          # s – úvodní titulek (první díl)
 RESULT_PIC = 10.0        # s – obrázek / GIF Adél po konci duelu (když je v OVERLAY_ASSETS)
 SHORT_W, SHORT_H = 1080, 1920                # klip na výšku (Shorts)
-ASSET_NAMES = {"win": "vyhra", "lose": "prohra", "draw": "remiza"}
+ASSET_NAMES = {"win": "vyhra", "lose": "prohra", "draw": "remiza", "off": "komenty"}   # off = klip při vypnutí komentářů
 ASSET_EXT = (".gif", ".png", ".jpg", ".jpeg", ".mp4", ".webm", ".mov")
 
 
@@ -1421,6 +1421,42 @@ def split_deleted(c: dict, vt, s0: float, s1: float) -> list[tuple[float, float,
     return [(s0, dv, False), (dv, s1, True)]
 
 
+def asset_duration(path: Path) -> float:
+    """Délka videa / GIFu v s (ffprobe); obrázek nebo chyba → 0."""
+    if path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+        return 0.0
+    try:
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+        out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, timeout=30).stdout
+        return float(out.strip() or 0)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return 0.0
+
+
+def off_clip(ass: Ass, start: float, end: float, px: int, pw: int, top: int, bottom: int):
+    """Vypnuté komentáře (2. 12.): klip Adél (komenty.mp4 v _assety) přehraje jednou v panelu komentářů pod nápisem,
+    se zaoblenými rohy a stínem. Vrací konec klipu, nebo None bez klipu."""
+    files = (ass.assets or {}).get("off")
+    if not files or end - start < 1.5:
+        return None
+    pick = files[0]
+    size, dur = asset_size(pick), asset_duration(pick)
+    if not size:
+        return None
+    c_end = min(start + (dur or 6.0), end)
+    if c_end - start < 1.0:
+        return None
+    bw, bh = pw - 60, bottom - top - 8
+    k = min(bw / size[0], bh / size[1])
+    dw, dh = even(size[0] * k), even(size[1] * k)
+    x, y = px + (pw - dw) // 2, top
+    ass.shape(start, c_end, x, y + 6, rrect(dw, dh, 16), "&H000000&", "&HB0&" if _L else "&H50&", layer=1,
+              extra=r"\blur10\fad(250,200)")
+    ass.asset_spans.setdefault(pick, []).append((start, c_end, x, y, dw, dh))
+    return c_end
+
+
 def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header: int = 0,
                    off: list[tuple[float, float]] | None = None) -> None:
     """Panel „Komentáře“ vpravo od videa (jako na webu): avatar s iniciálou, jméno šedě, text tmavě (světlé) / bíle (tmavé).
@@ -1435,15 +1471,24 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     # vypnuté komentáře: seznam zmizí a uprostřed panelu je hláška; po zapnutí se začíná znovu (jen nové)
     off_msg = r"\N".join(wrap(COMMENTS_OFF_TEXT, 28, pw - 60, 5))
     cx, cy = px + pw // 2, (top + bottom) // 2
+    shake = (r"\fscx20\fscy20\frz-8\fad(80,350)\t(0,260,\fscx118\fscy118\frz3)\t(260,420,\fscx100\fscy100\frz0)"
+             r"\t(700,760,\frz-4)\t(760,820,\frz4)\t(820,880,\frz-3)\t(880,940,\frz0)")
     for a, b in off:
-        intro = min(OFF_INTRO, max(vt(b) - vt(a) - 1.0, 0.0))
-        if intro >= 1.5:                                 # nástup: velký nápis, naskočí, zatřese se a zmizí
-            ass.add(vt(a), vt(a) + intro, "Alert",
-                    rf"{{\an5\pos({cx},{cy})\fscx20\fscy20\frz-8\fad(80,350)"
-                    rf"\t(0,260,\fscx118\fscy118\frz3)\t(260,420,\fscx100\fscy100\frz0)"
-                    rf"\t(700,760,\frz-4)\t(760,820,\frz4)\t(820,880,\frz-3)\t(880,940,\frz0)}}"
-                    + COMMENTS_OFF_ALERT, 4)
-        ass.add(vt(a) + intro, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+        # s klipem (komenty.mp4 v _assety, 2. 12.): nápis nahoře v panelu, pod ním klip, po klipu hláška
+        fs_top = ALERT_FS - 24
+        clip_top = top + 24 + round(fs_top * 1.0 * (COMMENTS_OFF_ALERT.count(r"\N") + 1))
+        clip = off_clip(ass, vt(a) + 0.5, vt(b), px, pw, clip_top, bottom)
+        if clip:
+            c_end = clip
+            ass.add(vt(a), c_end, "Alert", rf"{{\an8\pos({cx},{top + 14})\fs{fs_top}{shake}\fad(80,300)}}"
+                                           + COMMENTS_OFF_ALERT, 4)
+            t_msg = c_end
+        else:
+            intro = min(OFF_INTRO, max(vt(b) - vt(a) - 1.0, 0.0))
+            if intro >= 1.5:                             # nástup: velký nápis, naskočí, zatřese se a zmizí
+                ass.add(vt(a), vt(a) + intro, "Alert", rf"{{\an5\pos({cx},{cy}){shake}}}" + COMMENTS_OFF_ALERT, 4)
+            t_msg = vt(a) + intro
+        ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
         if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
             ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
                     rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}\fscx40\fscy40\fad(80,300)"
