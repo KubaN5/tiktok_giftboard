@@ -36,7 +36,7 @@ NAME_FONT = Path(__file__).resolve().with_name("fonts") / "Poppins-Bold.ttf"
 # karta TOP 3 (Jakubova volba 3. 12.: tmavě modrá, zlatý okraj, natočená, vlevo přes žebříček, částky jen v Kč)
 CARD_BG, CARD_BORDER, CARD_HEAD, CARD_NAME = ((34, 38, 72), (14, 16, 34)), (255, 200, 40), (255, 214, 64), (255, 255, 255)
 MEDALS = [((255, 214, 64), (196, 140, 0)), ((226, 231, 240), (150, 160, 175)), ((240, 170, 110), (170, 95, 40))]
-AVATAR_COLORS = [(66, 133, 244), (219, 68, 55), (15, 157, 88), (171, 71, 188), (255, 112, 67), (0, 172, 193)]
+AVATAR_COLORS = [(66, 133, 244), (219, 68, 55), (15, 157, 88), (171, 71, 188), (255, 112, 67), (236, 64, 122)]  # 3. 12.: tyrkysová → růžová (s modrou splývala)
 CARD_W, CARD_X, CARD_Y, CARD_ANGLE = 0.28, 272, 340, 6     # šířka (podíl šířky snímku), střed (měřítko výšky 991), °
 FRAME_BG, FRAME_RED = (18, 18, 24), (254, 44, 85)
 GOLD_TOP, GOLD_BOTTOM = (255, 241, 150), (255, 170, 20)
@@ -164,6 +164,18 @@ def _fit(d: ImageDraw.ImageDraw, text: str, path: Path, size: int, max_w: float)
     return ImageFont.truetype(str(path), size)
 
 
+def card_colors(names: list[str]) -> list[tuple]:
+    """Barvy koleček v jedné kartě: podle jména (stejný divák = stejná barva), ale v kartě se neopakují
+    (dvě modrá kolečka pod sebou nevypadají dobře – Jakub 3. 12.)."""
+    used: list[int] = []
+    for name in names:
+        i = sum(map(ord, str(name or "?"))) % len(AVATAR_COLORS)
+        while i in used and len(used) < len(AVATAR_COLORS):
+            i = (i + 1) % len(AVATAR_COLORS)
+        used.append(i)
+    return [AVATAR_COLORS[i] for i in used]
+
+
 def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.Image:
     """Karta „TOP 3 DÁRCI“: medaile, profilovka (nebo kolečko s iniciálou), jméno a částka v Kč.
     top = [{"who", "czk", "img" (PIL | None)}] – nejvýš 3. height = výška karty (řádky se rozprostřou)."""
@@ -186,6 +198,7 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
            font=ImageFont.truetype(str(FONT), round(head_h * 0.78)), fill=CARD_HEAD, anchor="mm")
     av, medal = round(row_h * 0.72), round(row_h * 0.42)
     f_czk = ImageFont.truetype(str(FONT), round(row_h * 0.5))
+    colors = card_colors([str(r.get("who") or "?") for r in top])
     for i, row in enumerate(top):
         cy = pad + head_h + gap + (row_h + gap) * i + row_h // 2
         x = pad
@@ -201,8 +214,7 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
         if row.get("img") is not None:
             card.alpha_composite(_circle(row["img"], av), (x, cy - av // 2))
         else:                                            # bez fotky: barevné kolečko s iniciálou (jako v overlayi)
-            col = AVATAR_COLORS[sum(map(ord, str(row.get("who") or "?"))) % len(AVATAR_COLORS)]
-            d.ellipse([x, cy - av // 2, x + av - 1, cy + av // 2], fill=col)
+            d.ellipse([x, cy - av // 2, x + av - 1, cy + av // 2], fill=colors[i])
             d.text((x + av // 2, cy), (str(row.get("who") or "?").strip()[:1] or "?").upper(),
                    font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
         x += av + round(width * 0.03)
@@ -307,12 +319,12 @@ def muted_card(muted: list[dict], width: int, height: int | None = None) -> Imag
     d.line([(x0 + 11 * s, cy - 2.5 * s), (x0 + 8 * s, cy + 2.5 * s)], fill=MUTE_BORDER, width=lwid)
     d.text((x0 + ic * 1.3, cy), label, font=f_head, fill=MUTE_HEAD, anchor="lm")
     y = pad + head_h + gap
-    for m, lines, bh, nh, lh in blocks:
+    colors = card_colors([b[0]["who"] for b in blocks])
+    for (m, lines, bh, nh, lh), col in zip(blocks, colors):
         top = y + round(width * 0.02)
         if m.get("img") is not None:
             card.alpha_composite(_circle(m["img"], av), (pad, top))
         else:
-            col = AVATAR_COLORS[sum(map(ord, m["who"])) % len(AVATAR_COLORS)]
             d.ellipse([pad, top, pad + av - 1, top + av - 1], fill=col)
             d.text((pad + av // 2, top + av // 2), (m["who"][:1] or "?").upper(),
                    font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
