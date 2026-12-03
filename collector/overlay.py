@@ -1021,10 +1021,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
                          lambda g=gimg: fit_image(g, gsz), z=1)
         # „x N“ za bublinou: malé x + velké číslo kurzívou, číslo při každém zvýšení „poskočí“
         cx = round(x + pw + 6 * q)
-        xw = round(text_w("x", fs_x, True) * 1.05)
-        base = y + ph // 2 + round(fs_cnt * 0.36)      # x i číslo na stejné účaří (3. 12.: číslo „viselo“ nad x)
-        ass.add(start, end, "Text", rf"{{\an1\pos({cx},{base})\b1\i1\fs{fs_x}\bord{max(1, round(u))}"
-                                    rf"\3c&H000000&\3a&HB0&\shad0\fad(120,300)}}x", 6)
+        # 3. 12.: x a číslo v JEDNOM řádku – titulky je pak posadí na společné účaří (dva samostatné nápisy se zarovnávaly
+        # podle spodku řádku → větší číslo vyjelo nad x); „poskočení“ (\t) platí jen pro číslo za ním
         steps = c["steps"]
         for i, (t, count) in enumerate(steps):
             s = vt(t)
@@ -1032,9 +1030,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
             f = (r"\fad(120,0)" if i == 0 else "") + (r"\fad(0,300)" if i == len(steps) - 1 and i > 0 else "")
             if i == 0 and len(steps) == 1:
                 f = r"\fad(120,300)"
-            pop = r"\fscx150\fscy150\t(0,160,\fscx100\fscy100)"
-            ass.add(s, nxt, "Text", rf"{{\an1\pos({cx + xw},{base})\b1\i1\fs{fs_cnt}"
-                                    rf"\bord{max(1, round(u))}\3c&H000000&\3a&HB0&\shad0{pop}{f}}}{count}", 6)
+            ass.add(s, nxt, "Text", rf"{{\an4\pos({cx},{y + ph // 2})\b1\i1\bord{max(1, round(u))}\3c&H000000&\3a&HB0&\shad0{f}"
+                                    rf"\fs{fs_x}}}x{{\fs{fs_cnt}\fscx150\fscy150\t(0,160,\fscx100\fscy100)}}{count}", 6)
         total = int(e.get("unit") or 0) * steps[-1][1]
         if total >= BIG_GIFT:                           # velký dar → oznámení uprostřed (s fotkou a obrázkem daru)
             ass.moments.append({"kind": "gift", "t": start, "uid": uid, "who": who, "gift": gift,
