@@ -871,6 +871,7 @@ class Ass:
         self.avatars: dict = {}                          # user_id → fotka (PIL)
         self.gift_imgs: dict = {}                        # gift_id → obrázek daru (PIL)
         self.pics = Pics(geo.board, "pic") if geo.board else None   # profilovky v žebříčku vlevo
+        self.gb = None                                   # fotky a obrázky darů v bublinách (build_gifts)
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
         self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
         self.tl: Pics | None = None                      # ikonky na časové ose vysílání (🎁, ⚔️, 🏆)
@@ -944,7 +945,16 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
 
     u = ass.u
     ph, pad, av = round(62 * u), round(5 * u), round(52 * u)
-    fs_name, fs_sub, fs_cnt = round(23 * u), round(20 * u), round(48 * u)
+    fs_name, fs_sub, fs_cnt = round(23 * u), round(20 * u), round(42 * u)
+    gsz, txt_max = round(ph * 1.3), round(200 * u)      # obrázek daru na konci bubliny, nejdelší jméno / popisek
+    # 3. 12.: bubliny jako TikTok – fotka dárce, oříznutý popisek, obrázek daru přes konec bubliny, bílé „x N“.
+    # Fotky a obrázky darů ve vlastní vrstvě (ass.gb) jen přes levý dolní roh obrazu (malá PNG).
+    rects = [ass.geo.video] + [c[3] for c in ass.geo.crops]
+    gx0 = min(r[0] for r in rects)
+    gx1 = max(r[0] for r in rects) + round(560 * u)
+    gy1 = max(r[1] + r[3] for r in rects)
+    gy0 = min(r[1] + r[3] for r in rects) - round((TOAST_BOTTOM + 8) * u) - TOAST_LANES * round(ph + 12 * u) - gsz
+    ass.gb = Pics((gx0, max(0, gy0), gx1 - gx0, gy1 - max(0, gy0)), "gb")
     lane_free = [-1e9] * TOAST_LANES
     owner: list[int | None] = [None] * TOAST_LANES
     plan: list[list] = []                                # [série, od, do, pruh]
@@ -969,7 +979,13 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         if first:
             seen_new.add(uid)
             sub = f"NOVÁČEK · {sub}"
-        pw = pad + av + round(10 * u) + max(text_w(who, fs_name, True), text_w(sub, fs_sub, first)) + round(20 * u)
+        while len(who) > 2 and text_w(who, fs_name, True) > txt_max:
+            who = who[:-2].rstrip() + "…"
+        while len(sub) > 2 and text_w(sub, fs_sub, first) > txt_max:
+            sub = sub[:-2].rstrip() + "…"
+        gimg = ass.gift_imgs.get(str(e.get("gift_id") or ""))
+        tw = max(text_w(who, fs_name, True), text_w(sub, fs_sub, first))
+        pw = pad + av + round(10 * u) + tw + (round(gsz * 0.55) if gimg is not None else round(20 * u))
         col = AVATAR_COLORS[sum(map(ord, str(e.get("uid") or who))) % len(AVATAR_COLORS)]
         fade = r"\fad(180,300)"
         slide = rf"\move({x - 40},{y},{x},{y},0,180)"
@@ -982,11 +998,21 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         tx = x + pad + av + round(10 * u)
         ass.add(start, end, "Text", rf"{{\an1\move({tx - 40},{y + ph // 2 + 1},{tx},{y + ph // 2 + 1},0,180)\b1\fs{fs_name}"
                                     rf"{fade}}}{who}", 5)
-        sub_txt = (rf"{{\b1\c{GOLD}}}NOVÁČEK{{\b0\c&HE6E6E6&}} · " + sub.split(" · ", 1)[1]) if first else sub
+        sub_txt = (rf"{{\b1\c{GOLD}}}NOVÁČEK{{\b0\c&HD0D0D0&}} · " + sub.split(" · ", 1)[1]) if first and " · " in sub else sub
         ass.add(start, end, "Text", rf"{{\an7\move({tx - 40},{y + ph // 2 + round(3*u)},{tx},{y + ph // 2 + round(3*u)},0,180)"
-                                    rf"\fs{fs_sub}\c&HE6E6E6&{fade}}}{sub_txt}", 5)
+                                    rf"\fs{fs_sub}\c&HD0D0D0&{fade}}}{sub_txt}", 5)
+        img_from = start + 0.18                          # po dojetí bubliny
+        photo = ass.avatars.get(uid)
+        if photo is not None and end > img_from:         # fotka přes kolečko s iniciálou
+            ass.gb.avatar(img_from, end - 0.25, x + pad, y + pad, uid, photo, av)
+        gx_end = x + pw
+        if gimg is not None and end > img_from:          # obrázek daru přes pravý konec bubliny (jako TikTok)
+            gxx = x + pw - round(gsz * 0.5)
+            ass.gb.image(img_from, end - 0.25, gxx, y + ph / 2 - gsz / 2, ("gift", str(e.get("gift_id")), gsz),
+                         lambda g=gimg: fit_image(g, gsz), z=1)
+            gx_end = gxx + gsz
         # xN vedle bubliny – při každém zvýšení „poskočí“
-        cx = round(x + pw + 10 * u)
+        cx = round(gx_end + 6 * u)
         steps = c["steps"]
         for i, (t, count) in enumerate(steps):
             s = vt(t)
@@ -995,8 +1021,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
             if i == 0 and len(steps) == 1:
                 f = r"\fad(120,300)"
             pop = r"\fscx150\fscy150\t(0,160,\fscx100\fscy100)"
-            ass.add(s, nxt, "Shadowed", rf"{{\an4\pos({cx},{y + ph // 2})\b1\i1\fs{fs_cnt}\bord{round(3*u)}\3c&H552CFE&"
-                                        rf"\shad0{pop}{f}}}x{count}", 6)
+            ass.add(s, nxt, "Shadowed", rf"{{\an4\pos({cx},{y + ph // 2})\b1\i1\fs{fs_cnt}\bord{max(1, round(2*u))}"
+                                        rf"\3c&H000000&\3a&H60&\shad0{pop}{f}}}x{count}", 6)
         total = int(e.get("unit") or 0) * steps[-1][1]
         if total >= BIG_GIFT:                           # velký dar → oznámení uprostřed (s fotkou a obrázkem daru)
             ass.moments.append({"kind": "gift", "t": start, "uid": uid, "who": who, "gift": gift,
@@ -2359,7 +2385,7 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     ass.chapters.append({"t": start, "title": "Závěr – top dárci vysílání", "prio": 4})
     # 2. 12.: obrázkové vrstvy (komentáře, ikonky na ose, profilovky, nálepky) se skládají přes titulky → bez
     # vyříznutí prosvítaly přes závěrečnou kartu; od začátku karty pryč
-    for layer in (ass.pics, ass.tl, ass.cm, ass.fx):
+    for layer in (ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start, start + 10 ** 6)])
     fade = lambda d: rf"\fad({d},400)"
@@ -2855,8 +2881,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         uids = [str(e.get("uid") or "") for e in gifts]
         uids += [str(r.get("user_id") or "") for r in (alltime or [])[:3]]
         ass.avatars = fetch_avatars(uids)
-        big = [e.get("gift_id") for e in gifts if int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1) >= BIG_GIFT]
-        ass.gift_imgs = fetch_images("gifts", big)
+        ass.gift_imgs = fetch_images("gifts", [e.get("gift_id") for e in gifts])   # bubliny i velké dary
     if not geo.short:
         ass.assets = find_assets()
         if ass.assets:
@@ -3135,6 +3160,13 @@ def main() -> None:
             if lst:
                 cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                 layers.append({"idx": idx, "x": ass.cm.box[0], "y": ass.cm.box[1], "enable": cm_spans})
+                idx += 1
+        if ass.gb and ass.gb.items:                      # bubliny darů: fotky a obrázky darů
+            gb_spans = ass.gb.spans(layer_end)
+            lst = ass.gb.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
+            if lst:
+                cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                layers.append({"idx": idx, "x": ass.gb.box[0], "y": ass.gb.box[1], "enable": gb_spans})
                 idx += 1
         fx_spans = ass.fx.spans(layer_end)
         lst = ass.fx.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
