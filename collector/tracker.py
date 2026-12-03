@@ -3192,9 +3192,14 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     rec.proc.terminate()             # .ts zůstane přehratelný i bez dokončení
             raise
         except Exception as ex:  # TikTok občas změní API / sign server odmítne požadavek
-            if use_session and not state["connected"]:
+            # 3. 12.: výpadek spojení (ReadTimeout, ConnectError…) není chyba cookie – dřív se mezi vysíláními sečetly
+            # tři obyčejné timeouty kontroly „vysílá?“ → plané „Cookie nefunguje“ a anonymní sběr až do restartu
+            name = type(ex).__name__
+            network = isinstance(ex, (asyncio.TimeoutError, OSError)) or any(
+                k in name for k in ("Timeout", "Connect", "Network", "Transport", "Protocol", "RemoteProtocol"))
+            if use_session and not state["connected"] and not network:
                 session_fails += 1
-                auth_err = "Authenticated" in type(ex).__name__ or "session" in str(ex).lower() or "idc" in str(ex).lower()
+                auth_err = "Authenticated" in name or "session" in str(ex).lower() or "idc" in str(ex).lower()
                 if auth_err or session_fails >= 3:
                     SESSION_OFF.add(streamer)
                     log.warning("@%s: přihlášení cookie se nepovedlo (%s: %s) – přepínám na anonymní sběr",
