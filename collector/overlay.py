@@ -945,9 +945,13 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
             open_.pop(key, None)                        # série skončila
 
     u = ass.u
-    ph, pad, av = round(62 * u), round(5 * u), round(52 * u)
-    fs_name, fs_sub, fs_cnt = round(23 * u), round(20 * u), round(42 * u)
-    gsz, txt_max = round(ph * 1.3), round(200 * u)      # obrázek daru na konci bubliny, nejdelší jméno / popisek
+    # rozměry podle webu TikToku (3. 12., naměřeno): bublina 200×48, fotka 40, text 100, obrázek daru 40 uvnitř vpravo
+    ph = round(62 * u)
+    q = ph / 48                                          # px webu → px výstupu
+    pad, av, gsz, pw = round(4 * q), round(40 * q), round(40 * q), round(200 * q)
+    fs_name, fs_sub = round(15 * q), round(12.5 * q)
+    fs_x, fs_cnt = round(24 * q), round(34 * q)
+    txt_max = round(100 * q)
     # 3. 12.: bubliny jako TikTok – fotka dárce, oříznutý popisek, obrázek daru přes konec bubliny, bílé „x N“.
     # Fotky a obrázky darů ve vlastní vrstvě (ass.gb) jen přes levý dolní roh obrazu (malá PNG).
     rects = [ass.geo.video] + [c[3] for c in ass.geo.crops]
@@ -985,35 +989,39 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         while len(sub) > 2 and text_w(sub, fs_sub, first) > txt_max:
             sub = sub[:-2].rstrip() + "…"
         gimg = ass.gift_imgs.get(str(e.get("gift_id") or ""))
-        tw = max(text_w(who, fs_name, True), text_w(sub, fs_sub, first))
-        pw = pad + av + round(10 * u) + tw + (round(gsz * 0.55) if gimg is not None else round(20 * u))
         col = AVATAR_COLORS[sum(map(ord, str(e.get("uid") or who))) % len(AVATAR_COLORS)]
         fade = r"\fad(180,300)"
         slide = rf"\move({x - 40},{y},{x},{y},0,180)"
         # bublina, avatar s iniciálou, jméno a dar
-        ass.add(start, end, "Shape", rf"{{\an7{slide}\p1\bord0\shad0\c&H000000&\1a&H70&{fade}}}{rrect(pw, ph, ph / 2)}", 3)
+        # pozadí: přechod vlevo tmavší (40 %) → vpravo průhlednější (12 %), jako web – tři vrstvy oříznuté zprava
+        for al, frac in (("&HE0&", 1.0), ("&HED&", 0.8), ("&HED&", 0.6), ("&HED&", 0.4), ("&HED&", 0.2)):
+            clip = rf"\clip(0,0,{round(x + pw * frac)},{ass.geo.ch})" if frac < 1 else ""
+            ass.add(start, end, "Shape", rf"{{\an7{slide}\p1\bord0\shad0\c&H000000&\1a{al}{clip}{fade}}}"
+                                         rf"{rrect(pw, ph, ph / 2)}", 3)
         ass.add(start, end, "Shape", rf"{{\an7\move({x - 40 + pad},{y + pad},{x + pad},{y + pad},0,180)\p1\bord0\shad0"
                                      rf"\c{col}{fade}}}{rrect(av, av, av / 2)}", 4)
         ass.add(start, end, "Text", rf"{{\an5\move({x - 40 + pad + av // 2},{y + ph // 2},{x + pad + av // 2},{y + ph // 2},0,180)"
                                     rf"\b1\fs{round(26*u)}{fade}}}{initial(who)}", 5)
-        tx = x + pad + av + round(10 * u)
-        ass.add(start, end, "Text", rf"{{\an1\move({tx - 40},{y + ph // 2 + 1},{tx},{y + ph // 2 + 1},0,180)\b1\fs{fs_name}"
+        tx = x + pad + av + round(4 * q)
+        ny = y + round(25 * q)
+        ass.add(start, end, "Text", rf"{{\an1\move({tx - 40},{ny},{tx},{ny},0,180)\b1\fs{fs_name}\bord0\shad0"
                                     rf"{fade}}}{who}", 5)
         sub_txt = (rf"{{\b1\c{GOLD}}}NOVÁČEK{{\b0\c&HD0D0D0&}} · " + sub.split(" · ", 1)[1]) if first and " · " in sub else sub
-        ass.add(start, end, "Text", rf"{{\an7\move({tx - 40},{y + ph // 2 + round(3*u)},{tx},{y + ph // 2 + round(3*u)},0,180)"
-                                    rf"\fs{fs_sub}\c&HD0D0D0&{fade}}}{sub_txt}", 5)
+        sy = y + round(27 * q)
+        ass.add(start, end, "Text", rf"{{\an7\move({tx - 40},{sy},{tx},{sy},0,180)"
+                                    rf"\fs{fs_sub}\c&HFFFFFF&\bord0\shad0{fade}}}{sub_txt}", 5)
         img_from = start + 0.18                          # po dojetí bubliny
         photo = ass.avatars.get(uid)
         if photo is not None and end > img_from:         # fotka přes kolečko s iniciálou
             ass.gb.avatar(img_from, end - 0.25, x + pad, y + pad, uid, photo, av)
-        gx_end = x + pw
-        if gimg is not None and end > img_from:          # obrázek daru přes pravý konec bubliny (jako TikTok)
-            gxx = x + pw - round(gsz * 0.5)
-            ass.gb.image(img_from, end - 0.25, gxx, y + ph / 2 - gsz / 2, ("gift", str(e.get("gift_id")), gsz),
+        if gimg is not None and end > img_from:          # obrázek daru uvnitř pravého konce bubliny (jako web)
+            ass.gb.image(img_from, end - 0.25, x + pw - round(12 * q) - gsz, y + pad, ("gift", str(e.get("gift_id")), gsz),
                          lambda g=gimg: fit_image(g, gsz), z=1)
-            gx_end = gxx + gsz
-        # xN vedle bubliny – při každém zvýšení „poskočí“
-        cx = round(gx_end + 6 * u)
+        # „x N“ za bublinou: malé x + velké číslo kurzívou, číslo při každém zvýšení „poskočí“
+        cx = round(x + pw + 6 * q)
+        xw = round(text_w("x", fs_x, True) * 1.05)
+        ass.add(start, end, "Text", rf"{{\an4\pos({cx},{y + ph // 2 + round(5 * q)})\b1\i1\fs{fs_x}\bord{max(1, round(u))}"
+                                    rf"\3c&H000000&\3a&HB0&\shad0\fad(120,300)}}x", 6)
         steps = c["steps"]
         for i, (t, count) in enumerate(steps):
             s = vt(t)
@@ -1022,8 +1030,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
             if i == 0 and len(steps) == 1:
                 f = r"\fad(120,300)"
             pop = r"\fscx150\fscy150\t(0,160,\fscx100\fscy100)"
-            ass.add(s, nxt, "Shadowed", rf"{{\an4\pos({cx},{y + ph // 2})\b1\i1\fs{fs_cnt}\bord{max(1, round(2*u))}"
-                                        rf"\3c&H000000&\3a&H60&\shad0{pop}{f}}}x{count}", 6)
+            ass.add(s, nxt, "Text", rf"{{\an4\pos({cx + xw},{y + ph // 2 - round(2 * q)})\b1\i1\fs{fs_cnt}"
+                                    rf"\bord{max(1, round(u))}\3c&H000000&\3a&HB0&\shad0{pop}{f}}}{count}", 6)
         total = int(e.get("unit") or 0) * steps[-1][1]
         if total >= BIG_GIFT:                           # velký dar → oznámení uprostřed (s fotkou a obrázkem daru)
             ass.moments.append({"kind": "gift", "t": start, "uid": uid, "who": who, "gift": gift,
@@ -2725,26 +2733,68 @@ def chevron(w: float) -> str:
             f"l 0 {round(w*1.5,1)} l {round(w-t,1)} {round(w*0.75,1)}")
 
 
+GLOVE_PINK = ("m 98.7 14.3 b 95.3 10.9 91.0 8.4 86.4 7.1 b 81.7 5.9 76.8 5.9 72.1 7.1 b 67.4 8.4 63.2 10.9 59.8 14.3 "
+              "l 32.5 41.6 b 23.9 50.2 23.9 64.1 32.5 72.7 l 67.5 107.8 b 76.2 116.4 90.1 116.4 98.7 107.8 l 105.0 101.6 "
+              "b 100.1 101.5 95.3 100.6 90.7 98.9 b 86.2 97.2 82.0 94.6 78.4 91.4 b 74.7 88.2 71.7 84.3 69.4 80.0 "
+              "b 68.0 77.1 69.6 73.8 72.6 72.7 b 75.6 71.6 78.9 73.3 80.6 76.0 b 82.6 79.5 85.4 82.4 88.7 84.7 "
+              "b 92.0 87.0 95.7 88.6 99.6 89.4 b 103.6 90.2 107.6 90.1 111.5 89.2 b 115.4 88.3 119.1 86.6 122.3 84.2 "
+              "l 126.0 80.5 b 127.8 78.8 129.2 76.8 130.4 74.8 b 132.3 71.2 133.5 67.2 133.7 63.1 "
+              "b 134.0 59.1 133.4 55.0 131.9 51.2 b 130.5 47.4 128.3 43.9 125.4 41.0 l 98.7 14.3")
+GLOVE_PINK_CUFF = ("m 31.8 66.2 b 32.1 65.8 32.5 65.6 33.0 65.5 b 33.5 65.3 34.0 65.3 34.4 65.5 b 34.9 65.6 35.3 65.8 35.7 66.2 "
+                   "l 74.6 105.2 b 75.0 105.5 75.2 105.9 75.3 106.4 b 75.5 106.9 75.5 107.3 75.3 107.8 "
+                   "b 75.2 108.3 75.0 108.7 74.6 109.1 l 60.0 123.7 b 59.7 124.0 59.3 124.2 58.8 124.4 "
+                   "b 58.3 124.5 57.8 124.5 57.4 124.4 b 56.9 124.2 56.5 124.0 56.1 123.7 l 17.2 84.7 "
+                   "b 16.8 84.3 16.6 83.9 16.4 83.5 b 16.3 83.0 16.3 82.5 16.4 82.0 b 16.6 81.6 16.8 81.1 17.2 80.8 l 31.8 66.2")
+GLOVE_TEAL = ("m 137.4 39.3 b 139.9 42.0 142.1 44.9 143.2 48.0 b 145.1 53.4 145.8 59.1 145.3 64.8 b 144.8 70.5 143.1 76.1 140.2 81.1 "
+              "b 137.4 86.1 133.6 90.4 128.9 93.8 b 124.3 97.2 119.0 99.5 113.4 100.7 l 114.4 101.7 l 121.2 108.5 "
+              "b 129.8 117.1 143.8 117.1 152.4 108.5 l 187.4 73.4 b 189.5 71.4 191.1 69.0 192.2 66.3 b 193.3 63.6 193.9 60.7 193.9 57.8 "
+              "b 193.9 54.9 193.3 52.1 192.2 49.4 b 191.1 46.7 189.5 44.3 187.4 42.2 l 160.2 15.0 b 156.7 11.6 152.5 9.1 147.8 7.8 "
+              "b 143.1 6.6 138.2 6.6 133.6 7.8 b 128.9 9.1 124.6 11.6 121.2 15.0 l 117.6 18.6 l 133.1 34.2 b 134.7 35.8 136.2 37.5 137.4 39.3")
+GLOVE_TEAL_CUFF = ("m 188.2 66.9 b 187.8 66.5 187.4 66.3 186.9 66.2 b 186.5 66.0 186.0 66.0 185.5 66.2 b 185.0 66.3 184.6 66.5 184.3 66.9 "
+                   "l 145.3 105.8 b 144.9 106.2 144.7 106.6 144.6 107.1 b 144.5 107.5 144.5 108.0 144.6 108.5 "
+                   "b 144.7 109.0 144.9 109.4 145.3 109.7 l 159.9 124.3 b 160.3 124.7 160.7 124.9 161.1 125.1 "
+                   "b 161.6 125.2 162.1 125.2 162.6 125.1 b 163.0 124.9 163.5 124.7 163.8 124.3 l 202.8 85.4 "
+                   "b 203.1 85.0 203.4 84.6 203.5 84.1 b 203.6 83.7 203.6 83.2 203.5 82.7 b 203.4 82.2 203.1 81.8 202.8 81.5 l 188.2 66.9")
+# ikonka odpočtu z webu TikToku (svg 22×14 → ×10): dvě boxerské rukavice, růžová #FF3A69 a tyrkysová #00D3CE
+
+
+def ass_col(rgb: tuple[int, int, int]) -> str:
+    return f"&H{rgb[2]:02X}{rgb[1]:02X}{rgb[0]:02X}&"
+
+
+def tongue(w: float, h: float, r: float) -> str:
+    """„Jazyk“ pod lištou duelu: obdélník zaoblený jen dole (jako odpočet na webu TikToku)."""
+    q = r * 0.45
+    f = lambda v: round(v, 1)
+    return (f"m 0 0 l {f(w)} 0 l {f(w)} {f(h - r)} b {f(w)} {f(h - q)} {f(w - q)} {f(h)} {f(w - r)} {f(h)} "
+            f"l {f(r)} {f(h)} b {f(q)} {f(h)} 0 {f(h - q)} 0 {f(h - r)} l 0 0")
+
+
+def clock_hands(d: float) -> str:
+    """Ručičky budíku (vyplněné) do kolečka o průměru d – fáze sčítání výsledku po konci duelu."""
+    r, w = d / 2, max(1.2, d * 0.1)
+    f = lambda v: round(v, 1)
+    return (f"m {f(r - w/2)} {f(r * 0.38)} l {f(r + w/2)} {f(r * 0.38)} l {f(r + w/2)} {f(r + w/2)} "
+            f"l {f(r * 1.55)} {f(r + w/2)} l {f(r * 1.55)} {f(r - w/2)} l {f(r - w/2)} {f(r - w/2)}")
+
+
 def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh: float, lw: float) -> None:
-    """Lišta skóre duelu jako v TikToku: vlevo růžová se září a „šmouhami“ u rozhraní, vpravo modrá, lesk nahoře
-    a bílá jiskra na rozhraní (3. 12. podle screenshotu Jakuba)."""
-    u = ass.u
-    ass.shape(s, e, bx, by, rect(lw, bh), "&H552CFE&")                         # #FE2C55
-    ass.shape(s, e, bx + lw, by, rect(bw - lw, bh), "&HF5AE3E&")               # #3EAEF5
-    for gw, al in ((90, "&HC8&"), (55, "&HA8&"), (28, "&H80&")):              # zář k rozhraní (světlejší růžová)
-        g = min(round(gw * u), lw)
-        ass.shape(s, e, bx + lw - g, by, rect(g, bh), "&H9C7AFF&", al, layer=2,  # #FF7A9C
-                  extra=rf"\blur{max(2, round(6 * u))}\clip({round(bx)},{round(by)},{round(bx + lw)},{round(by + bh)})")
-    for dy, ln, off in ((0.28, 34, 10), (0.55, 22, 30), (0.78, 40, 18)):     # šmouhy (rychlostní čárky)
-        L, x1 = round(ln * u), bx + lw - round(off * u)
-        if x1 - L > bx:
-            ass.shape(s, e, x1 - L, by + bh * dy - u, rrect(L, max(2, round(2.4 * u)), u), "&HFFFFFF&", "&H70&",
-                      layer=2, extra=r"\blur0.6")
-    ass.shape(s, e, bx, by, rect(bw, round(bh * 0.42)), "&HFFFFFF&", "&HD8&", layer=2)   # lesk horní poloviny
-    r = bh * 0.48
-    ass.shape(s, e, bx + lw - r, by + bh / 2 - r, circle(r), "&HFFFFFF&", "&H90&", layer=2, extra=r"\blur4")
-    ass.shape(s, e, bx + lw - r * 0.45, by + bh / 2 - r * 0.45, circle(r * 0.45), "&HFFFFFF&", "&H10&", layer=2,
-              extra=r"\blur1.5")
+    """Lišta skóre duelu přesně podle webu TikToku (3. 12., naměřeno v prohlížeči): vlevo přechod purpurová #FD43B0 →
+    červeno-růžová #FF3969 u rozhraní, vpravo tyrkysová #00D3CE u rozhraní → modrá #22A9F2; na rozhraní bílá jiskra."""
+    def grad(x0: float, w: float, c0: tuple, c1: tuple, n: int = 6) -> None:
+        if w <= 0:
+            return
+        for k in range(n):
+            a, b_ = x0 + w * k / n, x0 + w * (k + 1) / n
+            t = (k + 0.5) / n
+            col = tuple(round(c0[c] + (c1[c] - c0[c]) * t) for c in range(3))
+            ass.shape(s, e, a, by, rect(b_ - a + (1 if k < n - 1 else 0), bh), ass_col(col))
+    grad(bx, lw, (0xFD, 0x43, 0xB0), (0xFF, 0x39, 0x69))
+    grad(bx + lw, bw - lw, (0x00, 0xD3, 0xCE), (0x22, 0xA9, 0xF2))
+    r = bh * 0.85                                       # jiskra (na webu animovaný GIF)
+    ass.shape(s, e, bx + lw - r, by + bh / 2 - r, circle(r), "&HFFFFFF&", "&HA0&", layer=2, extra=r"\blur5")
+    ass.shape(s, e, bx + lw - r * 0.32, by + bh / 2 - r * 0.32, circle(r * 0.32), "&HFFFFFF&", "&H00&", layer=2,
+              extra=r"\blur1.2")
 
 
 def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float) -> None:
@@ -2775,6 +2825,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             bx, bw, by = rx, rw, ry + round(rh * 0.035)
         if ass.geo.short:                                # klip na výšku: pod pruhem s popiskem nahoře
             by = max(by, 226)
+        k = bw / 765                                     # px webu TikToku → px výstupu (lišta na webu 765 px)
+        bh = max(12, round(20 * k))
+        fs = max(12, round(19 * k))
         panel_top = by + bh
         timeline: list[tuple[float, int, int]] = [(b["start"], 0, 0)]
         for t, sc in b["scores"]:
@@ -2792,41 +2845,69 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             frac = 0.5 if mine + other == 0 else min(max(mine / (mine + other), 0.08), 0.92)
             lw = round(bw * frac)
             bar_tiktok(ass, s, e, bx, by, bw, bh, lw)
-            ass.add(s, e, "Shadowed", rf"{{\an4\pos({bx + round(10*u)},{by + bh // 2})\b1\fs{fs}\bord{max(1, round(1.5*u))}}}"
-                                      + num(mine), layer=3)
-            ass.add(s, e, "Shadowed", rf"{{\an6\pos({bx + bw - round(10*u)},{by + bh // 2})\b1\fs{fs}\bord{max(1, round(1.5*u))}}}"
-                                      + num(other), layer=3)
-        # pilulka s odpočtem (během bitvy) / „Vítězné kolo“ (po konci)
-        ph, cx = round(34 * u), bx + bw // 2
+            ass.add(s, e, "Text", rf"{{\an4\pos({bx + round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0}}" + num(mine), layer=3)
+            ass.add(s, e, "Text", rf"{{\an6\pos({bx + bw - round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0}}" + num(other),
+                    layer=3)
+        # „jazyk“ pod lištou (web TikToku 3. 12.): odpočet s rukavicemi, posledních 10 s žluté číslo, po konci fialový
+        # se sčítáním (budík), pak „Vítězné kolo“ s odpočtem 3:00
+        th, cx = round(30 * k), bx + bw // 2
+        fst = max(10, round(16 * k))
+        T_BLACK, T_PURPLE = ("&H000000&", "&H66&"), ("&H5B2E99&", "&H33&")   # rgba(0,0,0,.6) / rgba(153,46,91,.8)
 
-        def pill(s0: float, s1: float, label: str, timer: bool = False) -> None:
-            fsp = round(22 * u)
-            if not timer:
-                pw = text_w(label, fsp, True) + round(30 * u)
-                ass.shape(s0, s1, cx - pw / 2, panel_top, rrect(pw, ph, ph / 2), "&H000000&", "&H60&", layer=3)
-                ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{panel_top + ph // 2})\b1\fs{fsp}}}{label}", layer=4)
-                return
-            # odpočet jako v TikToku: tmavá pilulka – diamant, mm:ss, šipka ›
-            iw, gap, chw = round(18 * u), round(8 * u), round(9 * u)
-            tw = text_w("00:00", fsp, True)
-            pw = round(14 * u) + iw + gap + tw + gap + chw + round(14 * u)
-            x0, ym = cx - pw / 2, panel_top + ph / 2
-            ass.shape(s0, s1, x0, panel_top, rrect(pw, ph, ph / 2), "&H000000&", "&H70&", layer=3)
-            ix = x0 + round(14 * u)
-            ass.shape(s0, s1, ix, ym - iw * 0.42, diamond(iw), "&HFFFFFF&", layer=4)
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(ix + iw + gap + tw / 2)},{round(ym)})\b1\fs{fsp}}}{label}", layer=4)
-            ass.shape(s0, s1, ix + iw + gap + tw + gap, ym - chw * 0.75, chevron(chw), "&HFFFFFF&", layer=4)
+        def tongue_at(s0: float, s1: float, w: float, col: tuple) -> float:
+            x0 = cx - w / 2
+            ass.shape(s0, s1, x0, panel_top, tongue(w, th, 8 * k), col[0], col[1], layer=3)
+            return x0
+
+        def gloves(s0: float, s1: float, x: float) -> None:
+            sc = round(100 * 21 * k / 220, 1)                # svg 220×140 → 21×13 px webu
+            y = panel_top + (th - 13 * k) / 2
+            bord = round(1.378 * 21 * k / 22 / 2, 2)
+            for d, col, fill in ((GLOVE_PINK, "&H693AFF&", True), (GLOVE_PINK_CUFF, "&H693AFF&", False),
+                                 (GLOVE_TEAL, "&HCED300&", True), (GLOVE_TEAL_CUFF, "&HCED300&", False)):
+                look = rf"\c{col}\bord0" if fill else rf"\1a&HFF&\3c{col}\bord{bord}"
+                ass.add(s0, s1, "Shape", rf"{{\an7\pos({round(x)},{round(y)})\p1\shad0\fscx{sc}\fscy{sc}{look}}}{d}", 4)
+
+        def timer(s0: float, s1: float, left: int) -> None:
+            x0 = cx - 42 * k                             # podklad a rukavice kreslí jednou celý odpočet (níže)
+            tx = x0 + 33 * k
+            if left > 10:
+                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx)},{panel_top + th // 2})\b1\fs{fst}\bord0\shad0}}"
+                                        rf"{left // 60:02d}:{left % 60:02d}", 4)
+            else:                                        # posledních 10 s: velké žluté číslo, při změně poskočí
+                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx + 6 * k)},{panel_top + th // 2})\b1\fs{round(fst * 1.3)}"
+                                        rf"\c&H15CEFA&\bord0\shad0\fscx130\fscy130\t(0,200,\fscx100\fscy100)}}{left}", 4)
 
         end_at = min(x for x in (b["end_at"], b["finish"]) if x) if (b["end_at"] or b["finish"]) else None
         if b["end_at"]:
+            x0 = tongue_at(vt(b["start"]), vt(end_at), 84 * k, T_BLACK)
+            gloves(vt(b["start"]), vt(end_at), x0 + 10 * k)
             t = b["start"]
             while t < end_at:
                 left = max(int(end_at - t + 0.999), 0)
-                pill(vt(t), vt(min(t + 1, end_at)), f"{left // 60:02d}:{left % 60:02d}", timer=True)
+                timer(vt(t), vt(min(t + 1, end_at)), left)
+                t += 1
+        if b["finish"] and end_at and b["finish"] - end_at > 0.5:   # sčítání výsledku (fialový jazyk s budíkem)
+            x0 = tongue_at(vt(end_at), vt(b["finish"]), 84 * k, T_PURPLE)
+            d = 18 * k
+            cx0, cy0 = round(cx - d / 2), round(panel_top + (th - d) / 2)
+            ass.add(vt(end_at), vt(b["finish"]), "Shape", rf"{{\an7\pos({cx0},{cy0})\p1\shad0\1a&HFF&\3c&HFFFFFF&"
+                    rf"\bord{max(1, round(1.6 * k, 1))}}}{circle(d / 2)}", 4)
+            ass.add(vt(end_at), vt(b["finish"]), "Shape", rf"{{\an7\pos({cx0},{cy0})\p1\shad0\bord0\c&HFFFFFF&}}"
+                    rf"{clock_hands(d)}", 4)
+
+        def winner_round(s0: float, s1: float, t_finish: float) -> None:
+            """„Vítězné kolo 02:59“ – odpočet 3 minut od konce duelu (po vteřinách, do konce zobrazení)."""
+            x0 = tongue_at(s0, s1, 147 * k, T_BLACK)
+            t = s0
+            while t < s1:
+                left = max(int(180 - (t - t_finish) + 0.999), 0)
+                ass.add(t, min(t + 1, s1), "Text", rf"{{\an4\pos({round(x0 + 8 * k)},{panel_top + th // 2})\b1\fs{fst}\bord0\shad0}}"
+                                                   rf"Vítězné kolo  {left // 60:02d}:{left % 60:02d}", 4)
                 t += 1
         # odznaky v rozích oken: během duelu série výher („WIN x8“), po konci WIN xN / LOSE
-        fsb, bdh = round(22 * u), round(32 * u)
-        by2 = panel_top + round(10 * u) if cropped else panel_top + ph + round(8 * u)
+        fsb, bdh = max(10, round(17 * k)), round(26 * k)
+        by2 = by + round(76 * k)                         # web: 76 px pod horní hranou lišty, v rozích oken
 
         def badge(s0: float, s1: float, side: int, label: str, col: str, n: int | None = None) -> None:
             """Odznak v rohu okna. n = série výher → TikTok styl „WIN x N“ (žluté kurzívou WIN, bílé x N)."""
@@ -2836,14 +2917,14 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             if n is not None:
                 tail = f" x {n}"
                 inner = text_w("WIN", fsb, True) * 1.08 + text_w(tail, fsn, True)
-                text = (rf"{{\b1\i1\fs{fsb}\c{WIN_YELLOW}\3c&H1A4A80&\bord{max(1, round(1.2*u))}}}WIN"
-                        rf"{{\i0\fs{fsn}\c&HFFFFFF&\3c&H000000&\bord{max(1, round(0.8*u))}}}{tail}")
+                text = (rf"{{\b1\i1\fs{fsb}\c{WIN_YELLOW}\3c&H1A4A80&\bord{max(1, round(1.2*k, 1))}}}WIN"
+                        rf"{{\i0\fs{fsn}\c&HFFFFFF&\bord0}}{tail}")
             else:
                 inner = text_w(label, fsb, True)
                 text = rf"{{\b1\i1\fs{fsb}\c{col}}}{label}"
-            bwid = round(inner + 22 * u)
-            xx = bx + round(10 * u) if side == 0 else bx + bw - round(10 * u) - bwid
-            ass.shape(s0, s1, xx, by2, rrect(bwid, bdh, bdh / 2), "&H000000&", "&H70&", layer=3, extra=r"\fad(200,200)")
+            bwid = round(inner + 20 * k)
+            xx = bx if side == 0 else bx + bw - bwid
+            ass.shape(s0, s1, xx, by2, rrect(bwid, bdh, bdh / 2), "&H000000&", "&HB3&", layer=3, extra=r"\fad(200,200)")
             ass.add(s0, s1, "Text", rf"{{\an5\pos({round(xx + bwid / 2)},{by2 + bdh // 2})\fad(200,200)}}" + text, 4)
 
         def sides(d: dict) -> tuple[int, int]:
@@ -2866,7 +2947,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         for side in (0, 1) if b["combo"] else (0,):
             badge(vt(b["start"]), vt(battle_end), side, "", GOLD, n=streak[side])
         if b["finish"]:
-            pill(vt(b["finish"]), vt(stop), "Vítězné kolo")
+            winner_round(vt(b["finish"]), vt(stop), vt(b["finish"]))
             final = timeline[-1]
             if final[1] == final[2]:
                 labels = ("DRAW", "DRAW")
