@@ -558,6 +558,13 @@ function covRow(c) {
 
 const COV_PAGE = 20;
 let covShown = COV_PAGE;   // kolik vysílání bez výpadku ukázat po rozbalení (při změně filtru zpět na 20)
+const HIDDEN_ROW = uid => String(uid).startsWith("rucne:nedohledano");   // v žebříčku neukazovat (3. 12.)
+const HIDDEN_IDS = ["rucne:nedohledano-2026-12-01"];  // jejich celkové coiny – pro „N. místo celkem“ v detailu dárce
+const hidCache = {};
+function hiddenTotals(s) {
+  return hidCache[s] ??= Promise.all(HIDDEN_IDS.map(id => rpc("donor_detail", { p_streamer: s, p_user_id: id }).catch(() => null)))
+    .then(a => a.filter(Boolean).map(x => Number(x.diamonds) || 0));
+}
 // vysílání, kde jsou dary z výpadku sběru doplněné ručně (SQL, msg_id „rucne-…“) – web pak nepíše, že chybí
 const FILLED = {
   27: "dodosmile17 a dorovnání součtu podle TikLeap",          // 1. 12. 08:37, výpadek 09:06–09:26
@@ -784,8 +791,12 @@ async function openDonor(uid) {
   body.innerHTML = '<div class="dd-load">Načítám…</div>';
   if (!dlg.open) dlg.showModal();
   try {
-    const d = await rpc("donor_detail", { p_streamer: s, p_user_id: uid });
+    const [d, hidTot] = await Promise.all([rpc("donor_detail", { p_streamer: s, p_user_id: uid }), hiddenTotals(s)]);
     if (my !== ddSeq) return;
+    if (d && hidTot.length) {                           // pořadí bez schovaných „Nedohledaných darů“ (3. 12.)
+      d.rank = Number(d.rank) - hidTot.filter(v => v > Number(d.diamonds)).length;
+      d.donors = Number(d.donors) - hidTot.length;
+    }
     body.innerHTML = d ? donorHtml(d) : '<div class="dd-load">O tomhle dárci nemáme žádné dary.</div>';
   } catch (e) { console.error(e); if (my === ddSeq) body.innerHTML = `<div class="dd-load">⚠️ Nepodařilo se načíst: ${esc(e.message)}</div>`; }
 }
@@ -1092,14 +1103,21 @@ async function refresh() {
     const my = ++seq;      // starší odpověď (pomalá síť) nesmí přepsat novější
     const args = { p_streamer: s, p_period: period, p_stream_id: streamId ? Number(streamId) : null };
     if (period === "range") { const [f, t] = rangeVals(); args.p_from = f || null; args.p_to = t || null; }
-    const [rows, totArr, topArr] = await Promise.all([
+    let [rows, totArr, topArr] = await Promise.all([
       rpc("leaderboard", { ...args, p_limit: query ? PAGE : Math.min(start + shown, 5000), p_search: query || null }),
       rpc("leaderboard_totals", args),
       rpc("top_gift", args).catch(() => [])
     ]);
     if (my !== seq) return;
+    // 3. 12.: „❓ Nedohledané dary“ (dorovnání na TikLeap) v žebříčku schované – coiny zůstávají v součtu,
+    // dárcům pod nimi se pořadí posune nahoru (pořadí i „posun“ počítá databáze, tady se jen přečísluje)
+    const hid = rows.filter(r => HIDDEN_ROW(r.user_id));
+    if (hid.length) {
+      const before = (v, key) => v == null ? v : v - hid.filter(h => h[key] != null && Number(h[key]) < Number(v)).length;
+      rows = rows.filter(r => !HIDDEN_ROW(r.user_id)).map(r => ({ ...r, rank: before(r.rank, "rank"), prev_rank: before(r.prev_rank, "prev_rank") }));
+    }
     const tot = totArr[0] || { diamonds: 0, gifts: 0, donors: 0, top_diamonds: 0 };
-    const max = Number(tot.top_diamonds) || 1, donors = Number(tot.donors);
+    const max = Number(tot.top_diamonds) || 1, donors = Number(tot.donors) - hid.length;
     $("#s-d").textContent = fmt(tot.diamonds);
     $("#s-k").textContent = czk(tot.diamonds);
     $("#s-u").textContent = fmt(donors);
