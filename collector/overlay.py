@@ -392,6 +392,13 @@ def gift_anim_urls(events: list[dict]) -> dict[str, dict]:
     return out
 
 
+def face_gift_ids(events: list[dict]) -> set[str]:
+    """4. 12.: dárky s efektem na obličeji (resourceType 5 – brýle, krab…): telefon hostitelky je kreslí přímo
+    do obrazu, takže jsou v záznamu; naše oznámení uprostřed by je jen zakrylo (FEST Explorer 3. 12.)."""
+    return {str(e.get("gift_id")) for e in events if e.get("type") == "gift_asset"
+            and isinstance(e.get("asset"), dict) and int(e["asset"].get("resourceType") or 0) == 5}
+
+
 def fetch_anims(found: dict[str, dict]) -> dict[str, dict]:
     """Stáhne a rozbalí zipy animací do ANIM_DIR/<md5>/ (jen output.mp4 a config.json, nic jiného ze zipu);
     vrací gift_id → {mp4, cfg (rgbFrame, aFrame, w, h), dur}. Co nejde, se vynechá (zůstane vlastní efekt)."""
@@ -983,6 +990,7 @@ class Ass:
         self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
         self.asset_spans: dict[Path, list] = {}          # soubor → [(od, do, x, y, š, v)]
         self.anims: dict[str, dict] = {}                 # 3. 12.: gift_id → originální animace TikToku {mp4, cfg, dur}
+        self.face_gifts: set[str] = set()                # 4. 12.: efekty na obličeji (telefon je kreslí do obrazu)
         self.anim_spans: list[tuple] = []                # [(mp4, cfg, od, do, x, y, š, v)]
         self.slots: list[tuple[float, float]] = []       # obsazené časy oznámení uprostřed
         self.totals_final: dict[str, dict] = {}          # dárci vysílání na konci (závěrečná karta)
@@ -1434,7 +1442,8 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
     for e in events:
         # 3. 12.: dar s originální animací TikToku → místo oznámení uprostřed zlatý řádek v chatu (kdo poslal)
         if e.get("type") == "gift" and ass is not None and not e.get("streak") \
-                and str(e.get("gift_id") or "") in getattr(ass, "anims", {}):
+                and (str(e.get("gift_id") or "") in getattr(ass, "anims", {})
+                     or str(e.get("gift_id") or "") in getattr(ass, "face_gifts", set())):
             who = (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
             cnt = max(int(e.get("count") or 1), 1)
             total = cnt * int(e.get("unit") or 0)
@@ -2367,6 +2376,12 @@ def build_center(ass: Ass, video_end: float) -> None:
     order = {"gift": 0, "title": 1, "record": 2}           # dar napřed, titul (který způsobil) až po něm
     for m in sorted(ass.moments, key=lambda m: (round(m["t"], 1), order[m["kind"]])):
         anim = ass.anims.get(str(m.get("gift_id") or "")) if m["kind"] == "gift" else None
+        if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts:   # efekt je v obraze → jen chat
+            if m["t"] <= video_end:
+                ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
+                ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
+                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+            continue
         if anim is not None:                             # 3. 12.: originální animace TikToku v Adélině okně, bez
             s0 = m["t"]                                  # oznámení uprostřed (kdo poslal = zlatý řádek v chatu)
             if s0 > video_end:
@@ -3362,6 +3377,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         ass.avatars = fetch_avatars(uids)
         ass.gift_imgs = fetch_images("gifts", [e.get("gift_id") for e in gifts])   # bubliny i velké dary
         ass.anims = fetch_anims(gift_anim_urls(events))  # 3. 12.: originální animace video dárků
+    ass.face_gifts = face_gift_ids(events)
     if not geo.short:
         ass.assets = find_assets()
         if ass.assets:
