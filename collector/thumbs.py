@@ -231,6 +231,7 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
 # karta „ZTLUMENO“ (3. 12.): zrcadlo karty TOP 3 – vpravo přes panel komentářů, natočená na druhou stranu
 MUTE_BG, MUTE_BORDER, MUTE_HEAD = ((62, 20, 32), (24, 8, 14)), (224, 58, 74), (255, 255, 255)
 MUTE_TEXT, MUTE_ROWS = (205, 190, 196), 5
+BLUR_BG = True                     # 3. 12.: pozadí kolem videa (žebříček, komentáře) rozmazané
 PHOTOS = False                     # 3. 12.: na miniatuře barevná kolečka s iniciálou místo profilovek (Jakubova volba –
                                    # v malé miniatuře čitelnější, jednotné, a ztlumení nejsou vidět s obličejem)
 
@@ -365,17 +366,23 @@ def place_card(img: Image.Image, card: Image.Image, right: bool = False, top: in
     w, h = out.size
     k = h / REF_H
     rot = card.rotate(-CARD_ANGLE if right else CARD_ANGLE, resample=Image.BICUBIC, expand=True)
-    sh = Image.new("RGBA", rot.size, (0, 0, 0, 0))
-    sh.putalpha(rot.split()[3].point(lambda v: round(v * 0.6)))
-    sh = sh.filter(ImageFilter.GaussianBlur(max(round(w * 0.008), 1)))
+    br = max(round(w * 0.008), 1)
+    pad = br * 3                                         # 3. 12.: stín s okrajem – dřív se rozmazal jen uvnitř
+    sh = Image.new("RGBA", (rot.width + 2 * pad, rot.height + 2 * pad), (0, 0, 0, 0))   # obdélníku karty a končil
+    a = Image.new("L", sh.size, 0)                       # ostrou čarou (šedý pás pod kartou)
+    a.paste(rot.split()[3].point(lambda v: round(v * 0.6)), (pad, pad))
+    sh.putalpha(a)
+    sh = sh.filter(ImageFilter.GaussianBlur(br))
     off = max(round(w * 0.006), 1)
     cx = w - (CARD_X + 28) * k if right else CARD_X * k     # vpravo kousek dovnitř (text u okraje by uřízl rámeček)
     y = top if top is not None else round(CARD_Y * k - rot.height / 2)
     x, y = round(cx - rot.width / 2), max(y, round(h * 0.055))
     if right:                                            # vpravo nesmí přetéct rámeček (užší snímky)
         x = min(x, w - rot.width - round(h * 0.03))
-    out.alpha_composite(sh, (x + off, y + off * 2))
-    out.alpha_composite(rot, (x, y))
+    for im_, px_, py_ in ((sh, x + off - pad, y + off * 2 - pad), (rot, x, y)):   # i se zápornou polohou (přes okraj)
+        layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
+        layer.paste(im_, (px_, py_))
+        out = Image.alpha_composite(out, layer)
     return out
 
 
@@ -429,7 +436,18 @@ def find_video(frame: Image.Image) -> tuple[int, int, int, int] | None:
     return left, top, right - left, bottom - top
 
 
-def center_video(frame: Image.Image, rect=None, canvas=None) -> Image.Image:
+def blur_outside(img: Image.Image, rect: tuple[int, int, int, int] | None) -> Image.Image:
+    """3. 12. (Jakub): žebříček a komentáře v pozadí rozmazat – v miniatuře stejně nejsou čitelné a karty pak
+    víc vyniknou. Video zůstává ostré."""
+    out = img.convert("RGBA")
+    blurred = out.filter(ImageFilter.GaussianBlur(max(round(out.height * 0.012), 4)))   # žebříček ještě tušit, text nečitelný
+    if rect:
+        x, y, w, h = rect
+        blurred.paste(out.crop((x, y, x + w, y + h)), (x, y))
+    return blurred
+
+
+def center_video(frame: Image.Image, rect=None, canvas=None, blur: bool = False) -> Image.Image:
     """3. 12.: obraz (celé video nebo okna duelu) je v overlayi o kus vlevo od středu (žebříček je užší než panel
     komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí.
     Poloha se měří na snímku (find_video); rect/canvas jsou jen záloha, kdyby se měření nepovedlo."""
@@ -440,17 +458,17 @@ def center_video(frame: Image.Image, rect=None, canvas=None) -> Image.Image:
         k = frame.width / float(canvas[0])
         x, y, w, h = (round(float(v) * k) for v in rect)
     else:
-        return frame
+        return blur_outside(frame, None) if blur else frame
     dx = round(frame.width / 2 - (x + w / 2))
     if abs(dx) < 4 or w <= 0 or h <= 0:
-        return frame
+        return blur_outside(frame, (x, y, w, h)) if blur else frame
     out = frame.convert("RGBA").copy()
     part = out.crop((x, y, x + w, y + h))
     sx = x - 6 if dx > 0 else x + w + 5                     # pozadí hned vedle obrazu (ne z obrazu)
     bg = out.getpixel((min(max(sx, 0), out.width - 1), min(y + h // 2, out.height - 1)))
     ImageDraw.Draw(out).rectangle([x, y, x + w - 1, y + h - 1], fill=bg)
     out.alpha_composite(part, (x + dx, y))
-    return out
+    return blur_outside(out, (x + dx, y, w, h)) if blur else out
 
 
 def view_at(views: list | None, t: float):
@@ -491,7 +509,7 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
         frame = grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
-        img = draw_amount(center_video(frame, view_at(views, float(m["t"])), canvas), amount)
+        img = draw_amount(center_video(frame, view_at(views, float(m["t"])), canvas, blur=BLUR_BG), amount)
         cw = round(CARD_W * frame.width)
         y0 = None
         if card is not None:
