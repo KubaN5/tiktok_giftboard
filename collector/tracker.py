@@ -3090,10 +3090,59 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.warning("@%s: skóre bitvy se nepodařilo zpracovat: %s", streamer, ex)
 
+            asset_seen: set[tuple] = set()          # 3. 12.: animační balíček dárku zapsat jednou za vysílání
+
+            def proto_dict(obj) -> object:
+                """Část zprávy TikToku jako slovník (betterproto2) – prázdná / chybějící = None."""
+                if obj is None:
+                    return None
+                for fn in ("to_dict", "to_pydict"):
+                    f = getattr(obj, fn, None)
+                    if f:
+                        try:
+                            d = f()
+                            return d or None
+                        except Exception:
+                            pass
+                return str(obj)[:4000] or None
+
+            def rec_gift_asset(ev) -> None:
+                """3. 12.: co TikTok posílá k animaci dárku (pole asset / gift_effect / primary_effect_id zprávy
+                o daru) – jen čte zprávu, která už přišla. Podle toho se pak rozhodne, jestli jde do renderu dát
+                originální animaci místo vlastního efektu."""
+                key = (state["stream_id"], ev.gift.id)
+                if key in asset_seen:
+                    return
+                asset_seen.add(key)
+                data = {"type": "gift_asset", "gift_id": ev.gift.id, "gift": ev.gift.name,
+                        "unit": int(ev.gift.diamond_count or 0),
+                        "primary_effect_id": int(getattr(ev.gift, "primary_effect_id", 0) or 0)}
+                for name in ("asset", "gift_effect", "asset_bundle", "effect_extra", "is_asset_bundle_gift",
+                             "secondary_effect_info", "display_duration_ms"):
+                    v = getattr(ev, name, None)
+                    v = proto_dict(v) if not isinstance(v, (str, int, float, bool)) else v
+                    if v not in (None, "", 0, False, {}, []):
+                        data[name] = v
+                for name in ("gift_resources", "gold_effect", "resource_id", "is_effect_befview"):
+                    v = getattr(ev.gift, name, None)
+                    v = proto_dict(v) if not isinstance(v, (str, int, float, bool)) and not isinstance(v, list) \
+                        else ([proto_dict(x) if not isinstance(x, (str, int)) else x for x in v] if isinstance(v, list) else v)
+                    if v not in (None, "", 0, False, {}, []):
+                        data["gift_" + name] = v
+                txt = json.dumps(data, ensure_ascii=False, default=str)
+                if len(txt) > 60000:                        # pojistka proti obřím zprávám
+                    data = {k: data[k] for k in ("type", "gift_id", "gift", "unit", "primary_effect_id")}
+                    data["truncated"] = txt[:60000]
+                rec_event(data, ev)
+
             @client.on(GiftEvent)
             async def _on_gift(ev: GiftEvent):
                 if state["stream_id"] is None or ev.gift is None or ev.user is None:
                     return
+                try:
+                    rec_gift_asset(ev)
+                except Exception as ex:
+                    log.debug("animace dárku: %s", ex)
                 store.donors.setdefault(streamer, set()).add(str(ev.user.id))   # od prvního daru i jeho komentáře
                 try:                                        # pro overlay i průběh série (x1, x2, … x12)
                     rec_event({"type": "gift", "uid": str(ev.user.id), "user": ev.user.unique_id,
