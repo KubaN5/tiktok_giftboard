@@ -1377,6 +1377,15 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                 stats_file.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
         except Exception as ex:
             log.warning("@%s: statistiky pro overlay se nepodařilo načíst: %s", streamer, ex)
+    playable = []                                        # 3. 12.: díl jen se zvukem (TikTok chvíli neposílal obraz)
+    for v in videos:                                     # overlay bez obrazu neudělá – díl se vynechá, ne celá úloha
+        if (await media_info(cfg.ffmpeg, v)).get("video"):
+            playable.append(v)
+        else:
+            log.warning("@%s: %s nemá obraz (jen zvuk) – do videa s overlayem se nedá, vynechávám", streamer, v.name)
+    if not playable:
+        return []
+    videos = playable
     if combine:                                          # rozměr nejdelšího dílu (největší soubor)
         info = await media_info(cfg.ffmpeg, max(videos, key=lambda v: v.stat().st_size))
         if info.get("video"):
