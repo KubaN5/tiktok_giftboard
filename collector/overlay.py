@@ -366,6 +366,96 @@ def avatar_base() -> str | None:
     return f"{url}/storage/v1/object/public/avatars/" if url else None
 
 
+ANIM_DIR = Path(os.getenv("OVERLAY_ANIM_DIR") or (Path.home() / ".cache" / "giftboard-anims"))
+
+
+def gift_anim_urls(events: list[dict]) -> dict[str, dict]:
+    """3. 12.: odkazy na originální animace darů ze zpráv o daru (sběrač zapisuje {"type": "gift_asset"}).
+    Jen video dárky (resourceType 4 – MP4 s barvou a maskou průhlednosti vedle sebe v zipu); efekty na obličeji
+    (typ 5) kreslí telefon hostitelky přímo do obrazu, ty už v záznamu jsou."""
+    out: dict[str, dict] = {}
+    for e in events:
+        if e.get("type") != "gift_asset" or not isinstance(e.get("asset"), dict):
+            continue
+        a = e["asset"]
+        if int(a.get("resourceType") or 0) != 4:
+            continue
+        urls, md5 = [], ""
+        for v in a.get("videoResourceList") or []:      # h264 = obyčejné MP4 (bytevc1 = H.265, *_encrypt šifrované)
+            if v.get("videoTypeName") == "h264":
+                urls, md5 = list((v.get("videoUrl") or {}).get("urlList") or []), str(v.get("videoMd5") or "")
+        if not urls:
+            urls, md5 = list((a.get("resourceUrl") or {}).get("urlList") or []), str(a.get("md5") or "")
+        urls = [u for u in urls if str(u).startswith("https://")]
+        if urls and re.fullmatch(r"[0-9a-f]{32}", md5 or ""):
+            out[str(e.get("gift_id"))] = {"urls": urls, "md5": md5, "gift": e.get("gift")}
+    return out
+
+
+def fetch_anims(found: dict[str, dict]) -> dict[str, dict]:
+    """Stáhne a rozbalí zipy animací do ANIM_DIR/<md5>/ (jen output.mp4 a config.json, nic jiného ze zipu);
+    vrací gift_id → {mp4, cfg (rgbFrame, aFrame, w, h), dur}. Co nejde, se vynechá (zůstane vlastní efekt)."""
+    if not found or os.getenv("OVERLAY_ANIMS", "1").strip().lower() in ("0", "off", "no", "ne"):
+        return {}
+    import zipfile
+    from io import BytesIO
+    out: dict[str, dict] = {}
+    for gid, info in found.items():
+        d = ANIM_DIR / info["md5"]
+        mp4, cfgf = d / "output.mp4", d / "config.json"
+        try:
+            if not (mp4.exists() and cfgf.exists()):
+                import httpx
+                data = None
+                for u in info["urls"]:
+                    try:
+                        r = httpx.get(u, timeout=30, follow_redirects=True)
+                        if r.status_code == 200 and r.content[:2] == b"PK" and len(r.content) < 60_000_000:
+                            data = r.content
+                            break
+                    except Exception:
+                        continue
+                if data is None:
+                    continue
+                d.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(BytesIO(data)) as z:
+                    names = {Path(n).name: n for n in z.namelist() if not n.endswith("/")}
+                    cfg_name = names.get("config.json")
+                    if not cfg_name:
+                        continue
+                    cfg_raw = json.loads(z.read(cfg_name))
+                    part = cfg_raw.get("portrait") or cfg_raw.get("landscape") or {}
+                    vname = names.get(Path(str(part.get("path") or "output.mp4")).name)
+                    if not vname:
+                        continue
+                    mp4.write_bytes(z.read(vname))       # pod pevným jménem – cesty ze zipu se nepoužijí
+                    cfgf.write_text(json.dumps(cfg_raw), encoding="utf-8")
+            raw = json.loads(cfgf.read_text(encoding="utf-8"))
+            part = raw.get("portrait") or raw.get("landscape") or {}
+            rgb, al = [int(x) for x in part["rgbFrame"]], [int(x) for x in part["aFrame"]]
+            w, h = int(part.get("w") or rgb[2]), int(part.get("h") or rgb[3])
+            frames = int(part.get("f") or 0)
+            dur = (frames / 30.0) if frames else (asset_duration(mp4) or 4.0)
+            out[gid] = {"mp4": mp4, "cfg": {"rgb": rgb, "a": al, "w": w, "h": h}, "dur": max(1.0, min(dur, 12.0)),
+                        "gift": info.get("gift")}
+        except Exception as ex:
+            print(f"Animace daru {info.get('gift')} ({gid}): {ex}")
+    if found:
+        print(f"Originální animace darů: {len(out)} z {len(found)}" + (f" ({', '.join(str(v['gift']) for v in out.values())})" if out else ""))
+    return out
+
+
+def anim_place(ass, start: float, cfg: dict) -> tuple[int, int, int, int]:
+    """Kam animaci: v duelu / co-hostu jen přes Adélino okno (levá polovina výřezu – na TikToku ji vidí u ní),
+    jinak přes celé video. Celá animace se vejde, dole zarovnaná, vodorovně na střed okna."""
+    (rx, ry, rw, rh), cropped = ass.geo.at(start)
+    if cropped:
+        rw = rw // 2
+    k = min(rw / cfg["w"], rh / cfg["h"])
+    dw, dh = even(cfg["w"] * k), even(cfg["h"] * k)
+    return rx + (rw - dw) // 2, ry + rh - dh, dw, dh
+
+
 def fetch_images(kind: str, keys: list[str]) -> dict:
     """Stáhne obrázky z veřejného bucketu Supabase (avatars/<user_id>, gifts/<gift_id>) jako PIL obrázky (RGBA);
     co chybí nebo nejde stáhnout, se vynechá."""
@@ -892,6 +982,8 @@ class Ass:
         self.new_ids: set[str] = set()
         self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
         self.asset_spans: dict[Path, list] = {}          # soubor → [(od, do, x, y, š, v)]
+        self.anims: dict[str, dict] = {}                 # 3. 12.: gift_id → originální animace TikToku {mp4, cfg, dur}
+        self.anim_spans: list[tuple] = []                # [(mp4, cfg, od, do, x, y, š, v)]
         self.slots: list[tuple[float, float]] = []       # obsazené časy oznámení uprostřed
         self.totals_final: dict[str, dict] = {}          # dárci vysílání na konci (závěrečná karta)
         self.battle_results: list[dict] = []
@@ -1333,13 +1425,23 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
     seen: dict[str, float] = {}
     host = "Adél"
 
-    def add(t: float, icon: str, text: str, key: str) -> None:
+    def add(t: float, icon: str, text: str, key: str, hl: str = "") -> None:
         if t - seen.get(key, -1e9) < 120:
             return
         seen[key] = t
-        out.append({"t": t, "type": "notice", "icon": icon, "text": text})
+        out.append({"t": t, "type": "notice", "icon": icon, "text": text, **({"hl": hl} if hl else {})})
 
     for e in events:
+        # 3. 12.: dar s originální animací TikToku → místo oznámení uprostřed zlatý řádek v chatu (kdo poslal)
+        if e.get("type") == "gift" and ass is not None and not e.get("streak") \
+                and str(e.get("gift_id") or "") in getattr(ass, "anims", {}):
+            who = (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
+            cnt = max(int(e.get("count") or 1), 1)
+            total = cnt * int(e.get("unit") or 0)
+            add(e["t"], "🎁", f"{who} poslal(a) {e.get('gift') or 'dar'}{' ×' + str(cnt) if cnt > 1 else ''}"
+                              f" · {num(total)} {coins_word(total)} {kc(total)}", f"anim:{e['t']}", hl="gold")
+            out[-1]["t"] = e["t"] - COMMENT_LAG + 0.3     # řádek naskočí s animací (komentáře mají vlastní zpoždění)
+            continue
         if e.get("type") == "join" and ass is not None:  # příchod dárce: jen celkové top 10 (top 3 s titulem)
             uid, who = str(e.get("uid") or ""), (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
             rank = title_of(ass, uid, e["t"])
@@ -1751,6 +1853,9 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     f_note = rich_font(24, True)
     note_bg = ass_rgb("&HF3F0FF&" if THEME == "light" else "&H3A2A3A&") + (255,)
     note_fg = ass_rgb("&H8A2BC0&" if THEME == "light" else "&HD6A8FF&") + (255,)
+    gold_bg = (255, 240, 196, 255) if THEME == "light" else (74, 58, 18, 255)   # 3. 12.: dar s animací – zlatý řádek
+    gold_fg = (146, 92, 0, 255) if THEME == "light" else (255, 214, 64, 255)
+    gold_edge = (232, 178, 36, 255)
 
     def row(c: dict) -> dict:
         if c.get("type") == "notice":
@@ -1777,11 +1882,14 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         if r.get("notice"):                              # událost TikToku: zvýrazněný pruh přes šířku panelu
             from PIL import ImageDraw
             big = Image.new("RGBA", (pw * 2, r["h"] * 2), (0, 0, 0, 0))
-            ImageDraw.Draw(big).rounded_rectangle((36, 4, pw * 2 - 37, r["h"] * 2 - 5), radius=24, fill=note_bg)
+            gold = r["c"].get("hl") == "gold"
+            ImageDraw.Draw(big).rounded_rectangle((36, 4, pw * 2 - 37, r["h"] * 2 - 5), radius=24,
+                                                  fill=gold_bg if gold else note_bg,
+                                                  outline=gold_edge if gold else None, width=4 if gold else 0)
             im.alpha_composite(big.resize((pw, r["h"]), Image.LANCZOS))
             y = 8
             for line in r["lines"]:
-                f_note.draw(im, 32, y + round(24 * 1.15 * 0.8), line, note_fg)
+                f_note.draw(im, 32, y + round(24 * 1.15 * 0.8), line, gold_fg if gold else note_fg)
                 y += round(24 * 1.15)
             return im
         photo = photos.get(r["uid"])
@@ -2138,7 +2246,7 @@ def take_slot(ass: Ass, want: float, dur: float, max_delay: float) -> float | No
     return t
 
 
-def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo) -> None:
+def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo, anim: dict | None = None) -> None:
     """2. 12.: velkolepé oznámení daru od EPIC_GIFT coinů – zlatá záře, otáčející se paprsky, třpytky, velký obrázek
     daru („naskočí“ a jemně pulzuje), pod ním dárce, název daru a částka. Náhrada za animace TikToku (ty jsou jen
     v aplikaci, ve videu z vysílání nejsou)."""
@@ -2149,6 +2257,11 @@ def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo) ->
     gs = round(min(rw * 0.62, rh * 0.34))                # velikost obrázku daru
     cy = round(ry + rh * 0.37)                           # střed obrázku
     fade = r"\fad(250,450)"
+    if anim is not None:                                 # 3. 12.: originální animace TikToku místo vlastní záře
+        x, y, dw, dh = anim_place(ass, start, anim["cfg"])
+        ass.anim_spans.append((anim["mp4"], anim["cfg"], start, start + anim["dur"], x, y, dw, dh))
+        epic_text(ass, m, start, end, cx, cy + round(gs * 0.40), photo, fade, t_text=0.6)
+        return
     vclip = rf"\clip({rx},{ry},{rx + rw},{ry + rh})"      # záře a paprsky jen v obraze, ne přes panely
     # tmavší závoj, ať záře vynikne
     ass.shape(start, end, rx, ry, rect(rw, rh), "&H000000&", "&H90&", layer=6, extra=fade)
@@ -2223,8 +2336,13 @@ def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo) ->
                                      rf"\fscx{sc}\fscy{sc}\alpha&HFF&\t({d0},{d0 + 220},\alpha&H00&)"
                                      rf"\t({d0 + 500},{d0 + 1100},\alpha&HFF&)\t({d0 + 1500},{d0 + 1700},\alpha&H30&)"
                                      rf"\t({d0 + 2100},{d0 + 2600},\alpha&HFF&){fade}}}{star}", 9)
-    # dárce (fotka) + text pod darem
-    ty = cy + round(gs * 0.40)                       # text trochu výš (pod spodní částí daru)
+    epic_text(ass, m, start, end, cx, cy + round(gs * 0.40), photo, fade, t_text=T_TEXT / 1000)
+
+
+def epic_text(ass: Ass, m: dict, start: float, end: float, cx: int, ty: int, photo, fade: str, t_text: float) -> None:
+    """Dárce (fotka) + „poslal(a)“, název daru a částka – pod velkým darem (vlastní efekt) i pod animací TikToku."""
+    u = ass.u
+    T_TEXT = t_text * 1000
     av = round(56 * u)
     who_fs, gift_fs, sub_fs = round(36 * u), round(58 * u), round(26 * u)
     if photo is not None:
@@ -2248,6 +2366,17 @@ def build_center(ass: Ass, video_end: float) -> None:
     u = ass.u
     order = {"gift": 0, "title": 1, "record": 2}           # dar napřed, titul (který způsobil) až po něm
     for m in sorted(ass.moments, key=lambda m: (round(m["t"], 1), order[m["kind"]])):
+        anim = ass.anims.get(str(m.get("gift_id") or "")) if m["kind"] == "gift" else None
+        if anim is not None:                             # 3. 12.: originální animace TikToku v Adélině okně, bez
+            s0 = m["t"]                                  # oznámení uprostřed (kdo poslal = zlatý řádek v chatu)
+            if s0 > video_end:
+                continue
+            x, y, dw, dh = anim_place(ass, s0, anim["cfg"])
+            ass.anim_spans.append((anim["mp4"], anim["cfg"], s0, s0 + anim["dur"], x, y, dw, dh))
+            ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
+            ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+            continue
         epic = m["kind"] == "gift" and m.get("total", 0) >= EPIC_GIFT \
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
         dur = EPIC_HOLD if epic else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0)
@@ -3232,6 +3361,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         uids += [str(r.get("user_id") or "") for r in (alltime or [])[:3]]
         ass.avatars = fetch_avatars(uids)
         ass.gift_imgs = fetch_images("gifts", [e.get("gift_id") for e in gifts])   # bubliny i velké dary
+        ass.anims = fetch_anims(gift_anim_urls(events))  # 3. 12.: originální animace video dárků
     if not geo.short:
         ass.assets = find_assets()
         if ass.assets:
@@ -3317,7 +3447,16 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[o{n}]ass=overlay.ass{fd}" + ("[out]" if not layers else "[t0]"))
     for j, L in enumerate(layers):
         src = f"[{L['idx']}:v]"
-        if L.get("scale"):
+        if L.get("alpha"):                               # MP4 s barvou a maskou vedle sebe (animace darů TikToku)
+            c = L["alpha"]
+            r_, a_ = c["rgb"], c["a"]
+            parts.append(f"{src}split[ar{j}][aa{j}]")
+            parts.append(f"[ar{j}]crop={r_[2]}:{r_[3]}:{r_[0]}:{r_[1]},format=yuv420p[ac{j}]")
+            parts.append(f"[aa{j}]crop={a_[2]}:{a_[3]}:{a_[0]}:{a_[1]},format=gray[am{j}]")
+            sw, sh = L["scale"]
+            parts.append(f"[ac{j}][am{j}]alphamerge,scale={sw}:{sh},format=rgba[l{j}]")
+            src = f"[l{j}]"
+        elif L.get("scale"):
             rr = L.get("radius", 0)
             rnd = ""
             if rr:                                       # zaoblené rohy (alfa mimo čtvrtkruhy v rozích = 0)
@@ -3533,6 +3672,11 @@ def main() -> None:
                 layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True,
                                "radius": 16})
                 idx += 1
+        for mp4, cfg, s0, s1, x, y, dw, dh in ass.anim_spans:   # 3. 12.: originální animace darů (jednou, od začátku)
+            cmd += ["-itsoffset", f"{max(s0, 0.0):.3f}", "-t", f"{max(s1 - s0, 0.1):.3f}", "-i", str(mp4)]
+            layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True,
+                           "alpha": cfg})
+            idx += 1
         cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro, lead=v_lead), "-map", "[out]"]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
