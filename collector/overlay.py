@@ -2583,6 +2583,41 @@ def parse_battles(events: list[dict]) -> list[dict]:
                        "combo": {}, "combo_end": {}, "anchors": {}}
                 battles.append(cur)
             cur["scores"].append((e["t"], dict(e["scores"])))
+    # 3. 12.: bonusové mise v duelu (WebcastLinkmicBattleTaskMessage) – ohlášení, cíl (počet dárců), vyhodnocení,
+    # odměna „2× více dárkových bodů“; časy v datech = sekundy serveru TikToku → + posun hodin
+    by_id = {b["id"]: b for b in battles}
+    for e in events:
+        if e.get("method") != "WebcastLinkmicBattleTaskMessage" or not isinstance(e.get("data"), dict):
+            continue
+        d = e["data"]
+        b = by_id.get(d.get("battleId"))
+        if b is None:
+            continue
+        m = b.setdefault("mission", {"updates": []})
+        srv = lambda v: float(v) + clock if v not in (None, "", "0") else None
+        try:
+            if "start" in d:
+                cfg = (d["start"] or {}).get("config") or {}
+                tc, rc = cfg.get("targetConfig") or {}, cfg.get("rewardConfig") or {}
+                m["preview"] = srv(cfg.get("previewStartTimestamp"))
+                m["preview_steps"] = [(float(x.get("duration") or 0), ((x.get("prompt") or {}).get("promptKey") or ""),
+                                       {el.get("promptField"): el.get("value") for el in (x.get("prompt") or {}).get("elems") or []})
+                                      for x in cfg.get("previewConfig") or []]
+                m["target"] = srv(tc.get("targetStartTimestamp"))
+                m["target_dur"] = float(tc.get("duration") or 0)
+                m["goal"] = int(tc.get("progressTarget") or 0)
+                m["reward_dur"] = float(rc.get("duration") or 0)
+                m["multi"] = int(rc.get("rewardMultiple") or 2)
+            elif d.get("taskMessageType") == "TASK_UPDATE":
+                m["updates"].append((e["t"], int((d.get("taskUpdate") or {}).get("progress") or 0)))
+            elif d.get("taskMessageType") == "TASK_SETTLE" and (d.get("taskSettle") or {}).get("result"):
+                ts = d["taskSettle"]
+                m["settle"], m["result"] = e["t"], str(ts["result"]).upper()
+                m["reward"] = srv(ts.get("rewardStartTimestamp"))
+            elif d.get("taskMessageType") == "REWARD_SETTLE":
+                m["reward_end"] = e["t"]
+        except (TypeError, ValueError):
+            continue
     # 1. 12.: „solo match“ (Adél + 2 hosté) – TikTok webovému klientovi skóre neposílá („Update to the latest
     # version … to view solo matches“); pruh by celý duel ukazoval 0 : 0 a na konci falešnou remízu → vynechat.
     return [b for b in battles if any(v for _, sc in b["scores"] for v in sc.values()) or any(b["result"].values())]
@@ -2770,6 +2805,27 @@ def tongue(w: float, h: float, r: float) -> str:
             f"l {f(r)} {f(h)} b {f(q)} {f(h)} 0 {f(h - q)} 0 {f(h - r)} l 0 0")
 
 
+def shift_draw(dr: str, dx: float, dy: float) -> str:
+    """Posune kreslicí příkaz ASS (m/l/b + dvojice čísel x y) o dx, dy."""
+    out, xy = [], 0
+    for t in dr.split():
+        if t in ("m", "l", "b", "n", "s", "p", "c"):
+            out.append(t)
+            continue
+        out.append(str(round(float(t) + (dx if xy == 0 else dy), 1)))
+        xy ^= 1
+    return " ".join(out)
+
+
+def person_icon(d: float) -> str:
+    """Postava (hlava + ramena) o velikosti d – ikonka „Cíl dárce“ (na webu tikcast_battle_task_person.png)."""
+    r = d * 0.22
+    f = lambda v: round(v, 1)
+    head = shift_draw(circle(r), d / 2 - r, d * 0.04)
+    return (head + f" m {f(d*0.12)} {f(d*0.96)} b {f(d*0.12)} {f(d*0.62)} {f(d*0.30)} {f(d*0.52)} {f(d*0.5)} {f(d*0.52)} "
+            f"b {f(d*0.70)} {f(d*0.52)} {f(d*0.88)} {f(d*0.62)} {f(d*0.88)} {f(d*0.96)} l {f(d*0.12)} {f(d*0.96)}")
+
+
 def clock_hands(d: float) -> str:
     """Ručičky budíku (vyplněné) do kolečka o průměru d – fáze sčítání výsledku po konci duelu."""
     r, w = d / 2, max(1.2, d * 0.1)
@@ -2879,13 +2935,87 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                                         rf"\c&H15CEFA&\bord0\shad0\fscx130\fscy130\t(0,200,\fscx100\fscy100)}}{left}", 4)
 
         end_at = min(x for x in (b["end_at"], b["finish"]) if x) if (b["end_at"] or b["finish"]) else None
+        # bonusová mise (3. 12., web TikToku): ohlášení → cíl (👤 0/2 | 49s) → nesplněno / „2× více dárkových bodů“
+        # s odpočtem; po tu dobu jazyk ukazuje misi místo odpočtu duelu
+        mspans: list[tuple[float, float]] = []
+        m = b.get("mission") or {}
+        YEL = "&H15CEFA&"
+
+        def mtext(s0: float, s1: float, parts: list, col: tuple = T_BLACK, icon: bool = False) -> None:
+            if s1 <= s0:
+                return
+            fsz = lambda sc: round(fst * sc)
+            wid = sum(text_w(re.sub(r"\d", "0", t), fsz(sc), True) for t, _, sc in parts)
+            iw = round(17 * k) if icon else 0
+            w = 22 * k + iw + (6 * k if icon else 0) + wid
+            x = tongue_at(s0, s1, w, col) + 11 * k
+            if icon:
+                ass.add(s0, s1, "Shape", rf"{{\an7\pos({round(x)},{round(panel_top + (th - iw) / 2)})\p1\shad0\bord0"
+                                         rf"\c&HFFFFFF&}}{person_icon(iw)}", 4)
+                x += iw + 6 * k
+            txt = "".join(rf"{{\c{c or '&HFFFFFF&'}\fs{fsz(sc)}}}{t}" for t, c, sc in parts)
+            ass.add(s0, s1, "Text", rf"{{\an4\pos({round(x)},{panel_top + th // 2})\b1\bord0\shad0}}" + txt, 4)
+
+        lim = end_at or b["finish"] or stop
+        if m.get("preview"):
+            t = m["preview"]
+            for dur, key, el in m.get("preview_steps") or []:
+                z_ = min(t + dur, lim)
+                if z_ > t:
+                    if "bonusMission" in key:
+                        mtext(vt(t), vt(z_), [("Bonusová mise  ", None, 1), (f"{el.get('dur', '')}s", YEL, 1)])
+                    elif "gifter" in key:
+                        mtext(vt(t), vt(z_), [(f"Cíl dárce: {m.get('goal') or ''}", None, 1)], icon=True)
+                    else:
+                        mtext(vt(t), vt(z_), [(f"×{el.get('multi') or m.get('multi', 2)}", YEL, 1.25)])
+                    mspans.append((t, z_))
+                t += dur
+        if m.get("target") and m.get("target_dur"):
+            t_lim = m["target"] + m["target_dur"]
+            t_end = min(m.get("settle") or t_lim, t_lim + 2, lim)
+            goal, t = m.get("goal") or 0, m["target"]
+            while t < t_end:
+                nxt = min(t + 1, t_end)
+                prog = max([pg for ut, pg in m["updates"] if ut <= t] or [0])
+                left = max(int(t_lim - t + 0.999), 0)
+                mtext(vt(t), vt(nxt), [(f"{min(prog, goal)}/{goal}", None, 1), ("  |  ", "&H9A9A9A&", 0.9),
+                                       (f"{left}s", None, 1)], icon=True)
+                t = nxt
+            if t_end > m["target"]:
+                mspans.append((m["target"], t_end))
+            st = m.get("settle")
+            if st and m.get("result") == "FAILED":
+                z_ = min(st + 6, lim)
+                mtext(vt(st), vt(z_), [("Cíle se nepodařilo dosáhnout", None, 1)])
+                mspans.append((st, z_))
+            elif st and m.get("result"):
+                r0, rd = m.get("reward") or st, m.get("reward_dur") or 60
+                r_end = min(m.get("reward_end") or r0 + rd, r0 + rd, lim)
+                t = st
+                while t < r_end:
+                    nxt = min(t + 1, r_end)
+                    left = max(int(r_end - t + 0.999), 0)
+                    mtext(vt(t), vt(nxt), [(f"{m.get('multi', 2)}× více dárkových bodů  ", None, 1), (f"{left}s", None, 1)],
+                          col=T_PURPLE)
+                    t = nxt
+                if r_end > st:
+                    mspans.append((st, r_end))
+
+        def free_of_mission(a_: float, z_: float) -> list[tuple[float, float]]:
+            out = [(a_, z_)]
+            for ms, me in mspans:
+                out = [piece for x0_, x1_ in out for piece in ((x0_, min(x1_, ms)), (max(x0_, me), x1_)) if piece[1] > piece[0]]
+            return out
+
         if b["end_at"]:
-            x0 = tongue_at(vt(b["start"]), vt(end_at), 84 * k, T_BLACK)
-            gloves(vt(b["start"]), vt(end_at), x0 + 10 * k)
+            for a_, z_ in free_of_mission(b["start"], end_at):
+                x0 = tongue_at(vt(a_), vt(z_), 84 * k, T_BLACK)
+                gloves(vt(a_), vt(z_), x0 + 10 * k)
             t = b["start"]
             while t < end_at:
                 left = max(int(end_at - t + 0.999), 0)
-                timer(vt(t), vt(min(t + 1, end_at)), left)
+                for a_, z_ in free_of_mission(t, min(t + 1, end_at)):
+                    timer(vt(a_), vt(z_), left)
                 t += 1
         if b["finish"] and end_at and b["finish"] - end_at > 0.5:   # sčítání výsledku (fialový jazyk s budíkem)
             x0 = tongue_at(vt(end_at), vt(b["finish"]), 84 * k, T_PURPLE)
