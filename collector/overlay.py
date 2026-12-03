@@ -1410,7 +1410,7 @@ ALERT_FS = 84
 
 
 DELETED_NOTE = "smazáno"   # štítek u komentáře, který během vysílání zmizel (2. 12.)
-MUTED_NOTE = "umlčen/a"    # divák ztlumený / zablokovaný (TikTok smaže všechny jeho komentáře)
+MUTED_NOTE = "ztlumen/a"   # divák ztlumený / zablokovaný (TikTok smaže všechny jeho komentáře); 3. 12.: dřív „umlčen/a“
 
 
 def mark_deleted(events: list[dict]) -> int:
@@ -1874,11 +1874,23 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             y -= gap
 
     # 3. 12.: „Smazané komentáře“ – jakmile se smazaných nasbírá na celou obrazovku panelu, feed se na DEL_SHOW s přepne
-    # a ukáže je (přeškrtnuté, SMAZÁNO / UMLČEN/A); další přepnutí nejdřív za DEL_GAP s (umlčení smaže víc komentářů naráz)
+    # a ukáže je (přeškrtnuté, SMAZÁNO / ZTLUMEN/A); další přepnutí nejdřív za DEL_GAP s. Ztlumení smaže všechny komentáře
+    # diváka naráz → od ztlumeného jen jeho poslední komentář (nejspíš důvod ztlumení), každý divák jen jednou
     f_head = rich_font(26, True)
     head_h = 52
     room = box_h - head_h - gap
-    dels = sorted((c["del"], j) for j, c in enumerate(comments) if c.get("del") is not None and c.get("type") != "notice")
+    last_of: dict[str, int] = {}
+    dels = []
+    for j, c in enumerate(comments):
+        if c.get("del") is None or c.get("type") == "notice":
+            continue
+        if c.get("del_kind") == "user":
+            u = key_of(c) or str(c.get("user") or "")
+            if u not in last_of or comments[last_of[u]]["t"] < c["t"]:
+                last_of[u] = j
+        else:
+            dels.append((c["del"], j))
+    dels = sorted(dels + [(comments[j]["del"], j) for j in last_of.values()])
     pending: list[int] = []
     last = -1e18
     windows: list[tuple[float, float, list[int]]] = []
@@ -1910,7 +1922,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             big = Image.new("RGBA", (pw * 2, head_h * 2), (0, 0, 0, 0))
             ImageDraw.Draw(big).rounded_rectangle((36, 8, pw * 2 - 37, head_h * 2 - 9), radius=30, fill=ass_rgb("&H4A3AE0&") + (255,))
             im.alpha_composite(big.resize((pw, head_h), Image.LANCZOS))
-            label = f"🗑 Smazané komentáře · {n}"
+            label = f"🔇 Ztlumeno · {n}"
             f_head.draw(im, (pw - f_head.width(label)) / 2, head_h / 2 + f_head.ascent * 0.36, label, (255, 255, 255, 255))
             return im
         for w0, w1, fit in windows:
@@ -1925,7 +1937,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                     ass.cm.image(a0, a1, px, top + yy, ("cm", jj, al, True),
                                  lambda r=r, al=al: _faded(render_cached(r, True), al))
                     yy += r["h"] + gap
-        print(f"Smazané komentáře: {len(dels)} smazaných, přepnutí panelu {len(windows)}× "
+        print(f"Ztlumeno / smazáno: {len(dels)} komentářů (od ztlumených jen poslední), přepnutí panelu {len(windows)}× "
               f"({', '.join(str(len(f)) for _, _, f in windows)})")
         if os.getenv("OVERLAY_DEBUG"):
             print("  přepnutí (s výstupu): " + ", ".join(f"{w0:.0f}" for w0, _, _ in windows))
