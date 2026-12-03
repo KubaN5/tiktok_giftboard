@@ -36,7 +36,7 @@ NAME_FONT = Path(__file__).resolve().with_name("fonts") / "Poppins-Bold.ttf"
 # karta TOP 3 (Jakubova volba 3. 12.: tmavě modrá, zlatý okraj, natočená, vlevo přes žebříček, částky jen v Kč)
 CARD_BG, CARD_BORDER, CARD_HEAD, CARD_NAME = ((34, 38, 72), (14, 16, 34)), (255, 200, 40), (255, 214, 64), (255, 255, 255)
 MEDALS = [((255, 214, 64), (196, 140, 0)), ((226, 231, 240), (150, 160, 175)), ((240, 170, 110), (170, 95, 40))]
-AVATAR_COLORS = [(66, 133, 244), (219, 68, 55), (15, 157, 88), (171, 71, 188), (255, 112, 67), (236, 64, 122)]  # 3. 12.: tyrkysová → růžová (s modrou splývala)
+AVATAR_COLORS = [(66, 133, 244), (219, 68, 55), (15, 157, 88), (171, 71, 188), (230, 160, 0), (236, 64, 122)]  # 3. 12.: tyrkysová → růžová (s modrou splývala), oranžová → jantarová (s červenou splývala)
 CARD_W, CARD_X, CARD_Y, CARD_ANGLE = 0.28, 272, 340, 6     # šířka (podíl šířky snímku), střed (měřítko výšky 991), °
 FRAME_BG, FRAME_RED = (18, 18, 24), (254, 44, 85)
 GOLD_TOP, GOLD_BOTTOM = (255, 241, 150), (255, 170, 20)
@@ -245,6 +245,11 @@ def pick_muted(muted: list[dict], n: int = MUTE_ROWS) -> list[dict]:
     """Nejvýš n ztlumených s nejvýmluvnějším komentářem (delší text, ale ne román), v pořadí podle času."""
     rows = [{**m, "who": _plain(m.get("who")) or "?", "text": _plain(m.get("text"))} for m in muted]
     rows = [m for m in rows if len(m["text"]) >= 3] or rows
+
+    def spam(text: str) -> bool:                         # „Hus Hus Hus Hus…“ – pořád stejné slovo není výmluvné
+        words = text.lower().split()
+        return len(words) >= 4 and len(set(words)) / len(words) < 0.5
+    rows = [m for m in rows if not spam(m["text"])] or rows
     latest: dict[str, dict] = {}                         # jeden divák jen jednou (díly vysílání se můžou překrývat)
     for m in sorted(rows, key=lambda m: float(m.get("t") or 0)):
         latest[m["who"].lower()] = m
@@ -359,6 +364,8 @@ def place_card(img: Image.Image, card: Image.Image, right: bool = False, top: in
     cx = w - (CARD_X + 28) * k if right else CARD_X * k     # vpravo kousek dovnitř (text u okraje by uřízl rámeček)
     y = top if top is not None else round(CARD_Y * k - rot.height / 2)
     x, y = round(cx - rot.width / 2), max(y, round(h * 0.055))
+    if right:                                            # vpravo nesmí přetéct rámeček (užší snímky)
+        x = min(x, w - rot.width - round(h * 0.03))
     out.alpha_composite(sh, (x + off, y + off * 2))
     out.alpha_composite(rot, (x, y))
     return out
