@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -163,12 +164,16 @@ def _fit(d: ImageDraw.ImageDraw, text: str, path: Path, size: int, max_w: float)
     return ImageFont.truetype(str(path), size)
 
 
-def top3_card(top: list[dict], width: int) -> Image.Image:
+def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.Image:
     """Karta „TOP 3 DÁRCI“: medaile, profilovka (nebo kolečko s iniciálou), jméno a částka v Kč.
-    top = [{"who", "czk", "img" (PIL | None)}] – nejvýš 3."""
+    top = [{"who", "czk", "img" (PIL | None)}] – nejvýš 3. height = výška karty (řádky se rozprostřou)."""
     top = top[:3]
     pad, head_h, row_h = round(width * 0.05), round(width * 0.17), round(width * 0.2)
     h = pad + head_h + len(top) * row_h + pad // 2
+    gap = 0
+    if height and height > h and top:                    # vyšší karta → mezery mezi řádky, řádky stejné
+        gap = (height - h) // (len(top) + 1)
+        h = height
     card = Image.new("RGBA", (width, h), (0, 0, 0, 0))
     r = round(width * 0.06)
     m = Image.new("L", (width, h), 0)
@@ -182,7 +187,7 @@ def top3_card(top: list[dict], width: int) -> Image.Image:
     av, medal = round(row_h * 0.72), round(row_h * 0.42)
     f_czk = ImageFont.truetype(str(FONT), round(row_h * 0.5))
     for i, row in enumerate(top):
-        cy = pad + head_h + row_h * i + row_h // 2
+        cy = pad + head_h + gap + (row_h + gap) * i + row_h // 2
         x = pad
         mm = Image.new("L", (medal, medal), 0)
         ImageDraw.Draw(mm).ellipse([0, 0, medal - 1, medal - 1], fill=255)
@@ -210,17 +215,138 @@ def top3_card(top: list[dict], width: int) -> Image.Image:
     return card
 
 
-def place_card(img: Image.Image, card: Image.Image) -> Image.Image:
-    """Kartu natočí a se stínem položí vlevo přes panel žebříčku."""
+# karta „ZTLUMENO“ (3. 12.): zrcadlo karty TOP 3 – vpravo přes panel komentářů, natočená na druhou stranu
+MUTE_BG, MUTE_BORDER, MUTE_HEAD = ((62, 20, 32), (24, 8, 14)), (224, 58, 74), (255, 255, 255)
+MUTE_TEXT, MUTE_ROWS = (205, 190, 196), 5
+PHOTOS = False                     # 3. 12.: na miniatuře barevná kolečka s iniciálou místo profilovek (Jakubova volba –
+                                   # v malé miniatuře čitelnější, jednotné, a ztlumení nejsou vidět s obličejem)
+
+
+def _plain(text: str) -> str:
+    """Bez emoji a ozdobných písem (Poppins je nemá): 𝓐𝓶𝓲𝓲 → Amii, 🙄 pryč."""
+    t = unicodedata.normalize("NFKC", str(text or ""))
+    t = "".join(ch for ch in t if ord(ch) < 0x2000 or 0x2010 <= ord(ch) <= 0x2027)
+    return " ".join(t.split())
+
+
+def pick_muted(muted: list[dict], n: int = MUTE_ROWS) -> list[dict]:
+    """Nejvýš n ztlumených s nejvýmluvnějším komentářem (delší text, ale ne román), v pořadí podle času."""
+    rows = [{**m, "who": _plain(m.get("who")) or "?", "text": _plain(m.get("text"))} for m in muted]
+    rows = [m for m in rows if len(m["text"]) >= 3] or rows
+    latest: dict[str, dict] = {}                         # jeden divák jen jednou (díly vysílání se můžou překrývat)
+    for m in sorted(rows, key=lambda m: float(m.get("t") or 0)):
+        latest[m["who"].lower()] = m
+    seen: set[str] = set()                               # stejný text (třeba „jis banany“ od dvou lidí) jen jednou
+    rows = [m for m in latest.values() if not (m["text"].lower() in seen or seen.add(m["text"].lower()))]
+    best = sorted(rows, key=lambda m: -min(len(m["text"]), 48))[:n]
+    return sorted(best, key=lambda m: float(m.get("t") or 0))
+
+
+def _wrap(d: ImageDraw.ImageDraw, text: str, font, max_w: float, lines: int = 2) -> list[str]:
+    out, cur = [], ""
+    for word in text.split():
+        nxt = f"{cur} {word}".strip()
+        if d.textlength(nxt, font=font) <= max_w or not cur:
+            cur = nxt
+            continue
+        out.append(cur)
+        cur = word
+        if len(out) == lines:
+            break
+    if cur and len(out) < lines:
+        out.append(cur)
+    if out and (len(out) == lines and " ".join(out) != text):
+        while out[-1] and d.textlength(out[-1] + "…", font=font) > max_w:
+            out[-1] = out[-1][:-1]
+        out[-1] = out[-1].rstrip() + "…"
+    return out
+
+
+def muted_card(muted: list[dict], width: int, height: int | None = None) -> Image.Image:
+    """Karta „ZTLUMENO“: profilovka, jméno a přeškrtnutý poslední komentář ztlumeného diváka.
+    height = výška karty: vejde se tolik řádků, kolik se vejde, zbylé místo se rozdělí mezi ně."""
+    pad, head_h = round(width * 0.05), round(width * 0.17)
+    av = round(width * 0.13)
+    f_name = ImageFont.truetype(str(NAME_FONT), round(width * 0.052))
+    f_text = ImageFont.truetype(str(NAME_FONT), round(width * 0.048))
+    tx = pad + av + round(width * 0.035)
+    max_w = width - pad - tx
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    blocks = []
+    for m in muted:
+        lines = _wrap(probe, f"„{m['text']}“" if m["text"] else "[nálepka]", f_text, max_w)
+        nh, lh = round(width * 0.068), round(width * 0.062)
+        blocks.append((m, lines, max(av, nh + lh * len(lines)) + round(width * 0.045), nh, lh))
+    gap = 0
+    if height:
+        room = height - pad - head_h - pad // 2
+        while len(blocks) > 1 and sum(b[2] for b in blocks) > room:      # nevejde se → pryč nejkratší komentář
+            blocks.remove(min(blocks, key=lambda b: (len(b[0]["text"]), -float(b[0].get("t") or 0))))  # pryč nejkratší
+        gap = max(0, room - sum(b[2] for b in blocks)) // (len(blocks) + 1)
+    h = height or pad + head_h + sum(b[2] for b in blocks) + pad // 2
+    card = Image.new("RGBA", (width, h), (0, 0, 0, 0))
+    r = round(width * 0.06)
+    mk = Image.new("L", (width, h), 0)
+    ImageDraw.Draw(mk).rounded_rectangle([0, 0, width - 1, h - 1], radius=r, fill=255)
+    card.paste(_gradient(width, h, *MUTE_BG).convert("RGBA"), (0, 0), mk)
+    d = ImageDraw.Draw(card)
+    bw = max(4, round(width * 0.014))
+    d.rounded_rectangle([bw // 2, bw // 2, width - 1 - bw // 2, h - 1 - bw // 2], radius=r, outline=MUTE_BORDER, width=bw)
+    # hlavička: přeškrtnutý reproduktor + ZTLUMENO · N
+    f_head = ImageFont.truetype(str(FONT), round(head_h * 0.78))
+    label = "ZTLUMENO"                                   # bez počtu – karta ukazuje jen výběr (Jakub 3. 12.)
+    ic = round(head_h * 0.55)
+    lw = d.textlength(label, font=f_head)
+    x0 = round((width - lw - ic * 1.3) / 2)
+    cy = pad + head_h // 2
+    s = ic / 10
+    d.polygon([(x0, cy - 2 * s), (x0 + 3 * s, cy - 2 * s), (x0 + 6.5 * s, cy - 5 * s), (x0 + 6.5 * s, cy + 5 * s),
+               (x0 + 3 * s, cy + 2 * s), (x0, cy + 2 * s)], fill=MUTE_BORDER)
+    lwid = max(2, round(s * 1.1))
+    d.line([(x0 + 8 * s, cy - 2.5 * s), (x0 + 11 * s, cy + 2.5 * s)], fill=MUTE_BORDER, width=lwid)
+    d.line([(x0 + 11 * s, cy - 2.5 * s), (x0 + 8 * s, cy + 2.5 * s)], fill=MUTE_BORDER, width=lwid)
+    d.text((x0 + ic * 1.3, cy), label, font=f_head, fill=MUTE_HEAD, anchor="lm")
+    y = pad + head_h + gap
+    for m, lines, bh, nh, lh in blocks:
+        top = y + round(width * 0.02)
+        if m.get("img") is not None:
+            card.alpha_composite(_circle(m["img"], av), (pad, top))
+        else:
+            col = AVATAR_COLORS[sum(map(ord, m["who"])) % len(AVATAR_COLORS)]
+            d.ellipse([pad, top, pad + av - 1, top + av - 1], fill=col)
+            d.text((pad + av // 2, top + av // 2), (m["who"][:1] or "?").upper(),
+                   font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
+        fn = _fit(d, m["who"], NAME_FONT, f_name.size, max_w)
+        d.text((tx, top + nh // 2), m["who"], font=fn, fill=CARD_NAME, anchor="lm")
+        for i, line in enumerate(lines):
+            ly = top + nh + lh * i + lh // 2
+            d.text((tx, ly), line, font=f_text, fill=MUTE_TEXT, anchor="lm")
+            d.line([(tx, ly + 2), (tx + d.textlength(line, font=f_text), ly + 2)], fill=MUTE_BORDER,
+                   width=max(2, round(width * 0.004)))
+        y += bh + gap
+    return card
+
+
+def card_top(img: Image.Image, card: Image.Image) -> int:
+    """Horní okraj (natočené) karty TOP 3 – karta ZTLUMENO vpravo začíná ve stejné výšce."""
+    rot_h = card.rotate(CARD_ANGLE, resample=Image.BICUBIC, expand=True).height
+    return round(CARD_Y * img.height / REF_H - rot_h / 2)
+
+
+def place_card(img: Image.Image, card: Image.Image, right: bool = False, top: int | None = None) -> Image.Image:
+    """Kartu natočí a se stínem položí vlevo přes panel žebříčku (right=True: zrcadlově vpravo přes komentáře).
+    top = horní okraj natočené karty (jinak střed v CARD_Y)."""
     out = img.convert("RGBA")
     w, h = out.size
     k = h / REF_H
-    rot = card.rotate(CARD_ANGLE, resample=Image.BICUBIC, expand=True)
+    rot = card.rotate(-CARD_ANGLE if right else CARD_ANGLE, resample=Image.BICUBIC, expand=True)
     sh = Image.new("RGBA", rot.size, (0, 0, 0, 0))
     sh.putalpha(rot.split()[3].point(lambda v: round(v * 0.6)))
     sh = sh.filter(ImageFilter.GaussianBlur(max(round(w * 0.008), 1)))
     off = max(round(w * 0.006), 1)
-    x, y = round(CARD_X * k - rot.width / 2), round(CARD_Y * k - rot.height / 2)
+    cx = w - (CARD_X + 28) * k if right else CARD_X * k     # vpravo kousek dovnitř (text u okraje by uřízl rámeček)
+    y = top if top is not None else round(CARD_Y * k - rot.height / 2)
+    x, y = round(cx - rot.width / 2), max(y, round(h * 0.055))
     out.alpha_composite(sh, (x + off, y + off * 2))
     out.alpha_composite(rot, (x, y))
     return out
@@ -249,6 +375,31 @@ def frame_live(img: Image.Image) -> Image.Image:
     return out
 
 
+def center_video(frame: Image.Image, rect: list | tuple | None, canvas: list | tuple | None) -> Image.Image:
+    """3. 12.: obraz (celé video nebo okna duelu) je v overlayi o kus vlevo od středu (žebříček je užší než panel
+    komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí."""
+    if not rect or not canvas:
+        return frame
+    k = frame.width / float(canvas[0])
+    x, y, w, h = (round(float(v) * k) for v in rect)
+    dx = round(frame.width / 2 - (x + w / 2))
+    if abs(dx) < 4 or w <= 0 or h <= 0:
+        return frame
+    out = frame.convert("RGBA").copy()
+    part = out.crop((x, y, x + w, y + h))
+    bg = out.getpixel((max(x - round(8 * k), 0), min(y + h // 2, out.height - 1)))
+    ImageDraw.Draw(out).rectangle([x, y, x + w - 1, y + h - 1], fill=bg)
+    out.alpha_composite(part, (x + dx, y))
+    return out
+
+
+def view_at(views: list | None, t: float):
+    for a, b, r in views or []:
+        if float(a) <= t < float(b):
+            return r
+    return None
+
+
 def save_jpg(img: Image.Image, dest: Path) -> Path:
     rgb = img.convert("RGB")
     for q in (92, 88, 82, 75, 65):
@@ -262,9 +413,16 @@ def save_jpg(img: Image.Image, dest: Path) -> Path:
 
 def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Path,
          duration: float | None = None, count: int = COUNT, span: tuple[float, float] | None = None,
-         top: list[dict] | None = None) -> list[Path]:
+         top: list[dict] | None = None, muted: list[dict] | None = None, views: list | None = None,
+         canvas: list | tuple | None = None) -> list[Path]:
     """Vyrobí kandidáty <video>_miniatura_N.jpg do out_dir; vrací seznam souborů (prázdný = nic).
-    top = top dárci vysílání [{"who", "czk", "img"}] → karta TOP 3 vlevo (bez dárců se karta nedělá)."""
+    top = top dárci vysílání [{"who", "czk", "img"}] → karta TOP 3 vlevo (bez dárců se karta nedělá).
+    muted = ztlumení diváci [{"who", "text", "t", "img"}] → karta ZTLUMENO vpravo, nahoře zarovnaná s TOP 3.
+    views = [[od, do, (x, y, w, h)]] kde je v overlayi obraz (na rozměru canvas) → na miniatuře se posune na střed."""
+    if not PHOTOS:
+        top = [{**r, "img": None} for r in top or []]
+        muted = [{**r, "img": None} for r in muted or []]
+    chosen = pick_muted(muted) if muted else []
     card = top3_card(top, 100) if top else None             # jen kontrola, že jde nakreslit (velikost až podle snímku)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = video.stem
@@ -273,9 +431,15 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
         frame = grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
-        img = draw_amount(frame, amount)
+        img = draw_amount(center_video(frame, view_at(views, float(m["t"])), canvas), amount)
+        cw = round(CARD_W * frame.width)
+        y0 = None
         if card is not None:
-            img = place_card(img, top3_card(top, round(CARD_W * frame.width)))
+            left = top3_card(top, cw)
+            y0 = card_top(frame, left)
+            img = place_card(img, left)
+        if chosen:
+            img = place_card(img, muted_card(chosen, cw), right=True, top=y0)
         done.append(save_jpg(frame_live(img), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
     return done
 
@@ -309,8 +473,13 @@ def main() -> None:
         av = side.with_name(row["av"]) if row.get("av") else None
         top.append({"who": row.get("who"), "czk": round(int(row.get("coins") or 0) * rate),
                     "img": Image.open(av).convert("RGBA") if av and av.exists() else None})
+    muted = []
+    for row in info.get("muted") or []:
+        av = side.with_name(row["av"]) if row.get("av") else None
+        muted.append({**row, "img": Image.open(av).convert("RGBA") if av and av.exists() else None})
     files = make(a.ffmpeg, a.video, info.get("moments") or [], amount, a.out or a.video.parent / "_miniatury",
-                 _duration(a.ffmpeg, a.video), a.count, info.get("span"), top)
+                 _duration(a.ffmpeg, a.video), a.count, info.get("span"), top, muted, info.get("views"),
+                 info.get("canvas"))
     if not files:
         sys.exit("Žádný snímek se nepodařilo vytáhnout.")
     for f in files:

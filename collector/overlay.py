@@ -886,6 +886,7 @@ class Ass:
         self.moments: list[dict] = []                    # velké dary, nové tituly, rekord → oznámení uprostřed
         self.chapters: list[dict] = []                   # kapitoly pro YouTube {t, title, prio}
         self.thumbs: list[dict] = []                     # 3. 12.: momenty pro miniaturu {t, kind, score} (thumbs.py)
+        self.muted: list[dict] = []                      # 3. 12.: poslední komentář každého ztlumeného {who, text, t, img}
         self.span: tuple[float, float] | None = None     # úsek se záznamem vysílání (bez úvodu a závěrečné karty)
         self.stats: dict = {}                            # rekord, nováčci (od sběrače)
         self.new_ids: set[str] = set()
@@ -1889,6 +1890,9 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         else:
             dels.append((c["del"], j))
     dels = sorted(dels + [(comments[j]["del"], j) for j in last_of.values()])
+    ass.muted = [{"who": rows[j]["who"], "text": (comments[j].get("text") or "").strip(), "t": comments[j]["t"],
+                  "img": photos.get(rows[j]["uid"]) if rows[j].get("uid") else None}
+                 for j in sorted(last_of.values(), key=lambda q: comments[q]["t"])]   # karta na miniatuře
     pending: list[int] = []
     last = -1e18
     windows: list[tuple[float, float, list[int]]] = []
@@ -3556,8 +3560,21 @@ def main() -> None:
                 except Exception as ex:
                     print("profilovka pro miniaturu:", ex)
             top.append(row)
+        muted = []                                       # ztlumení diváci (karta „ZTLUMENO“ vpravo na miniatuře)
+        for i, m in enumerate(ass.muted):
+            row = {"who": m["who"], "text": m["text"], "t": m["t"]}
+            if m.get("img") is not None:
+                try:
+                    mu = out.with_name(f"{out.stem}.mu{i}.png")
+                    m["img"].convert("RGBA").resize((96, 96)).save(mu)
+                    row["av"] = mu.name
+                except Exception as ex:
+                    print("profilovka ztlumeného pro miniaturu:", ex)
+            muted.append(row)
         out.with_suffix(".thumbs.json").write_text(json.dumps({
             "moments": ass.thumbs, "span": ass.span, "czk_per_coin": USD_PER_COIN * CZK_PER_USD, "top": top,
+            "muted": muted, "canvas": [CANVAS_W, CANVAS_H],
+            "views": [[round(a, 2), round(min(b, 1e7), 2), list(r)] for a, b, r in ass.geo.spans(1e7)],  # kde je obraz
             "coins": sum(int(d.get("coins") or 0) for d in ass.totals_final.values())}, ensure_ascii=False),
             encoding="utf-8")
     print("Hotovo:", out)

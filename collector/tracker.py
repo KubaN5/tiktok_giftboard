@@ -1389,6 +1389,9 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         thumb_rate, thumb_coins = 0.005 * 22.35, 0     # Kč za coin (overlay pošle aktuální kurz), coinů ve videu
         thumb_span: tuple[float, float] | None = None    # úsek se záznamem (bez úvodu a závěrečné karty)
         thumb_top: list[dict] = []                       # top dárci vysílání + profilovky (karta TOP 3)
+        thumb_muted: list[dict] = []                     # ztlumení diváci ze všech dílů (karta ZTLUMENO)
+        thumb_views: list = []                           # kde je v overlayi obraz (miniatura ho posune na střed)
+        thumb_canvas = None
         offset = 0.0
         for idx, video in enumerate(videos):
             out = cfg.out_dir / streamer / f"{video.stem}_overlay.mp4"
@@ -1441,11 +1444,26 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                                         log.debug("profilovka pro miniaturu: %s", ex)
                                 thumb_top.append({"who": row.get("who"), "coins": int(row.get("coins") or 0),
                                                   "img": img})
+                        for row in info.get("muted") or []:        # ztlumení – každý díl má své
+                            img = None
+                            if row.get("av"):
+                                try:
+                                    from PIL import Image
+                                    with Image.open(out.with_name(row["av"])) as im:
+                                        img = im.convert("RGBA")
+                                except Exception as ex:
+                                    log.debug("profilovka ztlumeného pro miniaturu: %s", ex)
+                            thumb_muted.append({"who": row.get("who"), "text": row.get("text") or "",
+                                                "t": float(row.get("t") or 0), "img": img})
+                        thumb_views.extend([float(v[0]) + offset, float(v[1]) + offset, v[2]]
+                                           for v in info.get("views") or [])
+                        thumb_canvas = info.get("canvas") or thumb_canvas
                     except (OSError, ValueError, KeyError, TypeError) as ex:
                         log.debug("miniatury %s: %s", side.name, ex)
                     side.unlink(missing_ok=True)
-                for av in out.parent.glob(f"{out.stem}.av*.png"):   # profilovky pro kartu TOP 3 (už v paměti)
-                    av.unlink(missing_ok=True)
+                for pat in (f"{out.stem}.av*.png", f"{out.stem}.mu*.png"):   # profilovky pro karty (už v paměti)
+                    for av in out.parent.glob(pat):
+                        av.unlink(missing_ok=True)
                 offset += await video_duration(cfg.ffmpeg, out) or 0.0
             except Exception as ex:
                 failed = True
@@ -1470,7 +1488,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                         if len(rendered) == 1 and env_thumbs():
                             await youtube_thumbnails(streamer, dest, cfg, store, stream_id,
                                                      thumb_moments, thumb_rate, thumb_coins, thumb_span,
-                                                     thumb_top)
+                                                     thumb_top, thumb_muted, thumb_views, thumb_canvas)
                     continue
                 if cfg.share_dir:
                     dest = cfg.share_dir / streamer / out.name
@@ -1657,7 +1675,9 @@ def env_thumbs() -> bool:
 
 async def youtube_thumbnails(streamer: str, video: Path, cfg: RecordConfig, store: "Store | None",
                              stream_id: int | None, moments: list[dict], rate: float, coins: int,
-                             span: tuple[float, float] | None = None, top: list[dict] | None = None) -> list[Path]:
+                             span: tuple[float, float] | None = None, top: list[dict] | None = None,
+                             muted: list[dict] | None = None, views: list | None = None,
+                             canvas: list | None = None) -> list[Path]:
     """3. 12.: 4 kandidáti na miniaturu (snímky z nejlepších momentů + částka vysílání v Kč) do <sdílená>/_miniatury
     a na Telegram jako album. Částka = součet vysílání z databáze (jako na webu), jinak součet z overlaye.
     Selhání nevadí – video je hotové i bez miniatur."""
@@ -1678,7 +1698,7 @@ async def youtube_thumbnails(streamer: str, video: Path, cfg: RecordConfig, stor
         cards = [{"who": r["who"], "czk": round(r["coins"] * rate), "img": r.get("img")}
                  for r in (top or []) if r.get("coins")][:3]
         files = await asyncio.to_thread(thumbs.make, cfg.ffmpeg, video, moments, amount, folder, duration,
-                                        span=span, top=cards)
+                                        span=span, top=cards, muted=muted, views=views, canvas=canvas)
     except Exception as ex:
         log.warning("@%s: kandidáty na miniaturu se nepodařilo vyrobit: %s", streamer, ex)
         return []
