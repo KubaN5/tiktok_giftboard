@@ -415,22 +415,34 @@ LAYOUT_W, COL_X0, COL_X1 = 1920, 40 + 420 + 28, 1920 - 40 - 540 - 28
 
 def find_video(frame: Image.Image) -> tuple[int, int, int, int] | None:
     """Obdélník s obrazem (celé video nebo okna duelu) změřený přímo na snímku: ve sloupci mezi panely to, co se
-    liší od pozadí. Spolehlivější než uložená poloha – ta na přechodu (konec duelu) nemusí sedět se snímkem."""
-    import numpy as np
+    liší od pozadí. Spolehlivější než uložená poloha – ta na přechodu (konec duelu) nemusí sedět se snímkem.
+    Jen Pillow (4. 12.: v GitHub Actions není numpy)."""
+    from PIL import ImageChops
     w, h = frame.size
     k = w / LAYOUT_W
     x0, x1 = max(round((COL_X0 - 12) * k), 0), min(round((COL_X1 + 12) * k), w)
-    a = np.asarray(frame.convert("RGB"), dtype=np.int16)
-    edge = np.concatenate([a[:, x0], a[:, x1 - 1], a[0, x0:x1], a[-1, x0:x1]])   # okraje sloupce
-    q, n = np.unique(edge // 8, axis=0, return_counts=True)
-    bg = q[n.argmax()] * 8 + 4                              # nejčastější barva na okrajích = pozadí
-    diff = (np.abs(a[:, x0:x1] - bg).max(axis=2) > 22)
-    cols = np.where(diff.mean(axis=0) > 0.35)[0]
-    rows = np.where(diff.mean(axis=1) > 0.35)[0]
+    col = frame.convert("RGB").crop((x0, 0, x1, h))
+    cw = col.width
+    # pozadí = nejčastější barva na okrajích sloupce (po 8 úrovních)
+    edge = [col.getpixel((0, y)) for y in range(0, h, 2)] + [col.getpixel((cw - 1, y)) for y in range(0, h, 2)] \
+        + [col.getpixel((x, 0)) for x in range(0, cw, 2)] + [col.getpixel((x, h - 1)) for x in range(0, cw, 2)]
+    counts: dict = {}
+    for p in edge:
+        q = (p[0] // 8, p[1] // 8, p[2] // 8)
+        counts[q] = counts.get(q, 0) + 1
+    q = max(counts, key=counts.get)
+    bg = tuple(v * 8 + 4 for v in q)
+    diff = ImageChops.difference(col, Image.new("RGB", col.size, bg))
+    r, g, b = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 22 else 0)
+    colfrac = list(mask.resize((cw, 1), Image.BOX).getdata())     # podíl odlišných pixelů ve sloupci (0–255)
+    rowfrac = list(mask.resize((1, h), Image.BOX).getdata())
+    cols = [i for i, v in enumerate(colfrac) if v > 0.35 * 255]
+    rows = [i for i, v in enumerate(rowfrac) if v > 0.35 * 255]
     if len(cols) < 20 or len(rows) < 20:
         return None
-    left, right = x0 + int(cols[0]), x0 + int(cols[-1]) + 1
-    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    left, right = x0 + cols[0], x0 + cols[-1] + 1
+    top, bottom = rows[0], rows[-1] + 1
     if right - left < w * 0.15 or bottom - top < h * 0.3:
         return None
     return left, top, right - left, bottom - top
