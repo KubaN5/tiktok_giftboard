@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import os
 import subprocess
 import sys
@@ -253,8 +254,15 @@ def pick_muted(muted: list[dict], n: int = MUTE_ROWS) -> list[dict]:
     latest: dict[str, dict] = {}                         # jeden divák jen jednou (díly vysílání se můžou překrývat)
     for m in sorted(rows, key=lambda m: float(m.get("t") or 0)):
         latest[m["who"].lower()] = m
-    seen: set[str] = set()                               # stejný text (třeba „jis banany“ od dvou lidí) jen jednou
-    rows = [m for m in latest.values() if not (m["text"].lower() in seen or seen.add(m["text"].lower()))]
+    # stejný text od více lidí jen jednou (kopírované komentáře: „…galaxy“, „…galaxy!“, „…galaxyl“)
+    from difflib import SequenceMatcher
+    norm = lambda t: re.sub(r"[\W_]+", "", t.lower())
+    kept: list[dict] = []
+    for m in latest.values():
+        t = norm(m["text"])
+        if not any(SequenceMatcher(None, t, norm(k["text"])).ratio() > 0.85 for k in kept):
+            kept.append(m)
+    rows = kept
     best = sorted(rows, key=lambda m: -min(len(m["text"]), 48))[:n]
     return sorted(best, key=lambda m: float(m.get("t") or 0))
 
@@ -394,19 +402,52 @@ def frame_live(img: Image.Image) -> Image.Image:
     return out
 
 
-def center_video(frame: Image.Image, rect: list | tuple | None, canvas: list | tuple | None) -> Image.Image:
+# rozvržení overlaye (overlay.py: MARGIN, BOARD_W, PANEL_W, PANEL_GAP na plátně 1920 široké) → sloupec s videem
+LAYOUT_W, COL_X0, COL_X1 = 1920, 40 + 420 + 28, 1920 - 40 - 540 - 28
+
+
+def find_video(frame: Image.Image) -> tuple[int, int, int, int] | None:
+    """Obdélník s obrazem (celé video nebo okna duelu) změřený přímo na snímku: ve sloupci mezi panely to, co se
+    liší od pozadí. Spolehlivější než uložená poloha – ta na přechodu (konec duelu) nemusí sedět se snímkem."""
+    import numpy as np
+    w, h = frame.size
+    k = w / LAYOUT_W
+    x0, x1 = max(round((COL_X0 - 12) * k), 0), min(round((COL_X1 + 12) * k), w)
+    a = np.asarray(frame.convert("RGB"), dtype=np.int16)
+    edge = np.concatenate([a[:, x0], a[:, x1 - 1], a[0, x0:x1], a[-1, x0:x1]])   # okraje sloupce
+    q, n = np.unique(edge // 8, axis=0, return_counts=True)
+    bg = q[n.argmax()] * 8 + 4                              # nejčastější barva na okrajích = pozadí
+    diff = (np.abs(a[:, x0:x1] - bg).max(axis=2) > 22)
+    cols = np.where(diff.mean(axis=0) > 0.35)[0]
+    rows = np.where(diff.mean(axis=1) > 0.35)[0]
+    if len(cols) < 20 or len(rows) < 20:
+        return None
+    left, right = x0 + int(cols[0]), x0 + int(cols[-1]) + 1
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    if right - left < w * 0.15 or bottom - top < h * 0.3:
+        return None
+    return left, top, right - left, bottom - top
+
+
+def center_video(frame: Image.Image, rect=None, canvas=None) -> Image.Image:
     """3. 12.: obraz (celé video nebo okna duelu) je v overlayi o kus vlevo od středu (žebříček je užší než panel
-    komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí."""
-    if not rect or not canvas:
+    komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí.
+    Poloha se měří na snímku (find_video); rect/canvas jsou jen záloha, kdyby se měření nepovedlo."""
+    found = find_video(frame)
+    if found:
+        x, y, w, h = found
+    elif rect and canvas:
+        k = frame.width / float(canvas[0])
+        x, y, w, h = (round(float(v) * k) for v in rect)
+    else:
         return frame
-    k = frame.width / float(canvas[0])
-    x, y, w, h = (round(float(v) * k) for v in rect)
     dx = round(frame.width / 2 - (x + w / 2))
     if abs(dx) < 4 or w <= 0 or h <= 0:
         return frame
     out = frame.convert("RGBA").copy()
     part = out.crop((x, y, x + w, y + h))
-    bg = out.getpixel((max(x - round(8 * k), 0), min(y + h // 2, out.height - 1)))
+    sx = x - 6 if dx > 0 else x + w + 5                     # pozadí hned vedle obrazu (ne z obrazu)
+    bg = out.getpixel((min(max(sx, 0), out.width - 1), min(y + h // 2, out.height - 1)))
     ImageDraw.Draw(out).rectangle([x, y, x + w - 1, y + h - 1], fill=bg)
     out.alpha_composite(part, (x + dx, y))
     return out

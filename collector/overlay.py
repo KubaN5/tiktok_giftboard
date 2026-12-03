@@ -2621,7 +2621,8 @@ def parse_battles(events: list[dict]) -> list[dict]:
     st_offsets = [e["t"] - e["st"] / 1000 for e in events if e.get("st")]
     clock = statistics.median(st_offsets) if st_offsets else 0.0       # rozdíl hodin PC vs. TikTok
     battles: list[dict] = []
-    cur: dict | None = None
+    known: dict = {}                                     # 3. 12.: id → bitva (pozdní zpráva staré bitvy po startu nové
+    cur: dict | None = None                              # dřív založila duplikát → mise u duplikátu, odpočet přes misi)
     finish_actions = ("FINISH", "LINK_MIC_BATTLE_BATTLE_ACTION_CUT_SHORT")
     for e in events:
         typ, bid = e.get("type"), e.get("battle_id")
@@ -2629,13 +2630,16 @@ def parse_battles(events: list[dict]) -> list[dict]:
             action = e.get("action", "")
             if action not in ("OPEN", "ACCEPT") + finish_actions:
                 continue                                # pozvánky, odmítnutí apod. pruh nezobrazí
-            if cur is None or cur["id"] != bid:
+            if (cur is None or cur["id"] != bid) and bid in known:
+                cur = known[bid]
+            elif cur is None or cur["id"] != bid:
                 start = e["t"]
                 if e.get("start_ms") and action in ("OPEN", "ACCEPT") and clock:
                     start = min(e["t"], e["start_ms"] / 1000 + clock)
                 cur = {"id": bid, "start": start, "end_at": None, "finish": None, "scores": [], "result": {},
                        "combo": {}, "combo_end": {}, "anchors": {}}
                 battles.append(cur)
+                known[bid] = cur
             cur["anchors"].update(e.get("anchors") or {})
             if e.get("combo"):                          # série výher od TikToku: při startu / po konci
                 cur["combo_end" if action in finish_actions else "combo"] = dict(e["combo"])
@@ -2650,10 +2654,13 @@ def parse_battles(events: list[dict]) -> list[dict]:
                 cur["outcome"] = {k: str(v.get("result") or "").upper() for k, v in (e.get("result") or {}).items()}
                 cur["cut"] = "CUT_SHORT" in action
         elif typ == "score" and e.get("scores"):
-            if cur is None or cur["id"] != bid:
+            if (cur is None or cur["id"] != bid) and bid in known:
+                cur = known[bid]
+            elif cur is None or cur["id"] != bid:
                 cur = {"id": bid, "start": e["t"], "end_at": None, "finish": None, "scores": [], "result": {},
                        "combo": {}, "combo_end": {}, "anchors": {}}
                 battles.append(cur)
+                known[bid] = cur
             cur["scores"].append((e["t"], dict(e["scores"])))
     # 3. 12.: bonusové mise v duelu (WebcastLinkmicBattleTaskMessage) – ohlášení, cíl (počet dárců), vyhodnocení,
     # odměna „2× více dárkových bodů“; časy v datech = sekundy serveru TikToku → + posun hodin
