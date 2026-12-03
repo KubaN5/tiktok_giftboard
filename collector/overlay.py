@@ -2472,9 +2472,10 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     ass.chapters.append({"t": start, "title": "Závěr – top dárci vysílání", "prio": 4})
     # 2. 12.: obrázkové vrstvy (komentáře, ikonky na ose, profilovky, nálepky) se skládají přes titulky → bez
     # vyříznutí prosvítaly přes závěrečnou kartu; od začátku karty pryč
+    # 3. 12.: až po náběhu karty (\fad 500 ms) – dřív zmizely komentáře a profilovky hned na začátku prolínání
     for layer in (ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
         if layer is not None and hasattr(layer, "cut"):
-            layer.cut([(start, start + 10 ** 6)])
+            layer.cut([(start + 0.5, start + 10 ** 6)])
     fade = lambda d: rf"\fad({d},400)"
     ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H120F0F&", "&H00&", layer=20, extra=r"\fad(500,0)")
     cx = cw // 2
@@ -3241,8 +3242,11 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
 
     video_end = t0 + duration if duration else max((e["t"] for e in events), default=t0)
     end_out = out_len if out_len is not None else max(duration - offset, 0.0)
+    # 3. 12.: s posunem událostí (delay −2 s) končil žebříček, komentáře i lišta 2 s před koncem videa – panely
+    # mají vydržet až do konce výstupu – s kartou až do jejího konce (karta se prolíná přes ně, ne přes prázdné panely)
+    panel_end = max(video_end, t0 - delay + offset + end_out + (OUTRO_LEN if outro else 0.0))   # jen panely
     if not geo.short:
-        build_board(ass, gifts, vt, video_end, alltime)
+        build_board(ass, gifts, vt, panel_end, alltime)
     build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
@@ -3250,7 +3254,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         if n_del:
             print(f"Smazané komentáře: {n_del}")
         build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer, ass),
-                                   key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, video_end, header=SCORE_H,
+                                   key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, panel_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
