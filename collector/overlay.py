@@ -1349,9 +1349,7 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
             continue
         if e.get("type") == "social":                    # sledování (sběrač od 1. 12. večer)
             who = (e.get("nick") or "").strip() or ("@" + e["user"] if e.get("user") else "Někdo")
-            if e.get("kind") == "follow":
-                add(e["t"], "💜", f"{who} začal(a) sledovat {host}", f"follow:{e.get('uid') or who}")
-            # sdílení vysílání se neukazuje (2. 12.: zahlcovalo panel komentářů, nic neříká)
+            # sledování ani sdílení se neukazuje (2.–3. 12.: zahlcovalo panel komentářů, Jakub nechce)
             continue
         if e.get("type") != "sys":
             continue
@@ -2946,15 +2944,13 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 return
             fsz = lambda sc: round(fst * sc)
             wid = sum(text_w(re.sub(r"\d", "0", t), fsz(sc), True) for t, _, sc in parts)
-            iw = round(17 * k) if icon else 0
+            iw = round(15 * k) if icon else 0
             w = 22 * k + iw + (6 * k if icon else 0) + wid
-            x = tongue_at(s0, s1, w, col) + 11 * k
-            if icon:
-                ass.add(s0, s1, "Shape", rf"{{\an7\pos({round(x)},{round(panel_top + (th - iw) / 2)})\p1\shad0\bord0"
-                                         rf"\c&HFFFFFF&}}{person_icon(iw)}", 4)
-                x += iw + 6 * k
+            tongue_at(s0, s1, w, col)
+            # ikonka jako kresba ve stejném řádku jako text → \an5 vycentruje celek přesně (3. 12.: „Cíl dárce“ ujížděl)
+            ico = (rf"{{\p1\c&HFFFFFF&}}{person_icon(iw)}{{\p0}}\h\h" if icon else "")
             txt = "".join(rf"{{\c{c or '&HFFFFFF&'}\fs{fsz(sc)}}}{t}" for t, c, sc in parts)
-            ass.add(s0, s1, "Text", rf"{{\an4\pos({round(x)},{panel_top + th // 2})\b1\bord0\shad0}}" + txt, 4)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(cx)},{panel_top + th // 2})\b1\bord0\shad0}}" + ico + txt, 4)
 
         lim = end_at or b["finish"] or stop
         if m.get("preview"):
@@ -3037,7 +3033,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 t += 1
         # odznaky v rozích oken: během duelu série výher („WIN x8“), po konci WIN xN / LOSE
         fsb, bdh = max(10, round(17 * k)), round(26 * k)
-        by2 = by + round(76 * k)                         # web: 76 px pod horní hranou lišty, v rozích oken
+        by2 = round(panel_top + (th - bdh) / 2)          # 3. 12.: na úrovni jazyka pod lištou (bez řady top dárců jako na webu)
 
         def badge(s0: float, s1: float, side: int, label: str, col: str, n: int | None = None) -> None:
             """Odznak v rohu okna. n = série výher → TikTok styl „WIN x N“ (žluté kurzívou WIN, bílé x N)."""
