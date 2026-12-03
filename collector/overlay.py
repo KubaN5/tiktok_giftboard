@@ -1020,7 +1020,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         # „x N“ za bublinou: malé x + velké číslo kurzívou, číslo při každém zvýšení „poskočí“
         cx = round(x + pw + 6 * q)
         xw = round(text_w("x", fs_x, True) * 1.05)
-        ass.add(start, end, "Text", rf"{{\an4\pos({cx},{y + ph // 2 + round(5 * q)})\b1\i1\fs{fs_x}\bord{max(1, round(u))}"
+        base = y + ph // 2 + round(fs_cnt * 0.36)      # x i číslo na stejné účaří (3. 12.: číslo „viselo“ nad x)
+        ass.add(start, end, "Text", rf"{{\an1\pos({cx},{base})\b1\i1\fs{fs_x}\bord{max(1, round(u))}"
                                     rf"\3c&H000000&\3a&HB0&\shad0\fad(120,300)}}x", 6)
         steps = c["steps"]
         for i, (t, count) in enumerate(steps):
@@ -1030,7 +1031,7 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
             if i == 0 and len(steps) == 1:
                 f = r"\fad(120,300)"
             pop = r"\fscx150\fscy150\t(0,160,\fscx100\fscy100)"
-            ass.add(s, nxt, "Text", rf"{{\an4\pos({cx + xw},{y + ph // 2 - round(2 * q)})\b1\i1\fs{fs_cnt}"
+            ass.add(s, nxt, "Text", rf"{{\an1\pos({cx + xw},{base})\b1\i1\fs{fs_cnt}"
                                     rf"\bord{max(1, round(u))}\3c&H000000&\3a&HB0&\shad0{pop}{f}}}{count}", 6)
         total = int(e.get("unit") or 0) * steps[-1][1]
         if total >= BIG_GIFT:                           # velký dar → oznámení uprostřed (s fotkou a obrázkem daru)
