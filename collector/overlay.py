@@ -43,6 +43,8 @@ FONT = os.getenv("OVERLAY_FONT", "Arial")
 PINK, BLUE = "&H5A3DFF&", "&HF2C433&"           # strana hostitelky / soupeře (#FF3D5A, #33C4F2)
 GOLD, GREY = "&H4AD5FF&", "&HCFCFCF&"
 GOLD_ALERT = "&H004AD5FF"                                 # barva velkých nápisů (styl Alert)
+DEL_SHOW = 7.0           # s – jak dlouho panel ukazuje „Smazané komentáře“
+DEL_GAP = 30.0           # s – nejkratší rozestup dvou přepnutí
 TOAST_LANES = 3          # kolik oznámení darů může být vidět najednou
 TOAST_HOLD = 3.0         # s – jak dlouho oznámení zůstane po posledním daru série
 COMBO_GAP = 8.0          # s – pauza, po které se stejný dar počítá jako nová série
@@ -1870,6 +1872,63 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                     ass.cm.image(a0, a1, px, top + yy, ("cm", j, alpha, gone),
                                  lambda r=r, alpha=alpha, gone=gone: _faded(render_cached(r, gone), alpha))
             y -= gap
+
+    # 3. 12.: „Smazané komentáře“ – jakmile se smazaných nasbírá na celou obrazovku panelu, feed se na DEL_SHOW s přepne
+    # a ukáže je (přeškrtnuté, SMAZÁNO / UMLČEN/A); další přepnutí nejdřív za DEL_GAP s (umlčení smaže víc komentářů naráz)
+    f_head = rich_font(26, True)
+    head_h = 52
+    room = box_h - head_h - gap
+    dels = sorted((c["del"], j) for j, c in enumerate(comments) if c.get("del") is not None and c.get("type") != "notice")
+    pending: list[int] = []
+    last = -1e18
+    windows: list[tuple[float, float, list[int]]] = []
+    for td, j in dels:
+        pending.append(j)
+        while True:
+            used, fit = 0, []
+            for jj in sorted(pending, key=lambda q: comments[q]["t"]):
+                if used + rows[jj]["h"] + gap > room:
+                    break
+                used += rows[jj]["h"] + gap
+                fit.append(jj)
+            full = len(fit) < len(pending) or used + 60 > room       # obrazovka plná (další by se nevešel)
+            if not (full and fit):
+                break
+            t0 = max(td, last + DEL_GAP)
+            w0, w1 = vt(t0) + 0.6, vt(t0) + 0.6 + DEL_SHOW
+            if w1 > vt(video_end) or any(a_ < t0 + 0.6 + DEL_SHOW and t0 < b_ for a_, b_ in off):
+                break
+            windows.append((w0, w1, fit))
+            last = t0 + 0.6 + DEL_SHOW
+            pending = [q for q in pending if q not in fit]
+    if windows:
+        ass.cm.cut([(w0, w1) for w0, w1, _ in windows])
+        from PIL import ImageDraw
+
+        def head_img(n: int):
+            im = Image.new("RGBA", (pw, head_h), (0, 0, 0, 0))
+            big = Image.new("RGBA", (pw * 2, head_h * 2), (0, 0, 0, 0))
+            ImageDraw.Draw(big).rounded_rectangle((36, 8, pw * 2 - 37, head_h * 2 - 9), radius=30, fill=ass_rgb("&H4A3AE0&") + (255,))
+            im.alpha_composite(big.resize((pw, head_h), Image.LANCZOS))
+            label = f"🗑 Smazané komentáře · {n}"
+            f_head.draw(im, (pw - f_head.width(label)) / 2, head_h / 2 + f_head.ascent * 0.36, label, (255, 255, 255, 255))
+            return im
+        for w0, w1, fit in windows:
+            fade = [(0.0, 0.4), (0.08, 0.8), (0.16, 1.0)]
+            for k, (dt, al) in enumerate(fade):                # krátké rozsvícení na začátku
+                a0 = w0 + dt
+                a1 = w0 + fade[k + 1][0] if k + 1 < len(fade) else w1
+                ass.cm.image(a0, a1, px, top, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
+                yy = head_h + gap
+                for jj in fit:
+                    r = rows[jj]
+                    ass.cm.image(a0, a1, px, top + yy, ("cm", jj, al, True),
+                                 lambda r=r, al=al: _faded(render_cached(r, True), al))
+                    yy += r["h"] + gap
+        print(f"Smazané komentáře: {len(dels)} smazaných, přepnutí panelu {len(windows)}× "
+              f"({', '.join(str(len(f)) for _, _, f in windows)})")
+        if os.getenv("OVERLAY_DEBUG"):
+            print("  přepnutí (s výstupu): " + ", ".join(f"{w0:.0f}" for w0, _, _ in windows))
 
 
 
