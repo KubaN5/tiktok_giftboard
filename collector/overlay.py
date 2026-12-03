@@ -2448,14 +2448,69 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     else:
         line = ""
     if line:
-        ass.add(start + 1.8, end, "Text", rf"{{\an5\pos({cx},{ty + 168})\fs28\c&HAAAAAA&\fad(250,400)}}{line}", 22)
+        ass.add(start + 1.8, end, "Text", rf"{{\an5\pos({cx},{ty + 156})\fs28\c&HAAAAAA&\fad(250,400)}}{line}", 22)
     site = clean(WATERMARK, 60)
     if site:                                             # odkaz na web a YouTube kanál místo poděkování
-        ass.add(start + 2.2, end, "Text", rf"{{\an5\pos({cx},{ch - 96})\fs28\c&HAAAAAA&\fad(300,400)}}"
+        ass.add(start + 2.2, end, "Text", rf"{{\an5\pos({cx},{ch - 116})\fs28\c&HAAAAAA&\fad(300,400)}}"
                                           rf"Celý žebříček dárců: {{\b1\fs36\c{GOLD}}}{site}", 22)
     if YT_NAME:
-        ass.add(start + 2.4, end, "Text", rf"{{\an5\pos({cx},{ch - 46})\fs30\c&HDDDDDD&\fad(300,400)}}"
-                                          rf"YouTube: {{\b1}}{clean(YT_NAME, 40)}", 22)
+        subscribe_anim(ass, start + 2.4, end, cx, ch - 50)
+
+
+BELL = ("m 20 3 b 11 3 8 10 8 17 l 8 26 l 4 31 l 36 31 l 32 26 l 32 17 b 32 10 29 3 20 3 "
+        "m 15 33 b 15 38 25 38 25 33")                 # zvoneček 40×40
+CURSOR = "m 0 0 l 0 34 l 9 26 l 15 40 l 21 37 l 15 24 l 26 24"   # šipka myši (špička v 0,0)
+
+
+def subscribe_anim(ass: Ass, s0: float, end: float, cx: int, cy: int) -> None:
+    """Závěr: „YouTube: @kanál [ODEBÍRAT] 🔔“ – kurzor klikne na Odebírat (tlačítko zešedne → ODEBÍRÁTE)
+    a pak na zvoneček (zhoupne se a vyplní), jak bývá na konci videí na YouTube (3. 12.)."""
+    fs, bh = 30, 56
+    lw = text_w("YouTube: ", fs) + text_w(clean(YT_NAME, 40), fs, True)
+    btw = round(max(text_w("ODEBÍRAT", 26, True), text_w("ODEBÍRÁTE", 26, True)) + 48)
+    bell, gap = 44, 22
+    total = lw + gap + btw + gap + bell
+    x0 = cx - total / 2
+    bx, bellx = x0 + lw + gap, x0 + lw + gap + btw + gap
+    bcx, bcy = round(bx + btw / 2), cy
+    fade = r"\fad(300,400)"
+    ass.add(s0, end, "Text", rf"{{\an4\pos({round(x0)},{cy})\fs{fs}\c&HDDDDDD&{fade}}}YouTube: {{\b1}}{clean(YT_NAME, 40)}", 22)
+    t_click, t_bell = s0 + 2.4, s0 + 3.6
+    press = r"\t(0,90,\fscx92\fscy92)\t(90,200,\fscx100\fscy100)"
+    pill = rrect(btw, bh, bh / 2)
+    # tlačítko: červené ODEBÍRAT → po kliknutí šedé ODEBÍRÁTE
+    ass.add(s0, t_click + 0.1, "Shape", rf"{{\an5\pos({bcx},{bcy})\p1\bord0\shad0\c&H0000FF&\fad(300,0)}}{pill}", 22)
+    ass.add(s0, t_click + 0.1, "Text", rf"{{\an5\pos({bcx},{bcy})\b1\fs26\c&HFFFFFF&\fad(300,0)}}ODEBÍRAT", 23)
+    ass.add(t_click, t_click + 0.1, "Shape", rf"{{\an5\pos({bcx},{bcy})\p1\bord0\shad0\c&H0000FF&{press}}}{pill}", 24)
+    ass.add(t_click, t_click + 0.1, "Text", rf"{{\an5\pos({bcx},{bcy})\b1\fs26\c&HFFFFFF&{press}}}ODEBÍRAT", 25)
+    ass.add(t_click + 0.1, end, "Shape", rf"{{\an5\pos({bcx},{bcy})\p1\bord0\shad0\c&H3A3A3A&"
+                                        rf"\fscx92\fscy92\t(0,110,\fscx100\fscy100)\fad(0,400)}}{pill}", 22)
+    ass.add(t_click + 0.1, end, "Text", rf"{{\an5\pos({bcx},{bcy})\b1\fs26\c&HDDDDDD&\fad(0,400)}}ODEBÍRÁTE", 23)
+    # zvoneček: obrys → po kliknutí vyplněný a zhoupne se (otáčení kolem horního úchytu)
+    gx, gy = round(bellx + bell / 2), cy
+    k = bell / 40
+    sc = rf"\fscx{round(100*k)}\fscy{round(100*k)}"
+    ass.add(s0, t_bell, "Shape", rf"{{\an5\pos({gx},{gy})\p1{sc}\bord2.2\shad0\1a&HFF&\3c&HDDDDDD&\fad(300,0)}}{BELL}", 22)
+    ring = (r"\t(0,90,\frz18)\t(90,190,\frz-15)\t(190,290,\frz11)\t(290,390,\frz-7)\t(390,480,\frz3)"
+            r"\t(480,560,\frz0)")
+    ass.add(t_bell, end, "Shape", rf"{{\an5\pos({gx},{gy})\org({gx},{gy - round(bell * 0.45)})\p1{sc}\bord0\shad0"
+                                  rf"\c&HFFFFFF&{ring}\fad(0,400)}}{BELL}", 22)
+    for t, (rx_, ry_) in ((t_click, (bcx, bcy)), (t_bell, (gx, gy))):   # kroužek po kliknutí
+        ass.add(t, t + 0.45, "Shape", rf"{{\an5\pos({rx_},{ry_})\p1\bord3\shad0\1a&HFF&\3c&HFFFFFF&\3a&H40&"
+                                      rf"\fscx30\fscy30\t(0,450,\fscx100\fscy100\3a&HFF&)}}{circle(40)}", 25)
+    # kurzor: přijede zprava zdola na tlačítko, klik, přejede na zvoneček, klik, zmizí
+    cur = rf"\p1\bord2\shad0\c&HFFFFFF&\3c&H000000&"
+    tip = lambda x, y: (round(x - 4), round(y - 2))          # špička kurzoru kousek vlevo nad středem cíle
+    a = (cx + 520, cy + 90)
+    b = tip(bcx + btw * 0.18, bcy + 4)
+    c = tip(gx + 4, gy + 6)
+    m = lambda p, q, d: rf"\move({p[0]},{p[1]},{q[0]},{q[1]},0,{d})"
+    ass.add(t_click - 0.9, t_click, "Shape", rf"{{\an7{m(a, b, 800)}{cur}\fad(200,0)}}{CURSOR}", 26)
+    ass.add(t_click, t_click + 0.5, "Shape", rf"{{\an7\pos({b[0]},{b[1]}){cur}\t(0,90,\fscx85\fscy85)"
+                                             rf"\t(90,180,\fscx100\fscy100)}}{CURSOR}", 26)
+    ass.add(t_click + 0.5, t_bell, "Shape", rf"{{\an7{m(b, c, 600)}{cur}}}{CURSOR}", 26)
+    ass.add(t_bell, t_bell + 1.2, "Shape", rf"{{\an7\pos({c[0]},{c[1]}){cur}\t(0,90,\fscx85\fscy85)"
+                                          rf"\t(90,180,\fscx100\fscy100)\fad(0,400)}}{CURSOR}", 26)
 
 
 def our_side(events: list[dict], streamer: str) -> str | None:
