@@ -74,6 +74,7 @@
   .stat b { display:block; font-size:20px; }
   .stat small { color:var(--muted); }
   .stat-top { min-width:170px; flex:1.7 1 250px; } .stat-top b { display:flex; align-items:center; gap:5px; }
+  .stat-top b .kc { color:var(--muted); font-size:13px; font-weight:600; margin-left:2px; white-space:nowrap; }   /* 3. 12.: ≈ Kč u největšího daru */
   .stat-top .sub { display:block; color:var(--muted); font-size:12px; margin-top:1px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stat-top .sub a { color:var(--fg); text-decoration:none; }
   .stat-top { position:relative; padding-right:96px; }
@@ -1139,7 +1140,7 @@ async function refresh() {
     const gimg = tg && tg.image_ver
       ? `<img src="${CFG.supabaseUrl}/storage/v1/object/public/gifts/${encodeURIComponent(tg.gift_id)}?v=${tg.image_ver}" alt="" onerror="this.replaceWith('🎁')">`
       : "🎁";
-    const gHtml = tg ? `<i class="coin" aria-hidden="true"></i>${fmt(tg.diamonds)}` : "–";
+    const gHtml = tg ? `<i class="coin" aria-hidden="true"></i>${fmt(tg.diamonds)}<span class="kc">≈ ${czk(tg.diamonds)}</span>` : "–";
     if ($("#s-g").dataset.h !== gHtml) { $("#s-g").innerHTML = gHtml; $("#s-g").dataset.h = gHtml; }
     const bHtml = tg ? gimg : "";
     if ($("#s-gb").dataset.h !== bHtml) { $("#s-gb").innerHTML = bHtml; $("#s-gb").dataset.h = bHtml; }   // obrázek neblikat
