@@ -2613,11 +2613,58 @@ def duel_view_end(crops: list[tuple], t: float, gap: float = 3.0) -> float:
     return end if end > t else t
 
 
+WIN_YELLOW = "&H3CE6FF&"                                  # #FFE63C – „WIN“ v odznacích série (jako TikTok)
+
+
+def diamond(w: float) -> str:
+    """Ikonka diamantu (obrys drahokamu) o šířce w – vlevo v pilulce s odpočtem."""
+    h, k = w * 0.84, w / 14
+    pts = lambda *xy: " ".join(f"{round(v * k, 1)}" for v in xy)
+    return (f"m {pts(0, 4)} l {pts(3.5, 0, 10.5, 0, 14, 4, 7, 12)} "      # obrys
+            f"m {pts(2.6, 4.6)} l {pts(4.4, 4.6, 7, 7.6, 9.6, 4.6, 11.4, 4.6, 7, 10)}")   # výřez spodní facety
+
+
+def circle(r: float) -> str:
+    """Kruh o poloměru r (levý horní roh opsaného čtverce v 0,0) z bézierových oblouků."""
+    k, d = r * 0.5523, 2 * r
+    f = lambda v: round(v, 1)
+    return (f"m {f(r)} 0 b {f(r+k)} 0 {f(d)} {f(r-k)} {f(d)} {f(r)} b {f(d)} {f(r+k)} {f(r+k)} {f(d)} {f(r)} {f(d)} "
+            f"b {f(r-k)} {f(d)} 0 {f(r+k)} 0 {f(r)} b 0 {f(r-k)} {f(r-k)} 0 {f(r)} 0")
+
+
+def chevron(w: float) -> str:
+    """Šipka › (vyplněný lomený tah) o šířce w a výšce 1,5 w."""
+    t = w * 0.42
+    return (f"m 0 0 l {round(t,1)} 0 l {round(w,1)} {round(w*0.75,1)} l {round(t,1)} {round(w*1.5,1)} "
+            f"l 0 {round(w*1.5,1)} l {round(w-t,1)} {round(w*0.75,1)}")
+
+
+def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh: float, lw: float) -> None:
+    """Lišta skóre duelu jako v TikToku: vlevo růžová se září a „šmouhami“ u rozhraní, vpravo modrá, lesk nahoře
+    a bílá jiskra na rozhraní (3. 12. podle screenshotu Jakuba)."""
+    u = ass.u
+    ass.shape(s, e, bx, by, rect(lw, bh), "&H552CFE&")                         # #FE2C55
+    ass.shape(s, e, bx + lw, by, rect(bw - lw, bh), "&HF5AE3E&")               # #3EAEF5
+    for gw, al in ((90, "&HC8&"), (55, "&HA8&"), (28, "&H80&")):              # zář k rozhraní (světlejší růžová)
+        g = min(round(gw * u), lw)
+        ass.shape(s, e, bx + lw - g, by, rect(g, bh), "&H9C7AFF&", al, layer=2,  # #FF7A9C
+                  extra=rf"\blur{max(2, round(6 * u))}\clip({round(bx)},{round(by)},{round(bx + lw)},{round(by + bh)})")
+    for dy, ln, off in ((0.28, 34, 10), (0.55, 22, 30), (0.78, 40, 18)):     # šmouhy (rychlostní čárky)
+        L, x1 = round(ln * u), bx + lw - round(off * u)
+        if x1 - L > bx:
+            ass.shape(s, e, x1 - L, by + bh * dy - u, rrect(L, max(2, round(2.4 * u)), u), "&HFFFFFF&", "&H70&",
+                      layer=2, extra=r"\blur0.6")
+    ass.shape(s, e, bx, by, rect(bw, round(bh * 0.42)), "&HFFFFFF&", "&HD8&", layer=2)   # lesk horní poloviny
+    r = bh * 0.48
+    ass.shape(s, e, bx + lw - r, by + bh / 2 - r, circle(r), "&HFFFFFF&", "&H90&", layer=2, extra=r"\blur4")
+    ass.shape(s, e, bx + lw - r * 0.45, by + bh / 2 - r * 0.45, circle(r * 0.45), "&HFFFFFF&", "&H10&", layer=2,
+              extra=r"\blur1.5")
+
+
 def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float) -> None:
     u = ass.u
     bh = round(30 * u)
     fs = round(24 * u)
-    PINK_C, BLUE_C = "&H552CFE&", "&HF6B34F&"            # #FE2C55, #4FB3F6
     for i, b in enumerate(battles):
         stop = battle_window(b, battles[i + 1] if i + 1 < len(battles) else None, video_end)
         # vítězné kolo jen dokud jsou na obraze okna duelu: po odpojení soupeře pruh, skóre a WIN/LOSE zmizí
@@ -2658,9 +2705,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 continue
             frac = 0.5 if mine + other == 0 else min(max(mine / (mine + other), 0.08), 0.92)
             lw = round(bw * frac)
-            ass.shape(s, e, bx, by, rect(lw, bh), PINK_C)
-            ass.shape(s, e, bx + lw, by, rect(bw - lw, bh), BLUE_C)
-            ass.shape(s, e, bx + lw - round(2 * u), by, rect(round(4 * u), bh), "&HFFFFFF&", "&H50&", layer=2)
+            bar_tiktok(ass, s, e, bx, by, bw, bh, lw)
             ass.add(s, e, "Shadowed", rf"{{\an4\pos({bx + round(10*u)},{by + bh // 2})\b1\fs{fs}\bord{max(1, round(1.5*u))}}}"
                                       + num(mine), layer=3)
             ass.add(s, e, "Shadowed", rf"{{\an6\pos({bx + bw - round(10*u)},{by + bh // 2})\b1\fs{fs}\bord{max(1, round(1.5*u))}}}"
@@ -2668,29 +2713,52 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         # pilulka s odpočtem (během bitvy) / „Vítězné kolo“ (po konci)
         ph, cx = round(34 * u), bx + bw // 2
 
-        def pill(s0: float, s1: float, label: str) -> None:
-            pw = text_w(label, round(22 * u), True) + round(30 * u)
-            ass.shape(s0, s1, cx - pw / 2, panel_top, rrect(pw, ph, ph / 2), "&H000000&", "&H60&", layer=3)
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{panel_top + ph // 2})\b1\fs{round(22*u)}}}{label}", layer=4)
+        def pill(s0: float, s1: float, label: str, timer: bool = False) -> None:
+            fsp = round(22 * u)
+            if not timer:
+                pw = text_w(label, fsp, True) + round(30 * u)
+                ass.shape(s0, s1, cx - pw / 2, panel_top, rrect(pw, ph, ph / 2), "&H000000&", "&H60&", layer=3)
+                ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{panel_top + ph // 2})\b1\fs{fsp}}}{label}", layer=4)
+                return
+            # odpočet jako v TikToku: tmavá pilulka – diamant, mm:ss, šipka ›
+            iw, gap, chw = round(18 * u), round(8 * u), round(9 * u)
+            tw = text_w("00:00", fsp, True)
+            pw = round(14 * u) + iw + gap + tw + gap + chw + round(14 * u)
+            x0, ym = cx - pw / 2, panel_top + ph / 2
+            ass.shape(s0, s1, x0, panel_top, rrect(pw, ph, ph / 2), "&H000000&", "&H70&", layer=3)
+            ix = x0 + round(14 * u)
+            ass.shape(s0, s1, ix, ym - iw * 0.42, diamond(iw), "&HFFFFFF&", layer=4)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(ix + iw + gap + tw / 2)},{round(ym)})\b1\fs{fsp}}}{label}", layer=4)
+            ass.shape(s0, s1, ix + iw + gap + tw + gap, ym - chw * 0.75, chevron(chw), "&HFFFFFF&", layer=4)
 
         end_at = min(x for x in (b["end_at"], b["finish"]) if x) if (b["end_at"] or b["finish"]) else None
         if b["end_at"]:
             t = b["start"]
             while t < end_at:
                 left = max(int(end_at - t + 0.999), 0)
-                pill(vt(t), vt(min(t + 1, end_at)), f"{left // 60:02d}:{left % 60:02d}")
+                pill(vt(t), vt(min(t + 1, end_at)), f"{left // 60:02d}:{left % 60:02d}", timer=True)
                 t += 1
         # odznaky v rozích oken: během duelu série výher („WIN x8“), po konci WIN xN / LOSE
         fsb, bdh = round(22 * u), round(32 * u)
         by2 = panel_top + round(10 * u) if cropped else panel_top + ph + round(8 * u)
 
-        def badge(s0: float, s1: float, side: int, label: str, col: str) -> None:
+        def badge(s0: float, s1: float, side: int, label: str, col: str, n: int | None = None) -> None:
+            """Odznak v rohu okna. n = série výher → TikTok styl „WIN x N“ (žluté kurzívou WIN, bílé x N)."""
             if s1 <= s0:
                 return
-            bwid = text_w(label, fsb, True) + round(24 * u)
+            fsn = round(fsb * 0.82)
+            if n is not None:
+                tail = f" x {n}"
+                inner = text_w("WIN", fsb, True) * 1.08 + text_w(tail, fsn, True)
+                text = (rf"{{\b1\i1\fs{fsb}\c{WIN_YELLOW}\3c&H1A4A80&\bord{max(1, round(1.2*u))}}}WIN"
+                        rf"{{\i0\fs{fsn}\c&HFFFFFF&\3c&H000000&\bord{max(1, round(0.8*u))}}}{tail}")
+            else:
+                inner = text_w(label, fsb, True)
+                text = rf"{{\b1\i1\fs{fsb}\c{col}}}{label}"
+            bwid = round(inner + 22 * u)
             xx = bx + round(10 * u) if side == 0 else bx + bw - round(10 * u) - bwid
-            ass.shape(s0, s1, xx, by2, rrect(bwid, bdh, bdh / 2), "&H202020&", "&H50&", layer=3, extra=r"\fad(200,200)")
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(xx + bwid / 2)},{by2 + bdh // 2})\b1\i1\fs{fsb}\c{col}\fad(200,200)}}{label}", 4)
+            ass.shape(s0, s1, xx, by2, rrect(bwid, bdh, bdh / 2), "&H000000&", "&H70&", layer=3, extra=r"\fad(200,200)")
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(xx + bwid / 2)},{by2 + bdh // 2})\fad(200,200)}}" + text, 4)
 
         def sides(d: dict) -> tuple[int, int]:
             if not d:
@@ -2708,9 +2776,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                     break
             streak = (k, 0)
         battle_end = b["finish"] or stop
-        for side in (0, 1):
-            if streak[side] > 0:
-                badge(vt(b["start"]), vt(battle_end), side, f"WIN x{streak[side]}", GOLD)
+        # 3. 12.: jako TikTok – odznak u obou stran i s nulou; soupeřovu sérii známe jen ze zprávy TikToku
+        for side in (0, 1) if b["combo"] else (0,):
+            badge(vt(b["start"]), vt(battle_end), side, "", GOLD, n=streak[side])
         if b["finish"]:
             pill(vt(b["finish"]), vt(stop), "Vítězné kolo")
             final = timeline[-1]
@@ -2735,8 +2803,10 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             after = sides(b["combo_end"]) if b["combo_end"] else (
                 (streak[0] + 1 if labels[0] == "WIN" else 0), (streak[1] + 1 if labels[1] == "WIN" else 0))
             for side, lab in enumerate(labels):
-                text = f"WIN x{after[side]}" if lab == "WIN" and after[side] > 1 else lab
-                badge(vt(b["finish"]), vt(stop), side, text, GOLD if lab == "WIN" else "&HDDDDDD&")
+                if lab == "WIN":
+                    badge(vt(b["finish"]), vt(stop), side, "", GOLD, n=max(after[side], 1))
+                else:
+                    badge(vt(b["finish"]), vt(stop), side, lab, "&HDDDDDD&")
             # velký nápis uprostřed na pár sekund (jako animace v aplikaci); oznámení uprostřed počkají
             ass.slots.append((vt(b["finish"]), vt(b["finish"]) + 3.0))
             big = "WIN" if labels[0] == "WIN" else ("DRAW" if labels[0] == "DRAW" else "LOSE")
