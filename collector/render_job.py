@@ -90,7 +90,8 @@ async def fill_from_db(job: dict) -> None:
     a celkový žebříček / rekord / top dárce přes veřejné funkce webu (publishable klíč, jen čtení)."""
     url = (os.getenv("SUPABASE_URL") or "").strip()
     key = (os.getenv("SUPABASE_PUBLISHABLE_KEY") or "").strip()
-    if not url or not key or (job.get("stream_id") and job.get("stats") and job.get("alltime")):
+    if not url or not key or (job.get("stream_id") and job.get("stats") and "day_no" in job["stats"]
+                              and job.get("alltime")):
         return
     store = tracker.Store(url, key)
     s, base = job["streamer"], job.get("base") or ""
@@ -106,6 +107,8 @@ async def fill_from_db(job: dict) -> None:
             job["alltime"] = await store.alltime_before(s, sid)
         if not job.get("stats"):
             job["stats"] = await store.overlay_stats(s, sid)
+        elif "day_no" not in job["stats"]:              # úloha uložená před 3. 12.: doplnit pořadí vysílání v den
+            job["stats"]["day_no"] = (await store.overlay_stats(s, sid)).get("day_no")
         if job.get("youtube") and not job.get("top"):
             job["top"], job["totals"] = await store.stream_top(s, sid)
     except Exception as ex:

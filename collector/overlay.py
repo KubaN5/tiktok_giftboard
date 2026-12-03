@@ -871,6 +871,7 @@ class Ass:
         self.avatars: dict = {}                          # user_id → fotka (PIL)
         self.gift_imgs: dict = {}                        # gift_id → obrázek daru (PIL)
         self.pics = Pics(geo.board, "pic") if geo.board else None   # profilovky v žebříčku vlevo
+        self.stamp: datetime | None = None              # začátek vysílání (datum v úvodu, kartě duelu, závěru)
         self.gb = None                                   # fotky a obrázky darů v bublinách (build_gifts)
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
         self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
@@ -2339,8 +2340,7 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{y0 + 82})\b1\fs16\c{P_MUTED}{fade}}}VS", 12)
         ass.shape(s0, s1, px + 24, y0 + 140, rect(pw - 48, 2), P_LINE, layer=11, extra=fade)
         # patička
-        no = (ass.stats or {}).get("stream_no")
-        foot = "Shopaholic Adel" + (f" · LIVE č. {no}" if no else "")
+        foot = " · ".join(x for x in ("Shopaholic Adel", live_label(ass, short=True)) if x)
         ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 30})\b1\fs16\fsp2\c{P_FAINT}{fade}}}{foot}", 11)
         if b.get("cut"):                                 # předčasný konec: vlastní řádek nad patičkou (nevejde se vedle)
             ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + ph - 54})\b1\fs16\fsp1\c{accent}{fade}}}"
@@ -2356,6 +2356,15 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         ass.pics.cut(windows)                            # profilovky žebříčku pod kartou schovat
 
 
+def live_label(ass: Ass, short: bool = False) -> str:
+    """„2. 12. 2026 · LIVE č. 2“ – datum a kolikáté vysílání toho dne (3. 12.: pořadí od začátku nikoho nezajímá).
+    short = datum bez roku (patička karty duelu)."""
+    st = ass.stamp
+    when = (f"{st.day}. {st.month}." + ("" if short else f" {st.year}")) if st else ""
+    no = (ass.stats or {}).get("day_no")
+    return " · ".join(x for x in (when, f"LIVE č. {no}" if no else "") if x)
+
+
 def build_intro(ass: Ass, stamp: datetime | None) -> None:
     """První díl: na začátku titulek přes video (název, Adél, datum)."""
     (rx, ry, rw, rh), _ = ass.geo.at(0.5)
@@ -2365,9 +2374,7 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
     # černý pruh přes celou šířku výstupu (i přes panely), dole stejný okraj jako nahoře (2. 12.)
     ass.shape(s0, s1, 0, cy - round(150 * u), rect(ass.geo.cw, round(360 * u)), "&H000000&", "&H58&", layer=12,
               extra=r"\fad(300,500)")
-    no = (ass.stats or {}).get("stream_no")
-    when = f"{stamp.day}. {stamp.month}. {stamp.year}" if stamp else ""
-    sub = " · ".join(x for x in (f"LIVE č. {no}" if no else "LIVE", when) if x)
+    sub = live_label(ass) or "LIVE"
     ass.add(s0, s1, "Big", rf"{{\an5\pos({cx},{cy - round(40 * u)})\fs{round(78*u)}\fad(300,500)"
                            rf"\fscx70\fscy70\t(0,350,\fscx100\fscy100)}}GALERIE HANBY", 13)
     ass.add(s0, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(30 * u)})\b1\fs{round(36*u)}\c{GOLD}\fad(400,500)}}"
@@ -2392,9 +2399,7 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H120F0F&", "&H00&", layer=20, extra=r"\fad(500,0)")
     cx = cw // 2
     ass.add(start, end, "Big", rf"{{\an5\pos({cx},120)\fs96\shad0\bord0\c&HFFFFFF&{fade(500)}}}GALERIE HANBY", 21)
-    when = f"{stamp.day}. {stamp.month}. {stamp.year}" if stamp else ""
-    no = (ass.stats or {}).get("stream_no")
-    sub = " · ".join(x for x in ("Shopaholic Adel", f"LIVE č. {no}" if no else "LIVE", when) if x)
+    sub = " · ".join(x for x in ("Shopaholic Adel", live_label(ass) or "LIVE") if x)
     ass.add(start, end, "Text", rf"{{\an5\pos({cx},196)\fs34\c&HAAAAAA&{fade(600)}}}{sub}", 21)
     ass.add(start, end, "Text", rf"{{\an5\pos({cx},282)\b1\fs30\c&HFFFFFF&{fade(700)}}}Top dárci vysílání", 21)
     top = sorted(ass.totals_final.values(), key=lambda d: (-d["coins"], d["first"]))[:3]
@@ -2866,6 +2871,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     streamer = next((e.get("streamer") for e in events if e.get("type") == "meta"), "") or ""
     ass = Ass(geo)
     ass.stats = stats or {}
+    ass.stamp = datetime.fromtimestamp(t0)
     ass.new_ids = {str(x) for x in ass.stats.get("new") or []}
     gifts = [e for e in events if e.get("type") == "gift"]
     ts = [e["t"] for e in events if isinstance(e.get("t"), (int, float))]

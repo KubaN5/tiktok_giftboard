@@ -247,6 +247,18 @@ def army_top(army, n: int = 3) -> list[dict]:
 # Supabase (PostgREST) úložiště
 # --------------------------------------------------------------------------
 
+
+def day_number(streams: list[dict], mine: dict | None) -> int | None:
+    """Kolikáté vysílání toho dne (místní čas Praha) to je – „LIVE č. 2“ v renderu (3. 12., místo pořadí od začátku)."""
+    if not mine or not mine.get("started_at"):
+        return None
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Prague")
+    day = lambda r: datetime.fromisoformat(str(r["started_at"]).replace("Z", "+00:00")).astimezone(tz).date()
+    d0 = day(mine)
+    return sum(1 for r in streams if r.get("started_at") and day(r) == d0
+               and r["started_at"] <= mine["started_at"]) or None
+
 class Store:
     """Zápisy do Supabase. Dary jdou přes frontu, takže výpadek sítě nic neztratí.
 
@@ -461,7 +473,7 @@ class Store:
                if total.get(str(r.get("user_id")), 0) - int(r.get("diamonds") or 0) <= 0]
         mine = next((r for r in streams if int(r.get("id") or 0) == int(stream_id)), None)
         no = sum(1 for r in streams if mine and r.get("started_at") <= mine.get("started_at")) or None
-        return {"record": record, "new": new, "stream_no": no}
+        return {"record": record, "new": new, "stream_no": no, "day_no": day_number(streams, mine)}
 
     def add_gift(self, row: dict) -> None:
         row.setdefault("ts", now_iso())
