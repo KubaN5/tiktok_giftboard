@@ -467,3 +467,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Rámeček (Jakubova volba D, 3. 12.): `thumbs.frame_live()` – tmavý okraj 2,2 % výšky s červenou linkou a štítek ● LIVE
   nahoře uprostřed (písmo Archivo Black, OFL, přibalené v `collector/fonts`). Kreslí se jen přes okraj, obraz se nezmenšuje.
   Při vysílání bez co-hostu (video na výšku přes celou výšku) štítek překryje horní okraj videa.
+  Karta TOP 3 (Jakubova volba 3. 12.): `thumbs.top3_card()` + `place_card()` – tmavě modrá karta se zlatým okrajem,
+  natočená o `CARD_ANGLE` 6°, vlevo přes panel žebříčku (`CARD_X/Y` v měřítku výšky 991, šířka `CARD_W` 28 % snímku);
+  medaile, profilovka, jméno a částka **jen v Kč** (žádné coiny – na miniatuře je i celková částka v Kč). Dárci = konečné
+  pořadí vysílání z overlaye (`thumbs.json` → `top`, posledního dílu), profilovky overlay uloží vedle videa jako
+  `<video>.av<N>.png` (sběrač je načte a smaže); bez fotky barevné kolečko s iniciálou. Písma Anton + Poppins Bold (OFL).

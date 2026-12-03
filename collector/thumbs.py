@@ -31,6 +31,12 @@ MIN_GAP = 20.0                     # s – dva kandidáti nesmí být skoro stej
 MAX_BYTES = 1_900_000              # YouTube bere miniatury do 2 MB
 FONT = Path(__file__).resolve().with_name("fonts") / "Anton-Regular.ttf"
 BADGE_FONT = Path(__file__).resolve().with_name("fonts") / "ArchivoBlack-Regular.ttf"
+NAME_FONT = Path(__file__).resolve().with_name("fonts") / "Poppins-Bold.ttf"
+# karta TOP 3 (Jakubova volba 3. 12.: tmavě modrá, zlatý okraj, natočená, vlevo přes žebříček, částky jen v Kč)
+CARD_BG, CARD_BORDER, CARD_HEAD, CARD_NAME = ((34, 38, 72), (14, 16, 34)), (255, 200, 40), (255, 214, 64), (255, 255, 255)
+MEDALS = [((255, 214, 64), (196, 140, 0)), ((226, 231, 240), (150, 160, 175)), ((240, 170, 110), (170, 95, 40))]
+AVATAR_COLORS = [(66, 133, 244), (219, 68, 55), (15, 157, 88), (171, 71, 188), (255, 112, 67), (0, 172, 193)]
+CARD_W, CARD_X, CARD_Y, CARD_ANGLE = 0.28, 272, 340, 6     # šířka (podíl šířky snímku), střed (měřítko výšky 991), °
 FRAME_BG, FRAME_RED = (18, 18, 24), (254, 44, 85)
 GOLD_TOP, GOLD_BOTTOM = (255, 241, 150), (255, 170, 20)
 # rozměry odladěné na snímku 1792×991 (Jakubova volba 3. 12.), pro jiné rozlišení se škálují podle výšky
@@ -139,6 +145,87 @@ def draw_amount(frame: Image.Image, text: str) -> Image.Image:
     return out
 
 
+def _circle(img: Image.Image, size: int) -> Image.Image:
+    img = img.convert("RGBA").resize((size, size), Image.LANCZOS)
+    m = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, size * 4 - 1, size * 4 - 1], fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(img, (0, 0), m.resize((size, size), Image.LANCZOS))
+    return out
+
+
+def _fit(d: ImageDraw.ImageDraw, text: str, path: Path, size: int, max_w: float) -> ImageFont.FreeTypeFont:
+    while size > 10:
+        f = ImageFont.truetype(str(path), size)
+        if d.textlength(text, font=f) <= max_w:
+            return f
+        size -= 2
+    return ImageFont.truetype(str(path), size)
+
+
+def top3_card(top: list[dict], width: int) -> Image.Image:
+    """Karta „TOP 3 DÁRCI“: medaile, profilovka (nebo kolečko s iniciálou), jméno a částka v Kč.
+    top = [{"who", "czk", "img" (PIL | None)}] – nejvýš 3."""
+    top = top[:3]
+    pad, head_h, row_h = round(width * 0.05), round(width * 0.17), round(width * 0.2)
+    h = pad + head_h + len(top) * row_h + pad // 2
+    card = Image.new("RGBA", (width, h), (0, 0, 0, 0))
+    r = round(width * 0.06)
+    m = Image.new("L", (width, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, width - 1, h - 1], radius=r, fill=255)
+    card.paste(_gradient(width, h, *CARD_BG).convert("RGBA"), (0, 0), m)
+    d = ImageDraw.Draw(card)
+    bw = max(4, round(width * 0.014))
+    d.rounded_rectangle([bw // 2, bw // 2, width - 1 - bw // 2, h - 1 - bw // 2], radius=r, outline=CARD_BORDER, width=bw)
+    d.text((width // 2, pad + head_h // 2), f"TOP {len(top)} DÁRCI" if len(top) > 1 else "TOP DÁRCE",
+           font=ImageFont.truetype(str(FONT), round(head_h * 0.78)), fill=CARD_HEAD, anchor="mm")
+    av, medal = round(row_h * 0.72), round(row_h * 0.42)
+    f_czk = ImageFont.truetype(str(FONT), round(row_h * 0.5))
+    for i, row in enumerate(top):
+        cy = pad + head_h + row_h * i + row_h // 2
+        x = pad
+        mm = Image.new("L", (medal, medal), 0)
+        ImageDraw.Draw(mm).ellipse([0, 0, medal - 1, medal - 1], fill=255)
+        card.paste(_gradient(medal, medal, *MEDALS[i]).convert("RGBA"), (x, cy - medal // 2), mm)
+        d.text((x + medal // 2, cy), str(i + 1), font=ImageFont.truetype(str(FONT), round(medal * 0.72)),
+               fill=(40, 25, 0), anchor="mm")
+        x += medal + round(width * 0.025)
+        ring = Image.new("RGBA", (av + 6, av + 6), (0, 0, 0, 0))
+        ImageDraw.Draw(ring).ellipse([0, 0, av + 5, av + 5], fill=MEDALS[i][0])
+        card.alpha_composite(ring, (x - 3, cy - av // 2 - 3))
+        if row.get("img") is not None:
+            card.alpha_composite(_circle(row["img"], av), (x, cy - av // 2))
+        else:                                            # bez fotky: barevné kolečko s iniciálou (jako v overlayi)
+            col = AVATAR_COLORS[sum(map(ord, str(row.get("who") or "?"))) % len(AVATAR_COLORS)]
+            d.ellipse([x, cy - av // 2, x + av - 1, cy + av // 2], fill=col)
+            d.text((x + av // 2, cy), (str(row.get("who") or "?").strip()[:1] or "?").upper(),
+                   font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
+        x += av + round(width * 0.03)
+        czk = f"{int(row.get('czk') or 0):,} Kč".replace(",", " ")
+        right = width - pad
+        d.text((right, cy), czk, font=f_czk, fill=CARD_HEAD, anchor="rm")
+        name = str(row.get("who") or "")
+        fn = _fit(d, name, NAME_FONT, round(row_h * 0.3), right - d.textlength(czk, font=f_czk) - x - round(width * 0.06))
+        d.text((x, cy), name, font=fn, fill=CARD_NAME, anchor="lm")
+    return card
+
+
+def place_card(img: Image.Image, card: Image.Image) -> Image.Image:
+    """Kartu natočí a se stínem položí vlevo přes panel žebříčku."""
+    out = img.convert("RGBA")
+    w, h = out.size
+    k = h / REF_H
+    rot = card.rotate(CARD_ANGLE, resample=Image.BICUBIC, expand=True)
+    sh = Image.new("RGBA", rot.size, (0, 0, 0, 0))
+    sh.putalpha(rot.split()[3].point(lambda v: round(v * 0.6)))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(round(w * 0.008), 1)))
+    off = max(round(w * 0.006), 1)
+    x, y = round(CARD_X * k - rot.width / 2), round(CARD_Y * k - rot.height / 2)
+    out.alpha_composite(sh, (x + off, y + off * 2))
+    out.alpha_composite(rot, (x, y))
+    return out
+
+
 def frame_live(img: Image.Image) -> Image.Image:
     """Rámeček (Jakubova volba D, 3. 12.): tmavý okraj s červenou linkou a štítek ● LIVE nahoře uprostřed.
     Kreslí se jen na okraj snímku – obraz se nezmenšuje."""
@@ -174,8 +261,11 @@ def save_jpg(img: Image.Image, dest: Path) -> Path:
 
 
 def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Path,
-         duration: float | None = None, count: int = COUNT, span: tuple[float, float] | None = None) -> list[Path]:
-    """Vyrobí kandidáty <video>_miniatura_N.jpg do out_dir; vrací seznam souborů (prázdný = nic)."""
+         duration: float | None = None, count: int = COUNT, span: tuple[float, float] | None = None,
+         top: list[dict] | None = None) -> list[Path]:
+    """Vyrobí kandidáty <video>_miniatura_N.jpg do out_dir; vrací seznam souborů (prázdný = nic).
+    top = top dárci vysílání [{"who", "czk", "img"}] → karta TOP 3 vlevo (bez dárců se karta nedělá)."""
+    card = top3_card(top, 100) if top else None             # jen kontrola, že jde nakreslit (velikost až podle snímku)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = video.stem
     done: list[Path] = []
@@ -183,7 +273,10 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
         frame = grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
-        done.append(save_jpg(frame_live(draw_amount(frame, amount)), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
+        img = draw_amount(frame, amount)
+        if card is not None:
+            img = place_card(img, top3_card(top, round(CARD_W * frame.width)))
+        done.append(save_jpg(frame_live(img), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
     return done
 
 
@@ -210,8 +303,14 @@ def main() -> None:
     side = a.moments or a.video.with_suffix(".thumbs.json")
     info = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
     amount = a.kc if "kč" in a.kc.lower() else f"{a.kc} Kč"
+    rate = float(info.get("czk_per_coin") or 0.005 * 22.35)
+    top = []
+    for row in (info.get("top") or [])[:3]:
+        av = side.with_name(row["av"]) if row.get("av") else None
+        top.append({"who": row.get("who"), "czk": round(int(row.get("coins") or 0) * rate),
+                    "img": Image.open(av).convert("RGBA") if av and av.exists() else None})
     files = make(a.ffmpeg, a.video, info.get("moments") or [], amount, a.out or a.video.parent / "_miniatury",
-                 _duration(a.ffmpeg, a.video), a.count, info.get("span"))
+                 _duration(a.ffmpeg, a.video), a.count, info.get("span"), top)
     if not files:
         sys.exit("Žádný snímek se nepodařilo vytáhnout.")
     for f in files:

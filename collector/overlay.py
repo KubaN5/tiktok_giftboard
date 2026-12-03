@@ -3104,8 +3104,20 @@ def main() -> None:
     if a.frame is None and not a.short and ass.chapters:  # kapitoly pro popis na YouTube (sběrač je přečte)
         out.with_suffix(".chapters.json").write_text(json.dumps(ass.chapters, ensure_ascii=False), encoding="utf-8")
     if a.frame is None and not a.short:                  # momenty pro miniaturu + přepočet na Kč (sběrač je přečte)
+        top = []                                         # top dárci vysílání (karta TOP 3 na miniatuře) + profilovky
+        for i, d in enumerate(sorted(ass.totals_final.values(), key=lambda d: (-d["coins"], d["first"]))[:10]):
+            row = {"key": d["key"], "who": d["who"], "coins": int(d["coins"])}
+            photo = ass.avatars.get(str(d["key"]))
+            if photo is not None:
+                try:
+                    av = out.with_name(f"{out.stem}.av{i}.png")
+                    photo.convert("RGBA").save(av)
+                    row["av"] = av.name
+                except Exception as ex:
+                    print("profilovka pro miniaturu:", ex)
+            top.append(row)
         out.with_suffix(".thumbs.json").write_text(json.dumps({
-            "moments": ass.thumbs, "span": ass.span, "czk_per_coin": USD_PER_COIN * CZK_PER_USD,
+            "moments": ass.thumbs, "span": ass.span, "czk_per_coin": USD_PER_COIN * CZK_PER_USD, "top": top,
             "coins": sum(int(d.get("coins") or 0) for d in ass.totals_final.values())}, ensure_ascii=False),
             encoding="utf-8")
     print("Hotovo:", out)
