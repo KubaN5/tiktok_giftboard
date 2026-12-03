@@ -1410,7 +1410,8 @@ ALERT_FS = 84
 
 
 DELETED_NOTE = "smazáno"   # štítek u komentáře, který během vysílání zmizel (2. 12.)
-MUTED_NOTE = "ztlumen/a"   # divák ztlumený / zablokovaný (TikTok smaže všechny jeho komentáře); 3. 12.: dřív „umlčen/a“
+MUTED_NOTE = "ztlumeno"    # divák ztlumený / zablokovaný (TikTok smaže všechny jeho komentáře); 3. 12.: dřív „umlčen/a“
+                           # (lomítko v malém štítku splývalo)
 
 
 def mark_deleted(events: list[dict]) -> int:
@@ -1874,7 +1875,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             y -= gap
 
     # 3. 12.: „Smazané komentáře“ – jakmile se smazaných nasbírá na celou obrazovku panelu, feed se na DEL_SHOW s přepne
-    # a ukáže je (přeškrtnuté, SMAZÁNO / ZTLUMEN/A); další přepnutí nejdřív za DEL_GAP s. Ztlumení smaže všechny komentáře
+    # a ukáže je (přeškrtnuté, SMAZÁNO / ZTLUMENO); další přepnutí nejdřív za DEL_GAP s. Ztlumení smaže všechny komentáře
     # diváka naráz → od ztlumeného jen jeho poslední komentář (nejspíš důvod ztlumení), každý divák jen jednou
     f_head = rich_font(26, True)
     head_h = 52
