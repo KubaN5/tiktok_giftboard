@@ -996,6 +996,15 @@ async function loadVideos(s) {
       if (/#shorts\b/i.test(v.title || "")) continue;       // Shorts (krátké klipy z vysílání) se tu nezobrazují, jen hlavní záznam
       (videos[v.stream_id] ||= []).push(v);
     }
+    // 3. 12.: video smazané a nahrané znovu zůstává v databázi → u stejného dílu jen nejnovější (dřív „Díl 1, Díl 1“)
+    for (const id of Object.keys(videos)) {
+      const best = {};
+      for (const v of videos[id]) {
+        const p = v.part || 1, cur = best[p];
+        if (!cur || new Date(v.published_at || 0) > new Date(cur.published_at || 0)) best[p] = v;
+      }
+      videos[id] = Object.values(best).sort((a, b) => (a.part || 1) - (b.part || 1));
+    }
     videosAt = Date.now(); videosFor = s;
   } catch (e) { console.warn(e); }
 }
