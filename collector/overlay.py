@@ -2180,8 +2180,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             put(vt(d["finish"]), forever, mid, res, 14, 3)
         for t, coins in big:
             size = 20 if coins < 1000 else 24
-            put(early, vt(t), t, "🎁", size, 2, 0.55)
-            put(vt(t), forever, t, "🎁", size, 2)
+            put(early, vt(t), t, "🎁", size, 4, 0.55)       # 3. 12.: dárky přes ikonky duelu (z 4 > 3)
+            put(vt(t), forever, t, "🎁", size, 4)
     except Exception as ex:                              # bez písma s emoji: zlaté tečky (titulky)
         print(f"Ikonky na časové ose nejdou ({type(ex).__name__}: {ex}) – kreslím tečky.")
         ass.tl = None
