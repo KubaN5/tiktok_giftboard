@@ -464,3 +464,6 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   Telegram (`Telegram.send_photos`, `notify_photos`; render_job pošle album až po nahrání a po zprávě o videu).
   `YOUTUBE_THUMBS=0` vypne. Ručně pro starší video: `python thumbs.py video_overlay.mp4 --kc 179`.
   Otestováno: skutečný overlay.py na syntetickém videu, celé `render_overlays` s falešným store, Telegram přes MockTransport.
+  Rámeček (Jakubova volba D, 3. 12.): `thumbs.frame_live()` – tmavý okraj 2,2 % výšky s červenou linkou a štítek ● LIVE
+  nahoře uprostřed (písmo Archivo Black, OFL, přibalené v `collector/fonts`). Kreslí se jen přes okraj, obraz se nezmenšuje.
+  Při vysílání bez co-hostu (video na výšku přes celou výšku) štítek překryje horní okraj videa.

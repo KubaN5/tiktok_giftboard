@@ -1,7 +1,8 @@
 """Kandidáti na miniaturu YouTube (3. 12. 2026).
 
 Z hotového videa s overlayem vytáhne snímky z nejlepších momentů vysílání a do každého vepíše velkou zlatou
-částku vysílání v Kč (dole uprostřed, jako miniatura, kterou Jakub vybral). Snímek se jinak nemění – žádný ořez,
+částku vysílání v Kč (dole uprostřed, jako miniatura, kterou Jakub vybral) a kolem rámeček se štítkem ● LIVE
+(varianta D). Snímek se jinak nemění – žádný ořez,
 přiblížení ani ztmavení.
 
 Momenty zapisuje overlay.py do <video>.thumbs.json (čas ve videu s overlayem):
@@ -29,6 +30,8 @@ COUNT = 4
 MIN_GAP = 20.0                     # s – dva kandidáti nesmí být skoro stejný záběr
 MAX_BYTES = 1_900_000              # YouTube bere miniatury do 2 MB
 FONT = Path(__file__).resolve().with_name("fonts") / "Anton-Regular.ttf"
+BADGE_FONT = Path(__file__).resolve().with_name("fonts") / "ArchivoBlack-Regular.ttf"
+FRAME_BG, FRAME_RED = (18, 18, 24), (254, 44, 85)
 GOLD_TOP, GOLD_BOTTOM = (255, 241, 150), (255, 170, 20)
 # rozměry odladěné na snímku 1792×991 (Jakubova volba 3. 12.), pro jiné rozlišení se škálují podle výšky
 REF_H, FONT_PX, STROKE, CENTER_Y = 991, 215, 12, 838
@@ -136,6 +139,29 @@ def draw_amount(frame: Image.Image, text: str) -> Image.Image:
     return out
 
 
+def frame_live(img: Image.Image) -> Image.Image:
+    """Rámeček (Jakubova volba D, 3. 12.): tmavý okraj s červenou linkou a štítek ● LIVE nahoře uprostřed.
+    Kreslí se jen na okraj snímku – obraz se nezmenšuje."""
+    out = img.convert("RGBA")
+    w, h = out.size
+    t = round(h * 0.022)
+    ring = Image.new("L", (w, h), 255)
+    ImageDraw.Draw(ring).rectangle([t, t, w - 1 - t, h - 1 - t], fill=0)
+    out.paste(Image.new("RGBA", (w, h), FRAME_BG + (255,)), (0, 0), ring)
+    d = ImageDraw.Draw(out)
+    d.rectangle([t, t, w - 1 - t, h - 1 - t], outline=FRAME_RED, width=max(3, round(h * 0.006)))
+    font = ImageFont.truetype(str(BADGE_FONT), max(round(h * 0.045), 10))
+    l, tp, r, b = d.textbbox((0, 0), "LIVE", font=font)
+    dot, px, py = round(h * 0.022), round(h * 0.03), round(h * 0.022)
+    bw, bh = (r - l) + dot + px * 3, (b - tp) + py * 2
+    x0, y0 = round((w - bw) / 2), round(h * 0.045)
+    d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=round(bh * 0.25), fill=FRAME_RED)
+    cy = y0 + bh // 2
+    d.ellipse([x0 + px, cy - dot // 2, x0 + px + dot, cy + dot // 2], fill="white")
+    d.text((x0 + px * 2 + dot - l, y0 + py - tp), "LIVE", font=font, fill="white")
+    return out
+
+
 def save_jpg(img: Image.Image, dest: Path) -> Path:
     rgb = img.convert("RGB")
     for q in (92, 88, 82, 75, 65):
@@ -157,7 +183,7 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
         frame = grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
-        done.append(save_jpg(draw_amount(frame, amount), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
+        done.append(save_jpg(frame_live(draw_amount(frame, amount)), out_dir / f"{stem}_miniatura_{len(done) + 1}.jpg"))
     return done
 
 
