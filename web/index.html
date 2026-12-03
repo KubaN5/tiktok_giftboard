@@ -582,7 +582,8 @@ function renderCoverage(streams) {
   if (id) {
     const c = coverage.find(x => x.stream_id === id);
     box.innerHTML = c ? covRow(c) : '<div class="gaps">Pro tohle vysílání nejsou údaje o sběru.</div>';
-    if (c && c.missing_seconds && !FILLED[id]) {        // doplněný výpadek: jen v detailu dole, bez banneru (2. 12.)
+    if (c && c.missing_seconds) {                       // 3. 12.: u vybraného vysílání banner vždy (i u doplněného výpadku);
+                                                        // v přehledech za období se doplněné výpadky dál neukazují
       note.innerHTML = `⚠️ V tomhle vysílání sběrač nesbíral ${dur(c.missing_seconds)}: ${c.gaps.map(gapText).join(", ")}. `
         + (FILLED[id] ? `Dary z té doby jsou doplněné ručně (${FILLED[id]}).` : "Dary z té doby v žebříčku chybí.");
       note.classList.add("show");
