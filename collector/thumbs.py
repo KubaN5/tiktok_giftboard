@@ -165,6 +165,12 @@ def _fit(d: ImageDraw.ImageDraw, text: str, path: Path, size: int, max_w: float)
     return ImageFont.truetype(str(path), size)
 
 
+def initial(name: str) -> str:
+    """Písmeno do kolečka: první písmeno / číslice jména („_llu.cy_“ → L, ne „_“)."""
+    m = re.search(r"[^\W_]", str(name or ""))
+    return (m.group(0) if m else "?").upper()
+
+
 def card_colors(names: list[str]) -> list[tuple]:
     """Barvy koleček v jedné kartě: podle jména (stejný divák = stejná barva), ale v kartě se neopakují
     (dvě modrá kolečka pod sebou nevypadají dobře – Jakub 3. 12.)."""
@@ -216,7 +222,7 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
             card.alpha_composite(_circle(row["img"], av), (x, cy - av // 2))
         else:                                            # bez fotky: barevné kolečko s iniciálou (jako v overlayi)
             d.ellipse([x, cy - av // 2, x + av - 1, cy + av // 2], fill=colors[i])
-            d.text((x + av // 2, cy), (str(row.get("who") or "?").strip()[:1] or "?").upper(),
+            d.text((x + av // 2, cy), initial(row.get("who")),
                    font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
         x += av + round(width * 0.03)
         czk = f"{int(row.get('czk') or 0):,} Kč".replace(",", " ")
@@ -245,7 +251,9 @@ def _plain(text: str) -> str:
 
 def pick_muted(muted: list[dict], n: int = MUTE_ROWS) -> list[dict]:
     """Nejvýš n ztlumených s nejvýmluvnějším komentářem (delší text, ale ne román), v pořadí podle času."""
-    rows = [{**m, "who": _plain(m.get("who")) or "?", "text": _plain(m.get("text"))} for m in muted]
+    rows = [{**m, "who": _plain(m.get("who")) or "?", "text": re.sub(r"\[[a-z_]+\]", "", _plain(m.get("text"))).strip()}
+            for m in muted]                              # [rockyserious] = kód emoji TikToku pryč
+    rows = [m for m in rows if re.search(r"\w", m["who"])] or rows   # bez jména (jen „?“) radši ne
     rows = [m for m in rows if len(m["text"]) >= 3] or rows
 
     def spam(text: str) -> bool:                         # „Hus Hus Hus Hus…“ – pořád stejné slovo není výmluvné
@@ -340,7 +348,7 @@ def muted_card(muted: list[dict], width: int, height: int | None = None) -> Imag
             card.alpha_composite(_circle(m["img"], av), (pad, top))
         else:
             d.ellipse([pad, top, pad + av - 1, top + av - 1], fill=col)
-            d.text((pad + av // 2, top + av // 2), (m["who"][:1] or "?").upper(),
+            d.text((pad + av // 2, top + av // 2), initial(m["who"]),
                    font=ImageFont.truetype(str(NAME_FONT), round(av * 0.45)), fill="white", anchor="mm")
         fn = _fit(d, m["who"], NAME_FONT, f_name.size, max_w)
         d.text((tx, top + nh // 2), m["who"], font=fn, fill=CARD_NAME, anchor="lm")
