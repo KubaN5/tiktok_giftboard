@@ -452,15 +452,14 @@ def fetch_anims(found: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
-def anim_place(ass, start: float, cfg: dict) -> tuple[int, int, int, int]:
-    """Kam animaci: v duelu / co-hostu jen přes Adélino okno (levá polovina výřezu – na TikToku ji vidí u ní),
-    jinak přes celé video. Celá animace se vejde, dole zarovnaná, vodorovně na střed okna."""
+def anim_place(ass, start: float, cfg: dict) -> tuple[int, int, int, int, int]:
+    """Kam animaci (4. 12., Jakub): na šířku celého obrazu – v duelu přes obě okna jako na TikToku, mimo duel přes
+    celé video; dole zarovnaná. Když je vyšší než obraz (široké okno duelu), shora se ořízne → (x, y, š, v, vidět_v)."""
     (rx, ry, rw, rh), cropped = ass.geo.at(start)
-    if cropped:
-        rw = rw // 2
-    k = min(rw / cfg["w"], rh / cfg["h"])
-    dw, dh = even(cfg["w"] * k), even(cfg["h"] * k)
-    return rx + (rw - dw) // 2, ry + rh - dh, dw, dh
+    k = rw / cfg["w"]
+    dw, dh = even(rw), even(cfg["h"] * k)
+    vis = min(dh, even(rh))
+    return rx, ry + rh - vis, dw, dh, vis
 
 
 def fetch_images(kind: str, keys: list[str]) -> dict:
@@ -2267,7 +2266,7 @@ def build_epic_gift(ass: Ass, m: dict, start: float, end: float, gimg, photo, an
     cy = round(ry + rh * 0.37)                           # střed obrázku
     fade = r"\fad(250,450)"
     if anim is not None:                                 # 3. 12.: originální animace TikToku místo vlastní záře
-        x, y, dw, dh = anim_place(ass, start, anim["cfg"])
+        x, y, dw, dh, _vis = anim_place(ass, start, anim["cfg"])
         ass.anim_spans.append((anim["mp4"], anim["cfg"], start, start + anim["dur"], x, y, dw, dh))
         epic_text(ass, m, start, end, cx, cy + round(gs * 0.40), photo, fade, t_text=0.6)
         return
@@ -2386,8 +2385,8 @@ def build_center(ass: Ass, video_end: float) -> None:
             s0 = m["t"]                                  # oznámení uprostřed (kdo poslal = zlatý řádek v chatu)
             if s0 > video_end:
                 continue
-            x, y, dw, dh = anim_place(ass, s0, anim["cfg"])
-            ass.anim_spans.append((anim["mp4"], anim["cfg"], s0, s0 + anim["dur"], x, y, dw, dh))
+            x, y, dw, dh, vis = anim_place(ass, s0, anim["cfg"])
+            ass.anim_spans.append((anim["mp4"], {**anim["cfg"], "vis": vis}, s0, s0 + anim["dur"], x, y, dw, dh))
             ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
             ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
                                  f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
@@ -3470,7 +3469,9 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
             parts.append(f"[ar{j}]crop={r_[2]}:{r_[3]}:{r_[0]}:{r_[1]},format=yuv420p[ac{j}]")
             parts.append(f"[aa{j}]crop={a_[2]}:{a_[3]}:{a_[0]}:{a_[1]},format=gray[am{j}]")
             sw, sh = L["scale"]
-            parts.append(f"[ac{j}][am{j}]alphamerge,scale={sw}:{sh},format=rgba[l{j}]")
+            vis = int(c.get("vis") or sh)                  # vyšší než obraz → vidět jen spodní část
+            tail = f",crop={sw}:{vis}:0:{sh - vis}" if vis < sh else ""
+            parts.append(f"[ac{j}][am{j}]alphamerge,scale={sw}:{sh}{tail},format=rgba[l{j}]")
             src = f"[l{j}]"
         elif L.get("scale"):
             rr = L.get("radius", 0)
