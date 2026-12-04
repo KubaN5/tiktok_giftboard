@@ -458,8 +458,10 @@ def anim_place(ass, start: float, cfg: dict) -> tuple[int, int, int, int, int]:
     (rx, ry, rw, rh), cropped = ass.geo.at(start)
     k = rw / cfg["w"]
     dw, dh = even(rw), even(cfg["h"] * k)
-    vis = min(dh, even(rh))
-    return rx, ry + rh - vis, dw, dh, vis
+    # 4. 12. (Jakub): v duelu dole až u spodku snímku jako na mobilu (smí přečnívat pod okna), mimo duel spodek videa
+    bottom = ass.geo.ch if cropped else ry + rh
+    vis = min(dh, even(bottom - ry))
+    return rx, bottom - vis, dw, dh, vis
 
 
 def fetch_images(kind: str, keys: list[str]) -> dict:
