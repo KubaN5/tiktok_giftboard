@@ -417,7 +417,7 @@
     <ul id="news-list"></ul>
     <button type="button" id="news-more" class="news-more" hidden></button>
   </section>
-  <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = coiny, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/coin, aktuální kurz) – před daní a poplatky.</p>
+  <footer><p>Obnovuje se každých 10 s. Sběrač je offline, když se 2 min neozval. <i class="coin" aria-hidden="true"></i> = coiny, cena darů, kterou zaplatili diváci (růže = 1). Kč = odhad, kolik z toho dostane tvůrce (~polovina, 0,005 USD/coin, kurz ECB z pracovního dne před vysíláním – po zapsání se nemění) – před daní a poplatky.</p>
     <p class="meta">Data sbíráme od <b>24. 11. 2026</b><br>Kontakt: <a id="mail" href="#">e-mail</a><br>YouTube: <a href="https://www.youtube.com/@Galeriehanby" target="_blank" rel="noopener noreferrer">@Galeriehanby</a><span id="ver"></span></p></footer>
 </main>
 <dialog class="dd" id="dd" aria-label="Detail dárce"><div class="dd-in"><button class="dd-x" id="dd-x" type="button" aria-label="Zavřít">✕</button><div id="dd-body"></div></div></dialog>
@@ -433,11 +433,34 @@ const fmt = n => Number(n || 0).toLocaleString("cs-CZ");
 // Odhad výdělku tvůrce: ~0,005 USD za minci (TikTok si nechá zhruba polovinu ceny daru).
 // Neoficiální průměr – u darů z iPhonu je skutečnost nižší; nezahrnuje daně a podíl agentury.
 const USD_PER_COIN = 0.005;
-let czkPerUsd = 22.35;   // záložní kurz (23. 11. 2026); aktuální se načte níže
-fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=CZK")
-  .then(r => r.ok ? r.json() : null).then(j => { if (j?.rates?.CZK) czkPerUsd = j.rates.CZK; }).catch(() => {});
+// 4. 12. (Jakub): částka v Kč se po zapsání nemá měnit → každé vysílání má pevný kurz ECB z posledního pracovního dne
+// PŘED dnem vysílání (stejně počítá overlay/miniatury). Souhrny přes víc vysílání = vážený průměr kurzů (součet sedí).
+const RATE_FALLBACK = 22.35;   // záložní kurz (23. 11. 2026), než se načtou kurzy ECB
+let fx = {}, fxDays = [], viewRate = RATE_FALLBACK, allRate = RATE_FALLBACK;
+fetch("https://api.frankfurter.dev/v1/2026-11-01..?base=USD&symbols=CZK")
+  .then(r => r.ok ? r.json() : null).then(j => {
+    if (!j?.rates) return;
+    fx = Object.fromEntries(Object.entries(j.rates).map(([d, v]) => [d, v.CZK]).filter(([, v]) => v));
+    fxDays = Object.keys(fx).sort();
+    if (typeof refresh === "function") refresh();
+  }).catch(() => {});
+const pragueDay = t => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Prague" });   // YYYY-MM-DD
+function rateOn(t) {                 // t = začátek vysílání / čas daru / den „YYYY-MM-DD“
+  if (!t || !fxDays.length) return RATE_FALLBACK;
+  const d = new Date((/^\d{4}-\d{2}-\d{2}$/.test(t) ? t : pragueDay(t)) + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() - 1);
+  const key = d.toISOString().slice(0, 10);
+  let r = fx[fxDays[0]];
+  for (const k of fxDays) { if (k <= key) r = fx[k]; else break; }
+  return r;
+}
+function mixRate(list) {             // vážený průměr kurzů vysílání podle coinů
+  let c = 0, k = 0;
+  for (const x of list) { const d = Number(x.diamonds) || 0; c += d; k += d * rateOn(x.started_at); }
+  return c ? k / c : (list.length ? rateOn(list[0].started_at) : RATE_FALLBACK);
+}
 const coinsWord = n => { n = Math.abs(Math.round(Number(n || 0))); return n === 1 ? "coin" : (n >= 2 && n <= 4) ? "coiny" : "coinů"; };   // dřív „mince“
-const czk = coins => Math.round(Number(coins || 0) * USD_PER_COIN * czkPerUsd).toLocaleString("cs-CZ") + " Kč";
+const czk = (coins, rate = viewRate) => Math.round(Number(coins || 0) * USD_PER_COIN * rate).toLocaleString("cs-CZ") + " Kč";
 const ts = t => new Date(t).getTime() / 1000;
 const ago = t => {
   if (!t) return "";
@@ -505,7 +528,7 @@ async function loadStreams() {
     const m = new Date(x.started_at).toLocaleDateString("cs-CZ", { month:"long", year:"numeric" });
     if (!groups.length || groups[groups.length - 1][0] !== m) groups.push([m, []]);
     const d = new Date(x.started_at).toLocaleString("cs-CZ", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
-    groups[groups.length - 1][1].push(`<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} ${coinsWord(x.diamonds)} ≈ ${czk(x.diamonds)}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`);
+    groups[groups.length - 1][1].push(`<option value="${x.id}">${d}${x.ended_at ? "" : " 🔴"} · ${fmt(x.diamonds)} ${coinsWord(x.diamonds)} ≈ ${czk(x.diamonds, rateOn(x.started_at))}${missing[x.id] ? " ⚠️" : ""}${videos[x.id] ? " ▶" : ""}</option>`);
   }
   const optHtml = '<option value="">— konkrétní vysílání —</option>' + groups.map(([m, o]) =>
     `<optgroup label="${esc(m.charAt(0).toUpperCase() + m.slice(1))}">${o.join("")}</optgroup>`).join("");
@@ -812,7 +835,7 @@ function donorHtml(d) {
       ${d.nickname && d.nickname !== name ? `<div class="sub">${esc(d.nickname)}</div>` : ""}
       <div class="place">${d.rank <= 3 ? tt(d.rank) : ""}${fmt(d.rank)}. místo celkem <span class="sub">z ${fmt(d.donors)} dárců</span></div></div></div>
     <div class="dd-st">
-      <div><small><i class="coin" aria-hidden="true"></i> Coinů</small><b>${fmt(d.diamonds)}</b><small>≈ ${czk(d.diamonds)}</small></div>
+      <div><small><i class="coin" aria-hidden="true"></i> Coinů</small><b>${fmt(d.diamonds)}</b><small>≈ ${czk(d.diamonds, allRate)}</small></div>
       <div><small>Darů</small><b>${fmt(d.gifts)}</b></div>
       <div><small>Vysílání</small><b>${fmt(d.streams)}</b></div>
       <div><small>Průměr na LIVE</small><b>${fmt(avg)}</b></div></div>
@@ -970,19 +993,19 @@ async function loadShame(s) {
 }
 function shameTiles(h) {
   const who = p => p ? `<div class="p">${avS(avUrl(p.user_id, p.avatar_ver), p.unique_id || p.nickname)}<span>@${esc(p.unique_id || p.user_id)}</span></div>` : "";
-  const coins = v => `<i class="coin" aria-hidden="true"></i>${fmt(v)}<span class="kc">≈ ${czk(v)}</span>`;
+  const coins = (v, t) => `<i class="coin" aria-hidden="true"></i>${fmt(v)}<span class="kc">≈ ${czk(v, t ? rateOn(t) : allRate)}</span>`;
   const tile = (ic, title, value, desc, p, extra = "") =>
     `<div class="ho" data-ic="${ic}"${p ? ` data-uid="${esc(p.user_id)}"` : ""}><small>${title}</small><b class="v">${value}</b><div class="d">${desc}</div>${who(p)}${extra}</div>`;
   const t = [];
   const g = h.biggest_gift, c = h.longest_combo, sp = h.big_spender, bs = h.best_stream, bd = h.best_day, md = h.most_donors, l = h.loyal, db = h.debut;
-  if (g) t.push(tile("💸", "Nejdražší ulet", coins(g.diamonds), `${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""} · ${dayTxt(g.ts)}`, g.who, `<span class="gim">${giftImg(g)}</span>`));
-  if (sp) t.push(tile("🛍️", "Největší nákupní horečka", coins(sp.diamonds), `za jedno vysílání · ${dayTxt(sp.started_at)}`, sp));
+  if (g) t.push(tile("💸", "Nejdražší ulet", coins(g.diamonds, g.ts), `${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""} · ${dayTxt(g.ts)}`, g.who, `<span class="gim">${giftImg(g)}</span>`));
+  if (sp) t.push(tile("🛍️", "Největší nákupní horečka", coins(sp.diamonds, sp.started_at), `za jedno vysílání · ${dayTxt(sp.started_at)}`, sp));
   if (c && c.count > 1) t.push(tile("🔁", "Nejdelší série", "×" + fmt(c.count), `${esc(c.gift_name || "dar")} v kuse · ${dayTxt(c.ts)}`, c.who, `<span class="gim">${giftImg(c)}</span>`));
-  if (bs) t.push(tile("🔥", "Nejšílenější LIVE", coins(bs.diamonds), `${dayTime(bs.started_at)} · ${fmt(bs.donors)} dárců · nejvíc:`, bs.top));
-  if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
-  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} ${coinsWord(md.diamonds)}</span> <span class="nw">≈ ${czk(md.diamonds)}</span>`, null));
-  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} ${coinsWord(l.diamonds)}</span> <span class="nw">≈ ${czk(l.diamonds)}</span>`, l));
-  if (db) t.push(tile("🐣", "Nejlepší debut", coins(db.diamonds), `hned v prvním vysílání s darem · ${dayTxt(db.started_at)}`, db));
+  if (bs) t.push(tile("🔥", "Nejšílenější LIVE", coins(bs.diamonds, bs.started_at), `${dayTime(bs.started_at)} · ${fmt(bs.donors)} dárců · nejvíc:`, bs.top));
+  if (bd) t.push(tile("📅", "Rekordní den", coins(bd.diamonds, bd.day), `${czDay(bd.day)} ${bd.day.slice(0, 4)} · ${fmt(bd.donors)} dárců`, null));
+  if (md) t.push(tile("👥", "Nejvíc dárců naráz", fmt(md.donors), `${dayTime(md.started_at)} · <span class="nw">${fmt(md.diamonds)} ${coinsWord(md.diamonds)}</span> <span class="nw">≈ ${czk(md.diamonds, rateOn(md.started_at))}</span>`, null));
+  if (l) t.push(tile("🫶", "Nejvěrnější sponzor", `${fmt(l.streams)} z ${fmt(h.streams)}`, `vysílání s darem · celkem <span class="nw">${fmt(l.diamonds)} ${coinsWord(l.diamonds)}</span> <span class="nw">≈ ${czk(l.diamonds, allRate)}</span>`, l));
+  if (db) t.push(tile("🐣", "Nejlepší debut", coins(db.diamonds, db.started_at), `hned v prvním vysílání s darem · ${dayTxt(db.started_at)}`, db));
   return t.join("");
 }
 
@@ -1127,20 +1150,23 @@ async function refresh() {
       const before = (v, key) => v == null ? v : v - hid.filter(h => h[key] != null && Number(h[key]) < Number(v)).length;
       rows = rows.filter(r => !HIDDEN_ROW(r.user_id)).map(r => ({ ...r, rank: before(r.rank, "rank"), prev_rank: before(r.prev_rank, "prev_rank") }));
     }
+    const since = periodSince(), until = periodUntil();   // vysílání, která do období aspoň zčásti zasahují
+    const inView = streamId ? streams.filter(x => String(x.id) === String(streamId))
+      : period === "last" ? streams.slice(0, 1)
+      : streams.filter(x => (!since || !x.ended_at || new Date(x.ended_at).getTime() >= since)
+                         && (!until || new Date(x.started_at).getTime() < until));
+    viewRate = mixRate(inView); allRate = mixRate(streams);   // Kč: pevné kurzy dní vysílání
     const tot = totArr[0] || { diamonds: 0, gifts: 0, donors: 0, top_diamonds: 0 };
     const max = Number(tot.top_diamonds) || 1, donors = Number(tot.donors) - hid.length;
     $("#s-d").textContent = fmt(tot.diamonds);
     $("#s-k").textContent = czk(tot.diamonds);
     $("#s-u").textContent = fmt(donors);
-    const since = periodSince(), until = periodUntil();   // vysílání, která do období aspoň zčásti zasahují
-    $("#s-s").textContent = fmt(streamId || period === "last" ? Math.min(1, streams.length)
-      : streams.filter(x => (!since || !x.ended_at || new Date(x.ended_at).getTime() >= since)
-                         && (!until || new Date(x.started_at).getTime() < until)).length);
+    $("#s-s").textContent = fmt(streamId || period === "last" ? Math.min(1, streams.length) : inView.length);
     const tg = topArr[0];   // největší jednotlivý dar
     const gimg = tg && tg.image_ver
       ? `<img src="${CFG.supabaseUrl}/storage/v1/object/public/gifts/${encodeURIComponent(tg.gift_id)}?v=${tg.image_ver}" alt="" onerror="this.replaceWith('🎁')">`
       : "🎁";
-    const gHtml = tg ? `<i class="coin" aria-hidden="true"></i>${fmt(tg.diamonds)}<span class="kc">≈ ${czk(tg.diamonds)}</span>` : "–";
+    const gHtml = tg ? `<i class="coin" aria-hidden="true"></i>${fmt(tg.diamonds)}<span class="kc">≈ ${czk(tg.diamonds, tg.ts ? rateOn(tg.ts) : viewRate)}</span>` : "–";
     if ($("#s-g").dataset.h !== gHtml) { $("#s-g").innerHTML = gHtml; $("#s-g").dataset.h = gHtml; }
     const bHtml = tg ? gimg : "";
     if ($("#s-gb").dataset.h !== bHtml) { $("#s-gb").innerHTML = bHtml; $("#s-gb").dataset.h = bHtml; }   // obrázek neblikat
