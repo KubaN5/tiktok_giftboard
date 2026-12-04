@@ -35,7 +35,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 # ---------------------------------------------------------------- vzhled (barvy ASS = &HAABBGGRR)
@@ -184,7 +184,13 @@ def kc(coins: int) -> str:
     return f"≈ {num(round(coins * USD_PER_COIN * CZK_PER_USD))} Kč"
 
 
-def load_rate() -> None:
+def rate_day(stream_day: "date") -> "date":
+    """4. 12. (Jakub): částka v Kč se po zapsání nemá měnit → kurz ECB z posledního pracovního dne PŘED dnem
+    vysílání (ten je v době vysílání už vždy vyhlášený, takže web, video i miniatura ukážou totéž navždy)."""
+    return stream_day - timedelta(days=1)
+
+
+def load_rate(stream_day: "date | None" = None) -> None:
     global CZK_PER_USD
     env = (os.getenv("OVERLAY_USD_CZK") or "").strip().replace(",", ".")
     if env:
@@ -195,8 +201,10 @@ def load_rate() -> None:
             pass
     try:
         import httpx
-        r = httpx.get("https://api.frankfurter.dev/v1/latest", params={"base": "USD", "symbols": "CZK"}, timeout=10)
+        day = rate_day(stream_day or date.today()).isoformat()   # frankfurter vrátí nejbližší dřívější pracovní den
+        r = httpx.get(f"https://api.frankfurter.dev/v1/{day}", params={"base": "USD", "symbols": "CZK"}, timeout=10)
         CZK_PER_USD = float(r.json()["rates"]["CZK"])
+        print(f"Kurz USD/CZK {CZK_PER_USD} (ECB k {r.json().get('date', day)})")
     except Exception as ex:
         print(f"Kurz USD/CZK se nepodařilo načíst ({ex}) – použit záložní {CZK_PER_USD}")
 
@@ -3549,8 +3557,9 @@ def main() -> None:
         a.duration = max(a.end - a.start, 0.0)
 
     load_env()                                           # SUPABASE_URL → profilovky (veřejný bucket avatars)
-    load_rate()                                          # kurz USD/CZK pro „≈ Kč“
     video = a.video.resolve()
+    m_day = re.search(r"(\d{4})-(\d{2})-(\d{2})", video.name) or re.search(r"(\d{4})-(\d{2})-(\d{2})", a.start_time or "")
+    load_rate(date(*map(int, m_day.groups())) if m_day else None)   # kurz USD/CZK pro „≈ Kč“ (pevný ke dni vysílání)
     if not video.exists():
         sys.exit(f"Video nenalezeno: {video}")
     ffmpeg = find_ffmpeg(a.ffmpeg)
