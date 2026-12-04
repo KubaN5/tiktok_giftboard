@@ -54,6 +54,9 @@ EPIC_HOLD = 8.0          # s
 EPIC_THUMB = 3.5         # s od začátku velkolepého oznámení – dar už vyjel celý a je vidět text (snímek na miniaturu)
 COMMENT_LAG = float(os.getenv("OVERLAY_COMMENT_LAG", "5"))  # s – komentáře navíc později než ostatní události:
                          # TikTok je posílá dřív, než je divák vidí (30. 11.: overlay byl ~5 s napřed oproti chatu v appce)
+ANIM_LAG = float(os.getenv("OVERLAY_ANIM_LAG", "9"))   # s – dary s animací TikToku / efektem na obličeji navíc později:
+                         # 4. 12.: v appce běží animace ~9–10 s po zprávě o daru (dinosaur: odpočet duelu u nás 1:12, v appce
+                         # 1:00–1:02; Semsemia: Adél reaguje ~10 s po naší animaci) → posune se animace, bublina i zlatý řádek
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
@@ -1039,7 +1042,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         key = (e.get("uid") or e.get("user"), e.get("gift_id") or e.get("gift"))
         c = open_.get(key)
         if c is None or e["t"] - c["steps"][-1][0] > COMBO_GAP:
-            c = {"ev": e, "steps": []}
+            gid = str(e.get("gift_id") or "")
+            c = {"ev": e, "steps": [], "lag": ANIM_LAG if gid in ass.anims or gid in ass.face_gifts else 0.0}
             combos.append(c)
             open_[key] = c
         count = int(e.get("count") or 1)
@@ -1068,8 +1072,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
     lane_free = [-1e9] * TOAST_LANES
     owner: list[int | None] = [None] * TOAST_LANES
     plan: list[list] = []                                # [série, od, do, pruh]
-    for c in sorted(combos, key=lambda c: c["steps"][0][0]):
-        start, end = vt(c["steps"][0][0]), vt(c["last"]) + TOAST_HOLD
+    for c in sorted(combos, key=lambda c: c["steps"][0][0] + c["lag"]):
+        start, end = vt(c["steps"][0][0]) + c["lag"], vt(c["last"]) + c["lag"] + TOAST_HOLD
         lane = next((i for i in range(TOAST_LANES) if lane_free[i] <= start), None)
         if lane is None:                                 # všechny pruhy obsazené → nejstarší bublina uhne
             lane = min(range(TOAST_LANES), key=lambda i: lane_free[i])
@@ -1128,8 +1132,8 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         # podle spodku řádku → větší číslo vyjelo nad x); „poskočení“ (\t) platí jen pro číslo za ním
         steps = c["steps"]
         for i, (t, count) in enumerate(steps):
-            s = vt(t)
-            nxt = min(vt(steps[i + 1][0]) if i + 1 < len(steps) else end, end)   # bublina mohla uhnout dřív
+            s = vt(t) + c["lag"]
+            nxt = min(vt(steps[i + 1][0]) + c["lag"] if i + 1 < len(steps) else end, end)   # bublina mohla uhnout dřív
             f = (r"\fad(120,0)" if i == 0 else "") + (r"\fad(0,300)" if i == len(steps) - 1 and i > 0 else "")
             if i == 0 and len(steps) == 1:
                 f = r"\fad(120,300)"
@@ -1451,7 +1455,7 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
             total = cnt * int(e.get("unit") or 0)
             add(e["t"], "🎁", f"{who} poslal(a) {e.get('gift') or 'dar'}{' ×' + str(cnt) if cnt > 1 else ''}"
                               f" · {num(total)} {coins_word(total)} {kc(total)}", f"anim:{e['t']}", hl="gold")
-            out[-1]["t"] = e["t"] - COMMENT_LAG + 0.3     # řádek naskočí s animací (komentáře mají vlastní zpoždění)
+            out[-1]["t"] = e["t"] - COMMENT_LAG + ANIM_LAG + 0.3     # řádek naskočí s animací (komentáře mají vlastní zpoždění)
             continue
         if e.get("type") == "join" and ass is not None:  # příchod dárce: jen celkové top 10 (top 3 s titulem)
             uid, who = str(e.get("uid") or ""), (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
