@@ -989,6 +989,7 @@ class Ass:
         self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
         self.asset_spans: dict[Path, list] = {}          # soubor → [(od, do, x, y, š, v)]
         self.anims: dict[str, dict] = {}                 # 3. 12.: gift_id → originální animace TikToku {mp4, cfg, dur}
+        self.quiet: list[tuple[float, float]] = []       # 4. 12.: úseky s vypnutými komentáři (čas videa)
         self.face_gifts: set[str] = set()                # 4. 12.: efekty na obličeji (telefon je kreslí do obrazu)
         self.anim_spans: list[tuple] = []                # [(mp4, cfg, od, do, x, y, š, v)]
         self.slots: list[tuple[float, float]] = []       # obsazené časy oznámení uprostřed
@@ -2375,7 +2376,9 @@ def build_center(ass: Ass, video_end: float) -> None:
     order = {"gift": 0, "title": 1, "record": 2}           # dar napřed, titul (který způsobil) až po něm
     for m in sorted(ass.moments, key=lambda m: (round(m["t"], 1), order[m["kind"]])):
         anim = ass.anims.get(str(m.get("gift_id") or "")) if m["kind"] == "gift" else None
-        if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts:   # efekt je v obraze → jen chat
+        # 4. 12.: při vypnutých komentářích zlatý řádek v chatu není vidět → kdo poslal a za kolik ukáže oznámení
+        quiet = m["kind"] == "gift" and any(a <= m["t"] < b for a, b in ass.quiet)
+        if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts and not quiet:   # efekt v obraze → chat
             if m["t"] <= video_end:
                 ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
                 ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
@@ -2388,17 +2391,18 @@ def build_center(ass: Ass, video_end: float) -> None:
             x, y, dw, dh, vis = anim_place(ass, s0, anim["cfg"])
             ass.anim_spans.append((anim["mp4"], {**anim["cfg"], "vis": vis}, s0, s0 + anim["dur"], x, y, dw, dh))
             ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
-            ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
-            continue
-        epic = m["kind"] == "gift" and m.get("total", 0) >= EPIC_GIFT \
+            if not quiet:
+                ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
+                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+                continue
+        epic = m["kind"] == "gift" and anim is None and m.get("total", 0) >= EPIC_GIFT \
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
         dur = EPIC_HOLD if epic else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0)
         start = take_slot(ass, m["t"], dur, 10.0 if m["kind"] == "gift" else 30.0)
         if start is None or start > video_end:
             continue
         end = start + dur
-        if m["kind"] in ("gift", "record"):              # snímek pro miniaturu: oznámení už je celé vidět
+        if m["kind"] in ("gift", "record") and anim is None:   # snímek pro miniaturu: oznámení už je celé vidět
             ass.thumbs.append({"t": round(start + (EPIC_THUMB if epic else 1.2), 2), "kind": m["kind"],
                                "score": m.get("total") or m.get("record") or 0})
         if epic:
@@ -3404,6 +3408,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_gifts(ass, gifts, vt)
     build_watermark(ass, vt(video_end))
     build_duel_cards(ass, vt, video_end)
+    ass.quiet = [(vt(a) + COMMENT_LAG, vt(b) + COMMENT_LAG) for a, b in comments_off(events, video_end)]
     build_center(ass, end_out)
     stamp = datetime.fromtimestamp(t0)
     if intro and offset < 1:
