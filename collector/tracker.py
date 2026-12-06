@@ -72,6 +72,9 @@ HEARTBEAT_EVERY = 30   # s; web považuje sběrač za offline po 2 min bez zprá
 LIVE: set[str] = set()        # účty, jejichž LIVE právě sbíráme
 LIVE_NOTIFIED: set[str] = set()   # room_id vysílání, o kterém už šla zpráva na Telegram (znovupřipojení = žádná další)
 PARKED: dict[str, "Recorder"] = {}   # záznam po odpojení sběrače, čeká na znovupřipojení do stejného LIVE
+RESUMABLE: dict[str, "Recorder"] = {}   # záznam po konci LIVE, čeká continue_gap() na pokračování v nové místnosti
+LAST_END: dict[str, dict] = {}   # účet → {t, room, db_room} posledního konce/odpojení (pokračování vysílání)
+ROOM_ALIAS: dict[str, str] = {}   # nová místnost TikToku → místnost vysílání v DB, do kterého se přidává
 RECORDING: set[str] = set()   # účty, jejichž LIVE právě nahráváme
 AVATAR_REFRESH = 24 * 3600    # s; profilovku dárce obnovit nejvýš jednou za den (za běh sběrače)
 GIFT_IMAGE_REFRESH = 7 * 24 * 3600   # s; obrázek daru se skoro nemění – stačí jednou za běh / týden
@@ -823,6 +826,39 @@ class Recorder:
         self.task = asyncio.create_task(self._run())
 
     async def _run(self) -> None:
+        while True:
+            await self._record()
+            if self.stopping or not await self._wait_continue():
+                break
+        log.info("@%s: nahrávání skončilo, dokončuji záznam (%s díl/y)", self.streamer, len(self.parts))
+        await self._finalize()
+
+    async def _wait_continue(self) -> bool:
+        """Po konci LIVE ještě continue_gap() s počká, jestli vysílání nepokračuje v nové místnosti (resume())."""
+        gap = continue_gap()
+        if gap <= 0:
+            return False
+        self._resume = asyncio.Event()
+        RESUMABLE[self.streamer] = self
+        log.info("@%s: vysílání skončilo – záznam ještě %.0f s čeká na případné pokračování", self.streamer, gap)
+        try:
+            await asyncio.wait_for(self._resume.wait(), gap)
+            return not self.stopping
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            if RESUMABLE.get(self.streamer) is self:
+                del RESUMABLE[self.streamer]
+
+    def resume(self, client, room_id: str, stream_id: int | None) -> None:
+        """Pokračování vysílání v nové místnosti → nahrávat dál jako další díl téhož záznamu."""
+        self.client, self.room_id, self.stream_id = client, room_id, stream_id
+        self.event({"type": "meta", "streamer": self.streamer, "room_id": room_id, "v": 1, "continue": True})
+        ev = getattr(self, "_resume", None)
+        if ev is not None:
+            ev.set()
+
+    async def _record(self) -> None:
         folder, base = self.folder, self.base
         folder.mkdir(parents=True, exist_ok=True)
         failures = 0
@@ -893,13 +929,14 @@ class Recorder:
             # Kód 0 = TikTok stream ukončil (typicky začátek/konec duelu, kdy přepne obraz) → navázat hned,
             # ať se ztratí co nejméně; při chybě nebo prázdném dílu chvíli počkat.
             await asyncio.sleep(0.5 if code == 0 and size > 100_000 else 5)
-        log.info("@%s: nahrávání skončilo, dokončuji záznam (%s díl/y)", self.streamer, len(self.parts))
-        await self._finalize()
 
     async def stop(self) -> None:
         """Ukončí nahrávání slušně (klávesa q), aby se soubor korektně uzavřel, a počká na převod."""
         self.stopping = True
         RECORDING.discard(self.streamer)
+        ev = getattr(self, "_resume", None)
+        if ev is not None:                                   # čeká na pokračování → dokončit hned
+            ev.set()
         proc = self.proc
         if proc and proc.returncode is None:
             try:
@@ -2635,6 +2672,16 @@ def apply_session(client, streamer: str) -> bool:
     return True
 
 
+def continue_gap() -> float:
+    """6. 12. (Jakub): když po konci vysílání do STREAM_CONTINUE_GAP s (výchozí 120) začne nové (TikTok založil
+    novou místnost), je to pořád jedno vysílání: stejné vysílání v DB, stejný záznam (další díl), jeden render.
+    0 = vypnuto."""
+    try:
+        return max(float((os.getenv("STREAM_CONTINUE_GAP") or "120").strip()), 0.0)
+    except ValueError:
+        return 120.0
+
+
 def resume_grace() -> float:
     """RECORD_RESUME_GRACE (s, výchozí 300): jak dlouho po odpojení sběrače nechat záznam běžet a čekat na
     znovupřipojení do stejného LIVE – pak se pokračuje ve stejném souboru a vznikne jedno video. 0 = vypnuto."""
@@ -2708,6 +2755,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 log.info("@%s: ostatní zprávy TikToku: %s", streamer,
                          ", ".join(f"{m.replace('Webcast', '')} {n}×" for m, n in counts.most_common(25)))
             LIVE.discard(streamer)
+            if state.get("room"):
+                LAST_END[streamer] = {"t": time.time(), "room": state["room"], "db_room": state.get("db_room")}
             rec, state["rec"] = state["rec"], None
             sid, state["stream_id"] = state["stream_id"], None
             if sid is not None:
@@ -2716,7 +2765,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.warning("@%s: nepodařilo se uzavřít vysílání: %s", streamer, ex)
             if rec is not None:
-                if ended or rec.task is None or rec.task.done() or resume_grace() <= 0:
+                if ended and continue_gap() > 0 and rec.task is not None and not rec.task.done():
+                    pass        # záznam se dokončí sám po continue_gap(), pokud vysílání nepokračuje (_wait_continue)
+                elif ended or rec.task is None or rec.task.done() or resume_grace() <= 0:
                     await rec.stop()
                 else:
                     park_recorder(streamer, rec)
@@ -2734,11 +2785,13 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                         close_pending = False
                     except Exception as ex:
                         log.warning("@%s: nepodařilo se uzavřít staré vysílání: %s", streamer, ex)
-                log.debug("@%s nevysílá, další kontrola za %ss", streamer, interval)
-                await asyncio.sleep(interval)
+                last = LAST_END.get(streamer)               # těsně po konci častěji – pokračování v nové místnosti
+                wait = min(interval, 10) if last and time.time() - last["t"] <= continue_gap() else interval
+                log.debug("@%s nevysílá, další kontrola za %ss", streamer, wait)
+                await asyncio.sleep(wait)
                 continue
 
-            async def room_start(stream_id: int) -> None:
+            async def room_start(stream_id: int, cont: bool = False) -> None:
                 if client.room_id:                          # obrázky všech darů z nabídky (1× za 24 h)
                     task = asyncio.create_task(store.sync_gift_images(client, client.room_id))
                     BACKGROUND.add(task)
@@ -2752,7 +2805,7 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     started = float(info.get("create_time") or info.get("start_time") or 0)
                     if started > 1e12:                       # ms → s
                         started /= 1000
-                    if started > 0:
+                    if started > 0 and not cont:     # pokračování: začátek zůstává z první místnosti
                         await store.set_room_start(stream_id, started)
                 except Exception as ex:
                     log.debug("@%s: začátek vysílání se nepodařilo zjistit: %s", streamer, ex)
@@ -2779,13 +2832,24 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
 
             @client.on(ConnectEvent)
             async def _on_connect(ev: ConnectEvent):
-                state["stream_id"] = await store.open_stream(streamer, str(ev.room_id))
+                room = str(ev.room_id)
+                last = LAST_END.get(streamer)
+                cont = (room not in ROOM_ALIAS and last is not None and last["room"] != room
+                        and continue_gap() > 0 and time.time() - last["t"] <= continue_gap())
+                if cont:                                    # 6. 12.: nová místnost do 2 min po konci = totéž vysílání
+                    ROOM_ALIAS[room] = last.get("db_room") or last["room"]
+                    LIVE_NOTIFIED.add(room)
+                    log.info("@%s: nová místnost %s %.0f s po konci předchozí – pokračování téhož vysílání",
+                             streamer, room, time.time() - last["t"])
+                db_room = ROOM_ALIAS.get(room, room)
+                state["room"], state["db_room"] = room, db_room
+                state["stream_id"] = await store.open_stream(streamer, db_room)
                 state["connected"] = True
                 nonlocal session_fails
                 session_fails = 0
                 LIVE.add(streamer)
                 health.live()
-                task = asyncio.create_task(room_start(state["stream_id"]))
+                task = asyncio.create_task(room_start(state["stream_id"], cont=db_room != room))
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
                 log.info("@%s je LIVE (room %s) – sbírám dary", streamer, ev.room_id)
@@ -2796,6 +2860,15 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 task = asyncio.create_task(store.load_donors(streamer))
                 BACKGROUND.add(task)
                 task.add_done_callback(BACKGROUND.discard)
+                waiting = RESUMABLE.pop(streamer, None) if rec_cfg and state["rec"] is None else None
+                if waiting is not None and db_room != room and waiting.task and not waiting.task.done():
+                    waiting.resume(client, room, state["stream_id"])   # pokračování → další díl téhož záznamu
+                    state["rec"] = waiting
+                    log.info("@%s: pokračuji ve stejném záznamu (%s) dalším dílem", streamer, waiting.base)
+                elif waiting is not None:                   # jiné vysílání → čekající záznam dokončit
+                    t = asyncio.create_task(waiting.stop())
+                    BACKGROUND.add(t)
+                    t.add_done_callback(BACKGROUND.discard)
                 if rec_cfg and state["rec"] is None:
                     old = PARKED.pop(streamer, None)
                     if old is not None and old.room_id == str(ev.room_id) and old.task and not old.task.done():
