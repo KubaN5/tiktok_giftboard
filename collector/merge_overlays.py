@@ -13,6 +13,8 @@ Výsledek + soubor s posunutými kapitolami se nahraje zpět do <remote>/YouTube
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import subprocess
 import sys
@@ -51,12 +53,49 @@ def chapters(txt: Path) -> list[tuple[float, str]]:
     return res
 
 
+def render_outro(remote: str, account: str, stems: list[str], work: Path, day_name: str) -> Path | None:
+    """Společná závěrečná karta: overlay.py s událostmi všech vysílání (top dárci, součet coinů a dárců za celek)
+    nad prázdným videem; karta je neprůhledná, takže podklad nevadí. Při chybě None → použije se závěr --outro-from."""
+    try:
+        evs = []
+        for st in stems:
+            f = work / f"{st}.events.jsonl"
+            subprocess.run(["rclone", "copyto", f"{remote}/{account}/{st}.events.jsonl", str(f)], check=True)
+            evs += [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+        evs.sort(key=lambda e: float(e.get("t") or 0))
+        merged = work / f"{day_name}.events.jsonl"
+        merged.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in evs) + "\n", encoding="utf-8")
+        last = max(float(e.get("t") or 0) for e in evs)
+        from datetime import datetime
+        start = datetime.fromtimestamp(last + 5).strftime("%Y-%m-%d %H:%M:%S")   # TZ=Europe/Prague ve workflow
+        fake = work / f"{day_name}.mp4"                  # datum v názvu → kurz Kč ke dni vysílání
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=0x101010:s=720x1280:r=30:d=3", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                        "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", str(fake)],
+                       check=True)
+        full = work / "outro_full.mp4"
+        subprocess.run([sys.executable, str(Path(__file__).with_name("overlay.py")), str(fake), "--events", str(merged),
+                        "--start-time", start, "--outro", "--out", str(full)], check=True)
+        clip = work / "outro_spolecny.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "3.6", "-i", str(full),
+                        "-vf", "fade=t=in:d=0.4", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-bf", "0",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ac", "2", str(clip)], check=True)
+        print(f"Společná závěrečná karta: {fmt(duration(clip))}", flush=True)
+        return clip
+    except Exception as ex:                              # noqa: BLE001
+        print(f"⚠️ společnou závěrečnou kartu se nepodařilo vyrobit ({ex}) – použiji závěr z --outro-from", flush=True)
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--remote", required=True)
     ap.add_argument("--videos", nargs="+", required=True, help="názvy bez přípony v <remote>/YouTube/, v pořadí")
     ap.add_argument("--outro-from", required=True)
     ap.add_argument("--out", required=True, help="název výsledku bez přípony")
+    ap.add_argument("--outro-events", nargs="*", default=[],
+                    help="názvy .events.jsonl (bez přípony) v <remote>/<účet>/ → společná závěrečná karta")
+    ap.add_argument("--account", default="a_d_e_ll_o_ff_i_c_i_a_l_")
     ap.add_argument("--preset", default="veryfast")
     ap.add_argument("--crf", default="23")
     a = ap.parse_args()
@@ -90,8 +129,12 @@ def main() -> int:
         if i:
             merged.append((off, "Pokračování vysílání (nová místnost TikToku)"))
         off += cut
-    o = info[a.outro_from]
-    cmd += ["-ss", f"{o['outro']:.3f}", "-i", str(work / f"{a.outro_from}.mp4")]
+    common = render_outro(a.remote, a.account, a.outro_events, work, a.outro_events[0]) if a.outro_events else None
+    if common:
+        cmd += ["-i", str(common)]
+    else:
+        o = info[a.outro_from]
+        cmd += ["-ss", f"{o['outro']:.3f}", "-i", str(work / f"{a.outro_from}.mp4")]
     pieces.append(len(a.videos))
     merged.append((off, "Závěr – top dárci vysílání"))
     merged.sort()

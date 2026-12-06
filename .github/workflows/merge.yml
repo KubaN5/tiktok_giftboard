@@ -14,6 +14,10 @@ on:
       out:
         description: "Název výsledku bez .mp4"
         required: true
+      outro_events:
+        description: "Společná závěrečná karta: .events.jsonl v <účet>/ bez přípony, oddělené mezerou (prázdné = závěr z outro_from)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -25,11 +29,16 @@ jobs:
     env:
       RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
       DRIVE_REMOTE: ${{ vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
+      TZ: Europe/Prague
+      SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rkyewweuirnnzrfpazbf.supabase.co' }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_sqHEZ6m0Wi-9Ae5vbhlZQQ_aGTFKzvP' }}
     steps:
       - uses: actions/checkout@v4
       - name: Instalace (ffmpeg, rclone)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg rclone
+          PKGS=$(grep -v '^#' .github/apt-packages.txt | xargs)
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends $PKGS ffmpeg rclone
+          pip install -q "httpx>=0.27" "pillow>=10.1" "fonttools>=4.40"
           umask 077
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
@@ -39,6 +48,9 @@ jobs:
           VIDEOS: ${{ inputs.videos }}
           OUTRO_FROM: ${{ inputs.outro_from }}
           OUT: ${{ inputs.out }}
+          OUTRO_EVENTS: ${{ inputs.outro_events }}
         run: |
           read -r -a V <<< "$VIDEOS"
-          python3 merge_overlays.py --remote "$DRIVE_REMOTE" --out "$OUT" --outro-from "$OUTRO_FROM" --videos "${V[@]}"
+          read -r -a E <<< "$OUTRO_EVENTS"
+          python3 merge_overlays.py --remote "$DRIVE_REMOTE" --out "$OUT" --outro-from "$OUTRO_FROM" --videos "${V[@]}" \
+            ${E:+--outro-events "${E[@]}"}
