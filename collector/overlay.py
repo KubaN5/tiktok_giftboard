@@ -3119,10 +3119,13 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         # (29. 11.: duel skončil a pruh visel přes obraz Adél samotné až do konce videa – RESULT_HOLD 180 s).
         # Duel skončený už v předchozím dílu se přenese jen s okny na začátku dílu (29. 11. díl 4 byl celý bez oken).
         # Když duel skončil v tomhle videu a okna se v něm nenašla vůbec (detekce selhala), zůstane pevná doba.
-        if b["finish"] and (ass.geo.crops or vt(b["finish"]) < 0):
-            cut = duel_view_end(ass.geo.crops, max(vt(b["finish"]), 0.0))
+        # 6. 12.: duel bez konce (vysílání skončilo uprostřed, FINISH nepřišel) – pruh visel ještě 60 s po posledním
+        # skóre přes obraz Adél samotné → stejné oříznutí podle oken od posledního skóre
+        ref = b["finish"] or b["end_at"] or (b["scores"][-1][0] if b["scores"] else None)
+        if ref and (ass.geo.crops or vt(ref) < 0):
+            cut = duel_view_end(ass.geo.crops, max(vt(ref), 0.0))
             if cut < vt(stop):
-                stop = max(b["finish"], stop + (cut - vt(stop)))
+                stop = max(ref, stop + (cut - vt(stop)))
         s0, s1 = vt(b["start"]), vt(stop)
         if os.getenv("OVERLAY_DEBUG"):
             print(f"Duel {i + 1}: začátek {s0:.1f} s, konec {vt(b['finish']) if b['finish'] else None} s, "
