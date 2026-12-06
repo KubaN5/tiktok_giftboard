@@ -1,7 +1,8 @@
 # Výroba videí s overlayem (dary, komentáře, bitvy) z fronty na Google Drivu.
 # Raspberry (RECORD_UPLOAD + RECORD_OVERLAY=github) po vysílání nahraje video na Drive, založí úlohu v <cíl>/_fronta/
 # a workflow spustí (GITHUB_DISPATCH_TOKEN). Pojistka: plánovaný běh každých 6 h. Ručně: Actions → Overlay videí → Run.
-# Potřebné secrets: RCLONE_CONF (obsah rclone.conf s cílem gdrive), volitelně TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID.
+# Potřebné secrets: RCLONE_CONF (obsah rclone.conf s cílem gdrive), volitelně TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID,
+# pro upload na YouTube YOUTUBE_CLIENT_ID + YOUTUBE_CLIENT_SECRET + YOUTUBE_REFRESH_TOKEN.
 name: Overlay videí
 
 on:
@@ -33,6 +34,10 @@ jobs:
       RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # upload na YouTube (YOUTUBE_UPLOAD v .env na malině); refresh token z collector/youtube_auth.py
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
       DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       JOB: ${{ inputs.job }}
       OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}

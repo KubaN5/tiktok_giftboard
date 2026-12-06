@@ -640,6 +640,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32
 
 
 DEFAULT_YT_TITLE = "{ucet} – TikTok LIVE {datum}"
+YT_AUTO = False      # render_job.py: video se nahraje na YouTube samo → zprávy „nahraj ručně“ posílá až render_job
 DEFAULT_YT_HASHTAGS = "#ShopaholicAdel #FashionAdel #AdellOfficial #AdelaPulcova #GalerieHanby #TikTokLive"
 
 
@@ -664,6 +665,9 @@ class RecordConfig:
         self.upload, self.rclone = upload, rclone   # RECORD_UPLOAD: rclone cíl, např. gdrive:Shopadel
         self.remote_overlay = remote_overlay        # RECORD_OVERLAY=github: overlay vyrobí GitHub Actions
         self.youtube = youtube or youtube_dir is not None
+        # YOUTUBE_UPLOAD: private / unlisted / public = GitHub Actions video rovnou nahraje (None = ručně)
+        import youtube_api
+        self.youtube_upload = youtube_api.privacy_from_env(os.getenv("YOUTUBE_UPLOAD")) if self.youtube else None
 
     @classmethod
     def from_env(cls) -> "RecordConfig | None":
@@ -1124,7 +1128,8 @@ async def queue_overlay_job(cfg: RecordConfig, store: "Store | None", s: str, ba
            "videos": videos, "events": events_remote, "avatars": avatars,
            "combine": base if len(videos) > 1 else None,
            "cleanup": cleanup or [],
-           "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link} if cfg.youtube else None,
+           "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link, "upload": cfg.youtube_upload}
+           if cfg.youtube else None,
            "top": top, "totals": totals, "alltime": alltime, "stats": stats, "created": now_iso(), "attempts": 0}
     name = f"{s}_{base}.json"
     path = folder / name
@@ -1725,6 +1730,8 @@ async def prepare_youtube(streamer: str, source: Path, rendered: Path, cfg: Reco
                      f"📁 <code>{tg_escape(str(rendered))}</code>\n{tg_escape(str(ex)[:300])}")
         return None
     log.info("@%s: video připravené k nahrání na YouTube: %s", streamer, dest)
+    if YT_AUTO:
+        return dest
     when = f" · {start.day}. {start.month}. {start.year} {start:%H:%M}" if start else ""
     notify(f"🎬 <b>Nové video k nahrání na YouTube</b>\n@{tg_escape(streamer)}{when}"
                  f"{' · díl ' + str(part) if part > 1 else ''} · {fmt_duration(duration)} · {size}\n"
@@ -1774,7 +1781,8 @@ async def youtube_thumbnails(streamer: str, video: Path, cfg: RecordConfig, stor
     log.info("@%s: kandidáti na miniaturu (%s): %s", streamer, amount, ", ".join(f.name for f in files))
     notify_photos([(f.name, f.read_bytes()) for f in files],
                   f"🖼 <b>Kandidáti na miniaturu</b> · {tg_escape(amount)}\n"
-                  f"📁 <code>{tg_escape(str(folder))}</code>")
+                  f"📁 <code>{tg_escape(str(folder))}</code>",
+                  meta={"video": video.name, "files": [f.name for f in files]})
     return files
 
 
@@ -1902,8 +1910,9 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
     except Exception as ex:
         log.warning("@%s: přesun krátkého klipu selhal: %s", streamer, ex)
         return None
-    notify(f"📱 <b>Krátký klip na YouTube Shorts</b>\n@{tg_escape(streamer)} · {tg_escape(title)} · "
-           f"{fmt_duration(length)}\n📁 <code>{tg_escape(str(dest))}</code>\n\nNázev:\n<code>{tg_escape(yt_title)}</code>")
+    if not YT_AUTO:
+        notify(f"📱 <b>Krátký klip na YouTube Shorts</b>\n@{tg_escape(streamer)} · {tg_escape(title)} · "
+               f"{fmt_duration(length)}\n📁 <code>{tg_escape(str(dest))}</code>\n\nNázev:\n<code>{tg_escape(yt_title)}</code>")
     log.info("@%s: krátký klip připravený: %s", streamer, dest)
     return dest
 
@@ -1932,7 +1941,7 @@ class Telegram:
                         "python tracker.py --telegram-test")
         return cls(token, chat) if token and chat else None
 
-    async def send(self, html: str, retries: int = 3) -> bool:
+    async def send(self, html: str, retries: int = 3, markup: dict | None = None) -> bool:
         """Pošle zprávu (HTML). Při výpadku sítě to zkusí znovu (po 10 s, 1 min, 5 min); selhání nevadí."""
         delays = [10, 60, 300]
         for attempt in range(retries + 1):
@@ -1940,7 +1949,8 @@ class Telegram:
                 async with httpx.AsyncClient(timeout=20) as http:
                     r = await http.post(f"{TELEGRAM_API}/bot{self.token}/sendMessage",
                                         json={"chat_id": self.chat_id, "text": html, "parse_mode": "HTML",
-                                              "disable_web_page_preview": True})
+                                              "disable_web_page_preview": True,
+                                              **({"reply_markup": markup} if markup else {})})
                 if r.status_code == 200:
                     return True
                 err = f"HTTP {r.status_code}: {r.text[:200]}"
@@ -2007,7 +2017,7 @@ def notify(*messages: str) -> None:
     task.add_done_callback(BACKGROUND.discard)
 
 
-def notify_photos(photos: list[tuple[str, bytes]], caption: str = "") -> None:
+def notify_photos(photos: list[tuple[str, bytes]], caption: str = "", meta: dict | None = None) -> None:
     """Album fotek na Telegram na pozadí (jako notify). render_job.py ho přesměruje, ať jde až po nahrání na Drive."""
     if TELEGRAM is None or not photos:
         return
@@ -2445,9 +2455,12 @@ async def tikleap_check(store: "Store", streamers: list[str]) -> None:
             # 2) odpovědi (dlouhé čekání na zprávy; jen z Jakubova chatu)
             async with httpx.AsyncClient(timeout=70) as http:
                 r = await http.get(f"{api}/getUpdates", params={"timeout": 50, **({"offset": offset} if offset else {}),
-                                                                "allowed_updates": json.dumps(["message"])})
+                                                                "allowed_updates": json.dumps(["message", "callback_query"])})
             for u in (r.json().get("result") or []) if r.status_code == 200 else []:
                 offset = u["update_id"] + 1
+                if u.get("callback_query"):              # tlačítko pod zprávou (výběr miniatury na YouTube)
+                    await telegram_button(u["callback_query"])
+                    continue
                 msg = u.get("message") or {}
                 if str((msg.get("chat") or {}).get("id")) != str(TELEGRAM.chat_id) or not msg.get("text"):
                     continue
@@ -2459,6 +2472,67 @@ async def tikleap_check(store: "Store", streamers: list[str]) -> None:
         except Exception as ex:
             log.warning("Kontrola s TikLeap: %s (zkusím za minutu)", ex)
             await asyncio.sleep(60)
+
+
+async def telegram_button(cq: dict) -> None:
+    """Klepnutí na tlačítko v Telegramu. ytt:<id videa>:<n> = nastavit n-tého kandidáta jako miniaturu na YouTube.
+    Kandidáty najde na Drivu (<RECORD_UPLOAD>/_youtube/<id>.json → _miniatury/…), přístup ke kanálu z .env."""
+    api = f"{TELEGRAM_API}/bot{TELEGRAM.token}"
+    msg = cq.get("message") or {}
+
+    async def answer(text: str = "", alert: bool = False) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=20) as http:
+                await http.post(f"{api}/answerCallbackQuery",
+                                json={"callback_query_id": cq["id"], "text": text[:190], "show_alert": alert})
+        except Exception as ex:
+            log.debug("answerCallbackQuery: %s", ex)
+
+    if str((msg.get("chat") or {}).get("id")) != str(TELEGRAM.chat_id):
+        await answer()
+        return
+    data = cq.get("data") or ""
+    m = re.fullmatch(r"ytt:([\w-]{6,20}):(\d{1,2})", data)
+    if not m:
+        await answer()
+        return
+    vid, n = m.group(1), int(m.group(2))
+    await answer(f"Nastavuji miniaturu {n}…")
+    try:
+        await set_youtube_thumbnail(vid, n)
+    except Exception as ex:
+        log.warning("Miniatura %s pro YouTube %s: %s", n, vid, ex)
+        await TELEGRAM.send(f"⚠️ Miniaturu {n} se nepodařilo nastavit: {tg_escape(str(ex)[:400])}")
+        return
+    import youtube_api
+    log.info("YouTube %s: nastavena miniatura %s", vid, n)
+    await TELEGRAM.send(f"✅ Miniatura <b>{n}</b> nastavena · <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studio</a>")
+
+
+async def set_youtube_thumbnail(vid: str, n: int) -> None:
+    import youtube_api
+    yt = youtube_api.YouTube.from_env()
+    if yt is None:
+        raise youtube_api.YouTubeError("na malině chybí YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / "
+                                       "YOUTUBE_REFRESH_TOKEN v .env")
+    remote = (os.getenv("RECORD_UPLOAD") or "").strip().rstrip("/")
+    rclone = os.getenv("RCLONE_PATH") or shutil.which("rclone")
+    if not remote or not rclone:
+        raise youtube_api.YouTubeError("chybí RECORD_UPLOAD nebo rclone – kandidáty na Drivu nenajdu")
+
+    def cat(path: str) -> bytes:
+        r = subprocess.run([rclone, "cat", f"{remote}/{path}"], capture_output=True, timeout=180,
+                           creationflags=NO_WINDOW)
+        if r.returncode != 0:
+            raise youtube_api.YouTubeError(f"na Drivu chybí {path} ({r.stderr.decode(errors='replace')[-200:].strip()})")
+        return r.stdout
+
+    info = json.loads(await asyncio.to_thread(cat, youtube_api.thumb_map_name(vid)))
+    thumbs = info.get("thumbs") or []
+    if not 1 <= n <= len(thumbs):
+        raise youtube_api.YouTubeError(f"kandidát {n} neexistuje (jsou {len(thumbs)})")
+    data = await asyncio.to_thread(cat, thumbs[n - 1])
+    await yt.set_thumbnail(vid, data)
 
 
 async def telegram_test() -> int:

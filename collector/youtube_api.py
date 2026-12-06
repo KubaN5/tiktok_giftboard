@@ -1,0 +1,232 @@
+"""
+Nahrávání na YouTube přes YouTube Data API v3 (od 6. 12. 2026)
+--------------------------------------------------------------
+Od 2. 11. 2026 YouTube už nezamyká videa z neověřených API projektů jako soukromá, takže sběrač může
+hotová videa s overlayem (a Shorts) nahrát sám. Používá jen httpx (žádná knihovna Googlu).
+
+Přístup ke kanálu (proměnné prostředí – GitHub secrets / .env na malině, NIKDY do repa ani do chatu):
+    YOUTUBE_CLIENT_ID       OAuth klient typu „Desktop app“ z Google Cloud Console
+    YOUTUBE_CLIENT_SECRET   jeho tajný klíč
+    YOUTUBE_REFRESH_TOKEN   jednorázově z: python youtube_auth.py
+
+Funkce:
+    YouTube.from_env()                       → None, když přístup není nastavený
+    await yt.upload(soubor, název, popis, "unlisted")   → ID videa (resumable upload po 64 MB, navazuje po výpadku)
+    await yt.set_thumbnail(id, jpeg_bytes)   → vlastní miniatura (kanál musí být ověřený telefonem)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+
+import httpx
+
+log = logging.getLogger("collector")
+
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+CHUNK = 64 * 1024 * 1024            # násobek 256 KiB (podmínka YouTube)
+PRIVACY = ("private", "unlisted", "public")
+CATEGORY_ENTERTAINMENT = "24"
+
+
+class YouTubeError(Exception):
+    """Chyba, kterou má smysl ukázat Jakubovi (česky, bez tajných údajů)."""
+
+
+def privacy_from_env(value: str | None) -> str | None:
+    """YOUTUBE_UPLOAD → private / unlisted / public, jinak None (= nenahrávat)."""
+    v = (value or "").strip().lower()
+    aliases = {"1": "unlisted", "on": "unlisted", "ano": "unlisted", "yes": "unlisted", "true": "unlisted",
+               "neverejne": "unlisted", "neveřejné": "unlisted", "soukrome": "private", "soukromé": "private",
+               "verejne": "public", "veřejné": "public"}
+    v = aliases.get(v, v)
+    return v if v in PRIVACY else None
+
+
+PRIVACY_CZ = {"private": "soukromé", "unlisted": "neveřejné", "public": "veřejné"}
+
+
+def parse_info(txt: Path) -> tuple[str, str]:
+    """Název a popis z .txt vedle videa (formát z prepare_youtube / render_short)."""
+    text = txt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    if not text.startswith("NÁZEV:\n") or "\n\nPOPIS:\n" not in text:
+        raise YouTubeError(f"{txt.name}: nečekaný formát (chybí NÁZEV / POPIS)")
+    head, desc = text[len("NÁZEV:\n"):].split("\n\nPOPIS:\n", 1)
+    cut = desc.rfind("\n\n---\n")
+    if cut >= 0:
+        desc = desc[:cut]
+    return head.strip()[:100], desc.strip()[:5000]
+
+
+class YouTube:
+    def __init__(self, client_id: str, client_secret: str, refresh_token: str,
+                 transport: httpx.AsyncBaseTransport | None = None):
+        self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
+        self.transport = transport                      # testy: httpx.MockTransport
+        self._token: str | None = None
+
+    @classmethod
+    def from_env(cls) -> "YouTube | None":
+        vals = [(os.getenv(k) or "").strip() for k in
+                ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN")]
+        if all(vals):
+            return cls(*vals)
+        if any(vals):
+            log.warning("YouTube: vyplněná jen část z YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / "
+                        "YOUTUBE_REFRESH_TOKEN – nahrávání vypnuto")
+        return None
+
+    def _client(self, timeout: float = 60) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=timeout, transport=self.transport)
+
+    async def access_token(self, force: bool = False) -> str:
+        if self._token and not force:
+            return self._token
+        async with self._client(30) as http:
+            r = await http.post(TOKEN_URL, data={"client_id": self.client_id, "client_secret": self.client_secret,
+                                                 "refresh_token": self.refresh_token,
+                                                 "grant_type": "refresh_token"})
+        if r.status_code != 200:
+            err = ""
+            try:
+                err = r.json().get("error") or ""
+            except ValueError:
+                pass
+            if err == "invalid_grant":
+                raise YouTubeError("přihlášení ke YouTube vypršelo nebo bylo zrušeno – spusť znovu "
+                                   "python youtube_auth.py a nový YOUTUBE_REFRESH_TOKEN vlož do secrets / .env "
+                                   "(je aplikace v Google Cloud přepnutá na „In production“?)")
+            raise YouTubeError(f"Google odmítl přihlášení (HTTP {r.status_code} {err})".strip())
+        self._token = r.json()["access_token"]
+        return self._token
+
+    async def _auth(self, force: bool = False) -> dict:
+        return {"Authorization": f"Bearer {await self.access_token(force)}"}
+
+    async def upload(self, video: Path, title: str, description: str, privacy: str = "unlisted",
+                     retries: int = 8, sleep=asyncio.sleep) -> dict:
+        """Resumable upload. Vrací {"id", "privacy"} – privacy je to, co YouTube skutečně nastavil."""
+        if privacy not in PRIVACY:
+            raise YouTubeError(f"neznámá viditelnost {privacy!r}")
+        total = video.stat().st_size
+        meta = {"snippet": {"title": title[:100], "description": description[:5000],
+                            "categoryId": CATEGORY_ENTERTAINMENT,
+                            "defaultLanguage": "cs", "defaultAudioLanguage": "cs"},
+                "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True}}
+        session = await self._start(meta, total)
+        sent, attempt, delay = 0, 0, 5.0
+        with video.open("rb") as f:
+            while True:
+                try:
+                    if sent < total:
+                        f.seek(sent)
+                        chunk = f.read(CHUNK)
+                        end = sent + len(chunk) - 1
+                        headers = {**await self._auth(), "Content-Range": f"bytes {sent}-{end}/{total}",
+                                   "Content-Type": "video/mp4"}
+                        async with self._client(600) as http:
+                            r = await http.put(session, content=chunk, headers=headers)
+                    else:                               # všechno odesláno, jen se zeptat na výsledek
+                        r = await self._status(session, total)
+                except (httpx.TransportError, httpx.TimeoutException) as ex:
+                    r, err = None, f"{type(ex).__name__}: {ex}"
+                if r is not None and r.status_code in (200, 201):
+                    data = r.json()
+                    return {"id": data["id"], "privacy": (data.get("status") or {}).get("privacyStatus")}
+                if r is not None and r.status_code == 308:      # kus přijat → pokračovat od Range
+                    sent = self._next_byte(r)
+                    attempt, delay = 0, 5.0
+                    continue
+                if r is not None and r.status_code == 401:      # token vypršel (dlouhý upload)
+                    await self.access_token(force=True)
+                elif r is not None and r.status_code not in (500, 502, 503, 504, 429):
+                    raise YouTubeError(f"YouTube upload odmítl: {self._reason(r)}")
+                err = self._reason(r) if r is not None else err
+                attempt += 1
+                if attempt > retries:
+                    raise YouTubeError(f"upload se nepovedl ani po {retries} pokusech ({err})")
+                log.info("YouTube: upload přerušen (%s) – navazuji za %.0f s", err, delay)
+                await sleep(delay)
+                delay = min(delay * 2, 300)
+                try:
+                    st = await self._status(session, total)
+                    if st.status_code in (200, 201):
+                        data = st.json()
+                        return {"id": data["id"], "privacy": (data.get("status") or {}).get("privacyStatus")}
+                    if st.status_code == 308:
+                        sent = self._next_byte(st)
+                    elif st.status_code == 404:          # relace zanikla → začít znovu
+                        session, sent = await self._start(meta, total), 0
+                except (httpx.TransportError, httpx.TimeoutException):
+                    pass
+
+    async def _start(self, meta: dict, total: int) -> str:
+        for force in (False, True):
+            async with self._client() as http:
+                r = await http.post(UPLOAD_URL, params={"uploadType": "resumable", "part": "snippet,status"},
+                                    json=meta, headers={**await self._auth(force),
+                                                        "X-Upload-Content-Length": str(total),
+                                                        "X-Upload-Content-Type": "video/mp4"})
+            if r.status_code == 401 and not force:
+                continue
+            if r.status_code == 200 and r.headers.get("location"):
+                return r.headers["location"]
+            raise YouTubeError(f"YouTube nezahájil upload: {self._reason(r)}")
+        raise YouTubeError("YouTube nezahájil upload (401)")
+
+    async def _status(self, session: str, total: int) -> httpx.Response:
+        async with self._client() as http:
+            return await http.put(session, headers={**await self._auth(), "Content-Range": f"bytes */{total}"})
+
+    @staticmethod
+    def _next_byte(r: httpx.Response) -> int:
+        rng = r.headers.get("range")                    # „bytes=0-12345“
+        return int(rng.rsplit("-", 1)[1]) + 1 if rng else 0
+
+    @staticmethod
+    def _reason(r: httpx.Response) -> str:
+        try:
+            e = r.json().get("error") or {}
+            if isinstance(e, dict):
+                why = ", ".join(x.get("reason", "") for x in e.get("errors") or [] if x.get("reason"))
+                return f"HTTP {r.status_code} {why or ''} {e.get('message', '')}".strip()
+        except ValueError:
+            pass
+        return f"HTTP {r.status_code} {r.text[:200]}".strip()
+
+    async def set_thumbnail(self, video_id: str, data: bytes, mime: str = "image/jpeg") -> None:
+        for force in (False, True):
+            async with self._client() as http:
+                r = await http.post(THUMB_URL, params={"videoId": video_id, "uploadType": "media"},
+                                    content=data, headers={**await self._auth(force), "Content-Type": mime})
+            if r.status_code == 401 and not force:
+                continue
+            if r.status_code == 200:
+                return
+            if r.status_code == 403:
+                raise YouTubeError("YouTube nedovolil vlastní miniaturu – kanál musí být ověřený telefonem "
+                                   "(youtube.com/verify)" + f" [{self._reason(r)}]")
+            raise YouTubeError(f"miniatura se nenastavila: {self._reason(r)}")
+
+
+def watch_url(video_id: str, short: bool = False) -> str:
+    return f"https://youtube.com/shorts/{video_id}" if short else f"https://youtu.be/{video_id}"
+
+
+def studio_url(video_id: str) -> str:
+    return f"https://studio.youtube.com/video/{video_id}/edit"
+
+
+def thumb_map_name(video_id: str) -> str:
+    """Soubor na Drivu (<cíl>/_youtube/<id>.json) se seznamem kandidátů na miniaturu – čte ho malina po klepnutí."""
+    return f"_youtube/{video_id}.json"
+
+
+def thumb_map(files: list[str], title: str) -> str:
+    return json.dumps({"thumbs": files, "title": title}, ensure_ascii=False)

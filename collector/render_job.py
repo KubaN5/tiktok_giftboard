@@ -6,6 +6,8 @@ Sběrač na Raspberry (RECORD_UPLOAD + RECORD_OVERLAY=github) po vysílání nah
 a do <cíl>/_fronta/ uloží úlohu (JSON). Tenhle skript projde frontu, pro každou úlohu stáhne video a události,
 vyrobí *_overlay.mp4 stejným kódem jako sběrač (tracker.render_overlays → overlay.py), nahraje výsledek zpátky
 (<cíl>/YouTube/ + .txt s názvem a popisem, nebo <cíl>/<účet>/) a pošle zprávu na Telegram.
+S YOUTUBE_UPLOAD v úloze (z .env na malině) a secrets YOUTUBE_CLIENT_ID / _SECRET / _REFRESH_TOKEN video i Shorts
+rovnou nahraje na YouTube (výchozí neveřejně) a pod kandidáty na miniaturu pošle tlačítka 1–4 (obslouží je malina).
 
 Hotové úlohy se přesunou do _fronta/hotovo/, po 3 neúspěšných pokusech do _fronta/chyba/
 (zpět do fronty = přesunout soubor o složku výš a workflow spustit znovu).
@@ -28,6 +30,7 @@ import time
 from pathlib import Path
 
 import tracker
+import youtube_api
 
 log = logging.getLogger("render_job")
 MAX_ATTEMPTS = 3
@@ -171,8 +174,17 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
 
     messages: list[str] = []
     tracker.notify = lambda *m: messages.extend(m)          # zprávy poslat až po nahrání na Drive
-    albums: list[tuple[list, str]] = []                      # kandidáti na miniaturu – album až po zprávě o videu
-    tracker.notify_photos = lambda photos, caption="": albums.append((photos, caption))
+    albums: list[tuple[list, str, dict | None]] = []         # kandidáti na miniaturu – album až po zprávě o videu
+    tracker.notify_photos = lambda photos, caption="", meta=None: albums.append((photos, caption, meta))
+    privacy = (job.get("youtube") or {}).get("upload")
+    yt = youtube_api.YouTube.from_env() if privacy else None
+    if privacy and yt is None:
+        log.warning("Úloha chce nahrát na YouTube (%s), ale chybí secrets YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / "
+                    "YOUTUBE_REFRESH_TOKEN – zůstává ruční nahrání", privacy)
+        messages.append("⚠️ <b>Automatický upload na YouTube je zapnutý, ale v GitHubu chybí secrets</b> "
+                        "<code>YOUTUBE_CLIENT_ID</code> / <code>YOUTUBE_CLIENT_SECRET</code> / "
+                        "<code>YOUTUBE_REFRESH_TOKEN</code> – video nahraj ručně.")
+    tracker.YT_AUTO = yt is not None
     done: list[Path] = []
     if ok:
         yt = job.get("youtube")
@@ -192,17 +204,32 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         ok = bool(done)
     if ok:
         log.info("Nahrávám výsledek na Drive…")
-        ok = rclone_ok("move", str(up), remote, "--drive-chunk-size", "64M")
+        # s uploadem na YouTube se kopíruje (videa jsou pak potřeba ještě lokálně), pracovní složka se maže na konci
+        ok = rclone_ok("copy" if yt else "move", str(up), remote, "--drive-chunk-size", "64M")
     if ok:
         # díly vysílání a zip s profilovkami zůstávají v _prace/ ještě KEEP_WORK_DAYS dní (přerender = vrátit úlohu
         # z _fronta/hotovo do _fronta); starší se mažou na začátku každého běhu (clean_work)
-        rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
+        if yt:
+            messages.extend(await upload_youtube(yt, privacy, up, remote, job, streamer))
+            write_thumb_maps(remote, work, job, albums)
+            tmp = work / "_done" / name                     # do hotovo/ i s ID videí (přerender nenahraje znovu)
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+            if rclone_ok("moveto", str(tmp), f"{remote}/{DONE}/{name}"):
+                rclone_ok("deletefile", f"{remote}/{QUEUE}/{name}")
+        else:
+            rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
         shown = str(up)
         await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
         if tracker.TELEGRAM:
-            for photos, caption in albums:
+            ids = job.get("youtube_ids") or {}
+            for photos, caption, meta in albums:
                 await tracker.TELEGRAM.send_photos(
                     photos, caption.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)), retries=2)
+                vid = ids.get((meta or {}).get("video") or "")
+                if vid:
+                    await tracker.TELEGRAM.send("🖼 Kterou miniaturu nastavit na YouTube? (pořadí jako v albu)",
+                                                retries=2, markup=thumb_buttons(vid, len(photos)))
         log.info("Hotovo: %s", ", ".join(p.name for p in done))
     else:
         job["attempts"] = int(job.get("attempts") or 0) + 1
@@ -220,6 +247,80 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
                     + (f"\n<a href=\"{url}\">Log běhu</a>" if url else "")])
     shutil.rmtree(work, ignore_errors=True)
     return ok
+
+
+def is_short(video: Path) -> bool:
+    return "_short" in video.stem and not video.stem.endswith("_overlay")
+
+
+async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remote: str, job: dict,
+                         streamer: str) -> list[str]:
+    """Nahraje hotová videa z <práce>/up/YouTube (hlavní video první, pak Shorts). ID ukládá do job["youtube_ids"]
+    (klíč = název souboru) – přerender stejné úlohy už nahrané video nenahraje podruhé. Vrací zprávy na Telegram."""
+    esc = tracker.tg_escape
+    ids: dict = job.setdefault("youtube_ids", {})
+    cz = youtube_api.PRIVACY_CZ.get(privacy, privacy)
+    msgs: list[str] = []
+    for v in sorted((up / "YouTube").glob("*.mp4"), key=lambda p: (is_short(p), p.name)):
+        short = is_short(v)
+        drive = f"{remote}/YouTube/{v.name}"
+        try:
+            title, desc = youtube_api.parse_info(v.with_suffix(".txt"))
+        except Exception as ex:
+            log.warning("YouTube: %s – %s", v.name, ex)
+            msgs.append(f"⚠️ <b>Upload na YouTube se nepovedl</b> ({esc(ex)})\nNahraj ručně: 📁 <code>{esc(drive)}</code>")
+            continue
+        if v.name in ids:
+            log.info("YouTube: %s už je nahrané (%s) – přeskakuji", v.name, ids[v.name])
+            msgs.append(f"ℹ️ Video už bylo na YouTube nahrané dřív: "
+                        f"<a href=\"{youtube_api.watch_url(ids[v.name], short)}\">{esc(title)}</a>")
+            continue
+        log.info("YouTube: nahrávám %s (%.2f GB, %s)…", v.name, v.stat().st_size / 1e9, privacy)
+        started = time.monotonic()
+        try:
+            res = await yt.upload(v, title, desc, privacy)
+        except Exception as ex:
+            log.warning("YouTube: upload %s selhal: %s", v.name, ex)
+            msgs.append(f"⚠️ <b>Upload {'Shortu' if short else 'videa'} na YouTube se nepovedl</b>\n"
+                        f"{esc(str(ex)[:400])}\n\nNahraj ručně: 📁 <code>{esc(drive)}</code>\n"
+                        f"Název (klepnutím zkopíruješ):\n<code>{esc(title)}</code>")
+            if not short:
+                msgs.append(f"Popis:\n<pre>{esc(desc[:3500])}</pre>")
+            continue
+        vid = res["id"]
+        ids[v.name] = vid
+        log.info("YouTube: hotovo za %.1f min → %s (viditelnost %s)", (time.monotonic() - started) / 60, vid,
+                 res.get("privacy"))
+        link = f"<a href=\"{youtube_api.watch_url(vid, short)}\">{esc(title)}</a>"
+        if short:
+            msg = f"📱 <b>Short nahrán na YouTube</b> ({cz})\n{link}"
+        else:
+            msg = (f"✅ <b>Video nahráno na YouTube</b> ({cz})\n@{esc(streamer)} · {link}\n"
+                   f"Zkontroluj a zveřejni v <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studiu</a>.")
+        got = res.get("privacy")
+        if got and got != privacy:
+            msg += (f"\n⚠️ YouTube ho nastavil jako <b>{esc(youtube_api.PRIVACY_CZ.get(got, got))}</b> místo {cz} – "
+                    "zámek neověřených API projektů možná pořád platí.")
+        msgs.append(msg)
+    return msgs
+
+
+def write_thumb_maps(remote: str, work: Path, job: dict, albums: list) -> None:
+    """<cíl>/_youtube/<id>.json = cesty ke kandidátům na miniaturu na Drivu (pro tlačítka 1–4, obslouží malina)."""
+    ids = job.get("youtube_ids") or {}
+    for _, _, meta in albums:
+        vid = ids.get((meta or {}).get("video") or "")
+        if not vid or not meta.get("files"):
+            continue
+        f = work / "_youtube" / f"{vid}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(youtube_api.thumb_map([f"_miniatury/{n}" for n in meta["files"]], meta["video"]),
+                     encoding="utf-8")
+        rclone_ok("copyto", str(f), f"{remote}/{youtube_api.thumb_map_name(vid)}")
+
+
+def thumb_buttons(vid: str, count: int) -> dict:
+    return {"inline_keyboard": [[{"text": str(n), "callback_data": f"ytt:{vid}:{n}"} for n in range(1, count + 1)]]}
 
 
 KEEP_WORK_DAYS = int(os.getenv("KEEP_WORK_DAYS", "14"))

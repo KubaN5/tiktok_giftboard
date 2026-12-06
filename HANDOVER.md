@@ -228,8 +228,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   (spojení), YouTube .txt, Telegram (mock), dispatch (mock 204), chybová větev 3×. Na skutečném Drivu / GitHubu zatím ne.
 
 ## Příprava pro YouTube + Telegram (od 24. 11. 2026)
-- Automatický upload přes YouTube Data API zamítnut: videa z neověřeného API projektu jsou **zamčená jako soukromá**
-  (nejde změnit ani odvolat), veřejné jen po auditu. Jakub chce veřejná videa → ruční upload, sběrač jen připraví.
+- ~~Automatický upload zamítnut (zámek neověřených API projektů)~~ – **neplatí od 6. 12. 2026**: YouTube zámek zrušil
+  2. 11. 2026 (revision history YouTube Data API), viz „Automatický upload na YouTube“ níže.
 - `YOUTUBE_PREP=1` (jen s `RECORD_OVERLAY=1`, jinak varování a vypnuto): v `render_overlays` po úspěšném overlayi
   `prepare_youtube()` → `.txt` (UTF-8 BOM, název + popis) a přesun MP4 do `YOUTUBE_DIR` (výchozí `<share|out>/YouTube`)
   jako `<účet>_<stem>_overlay.mp4`. Popis: top 10 + součty z RPC `leaderboard` / `leaderboard_totals` s `p_stream_id`
@@ -472,3 +472,28 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   medaile, profilovka, jméno a částka **jen v Kč** (žádné coiny – na miniatuře je i celková částka v Kč). Dárci = konečné
   pořadí vysílání z overlaye (`thumbs.json` → `top`, posledního dílu), profilovky overlay uloží vedle videa jako
   `<video>.av<N>.png` (sběrač je načte a smaže); bez fotky barevné kolečko s iniciálou. Písma Anton + Poppins Bold (OFL).
+
+## Automatický upload na YouTube (od 6. 12. 2026)
+- Důvod: YouTube Data API revision history **2. 11. 2026** – videa z neověřených projektů už nejsou omezená na private.
+  Jakub zvolil: výchozí **unlisted** (zkontroluje a zveřejní), Shorts taky, miniatura přes **tlačítka 1–4 v Telegramu**.
+- `collector/youtube_api.py` (jen httpx): `YouTube.from_env()` (`YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN`), refresh tokenu
+  (`invalid_grant` → hláška „spusť youtube_auth.py“), resumable upload po 64 MB (308 + `Range`, 5xx/429/síť → dotaz
+  `bytes */N` a navázání, 404 = nová relace, 401 = nový token), metadata: kategorie 24, cs, `selfDeclaredMadeForKids=false`.
+  Vrací skutečnou `privacyStatus` – když se liší od požadované, zpráva varuje (zámek by pořád platil).
+  `set_thumbnail()` (403 = kanál neověřený telefonem), `parse_info()` čte `.txt` z `prepare_youtube` / `render_short`.
+- `collector/youtube_auth.py`: jednorázově na PC s prohlížečem (čistý Python), loopback OAuth + PKCE, scopes
+  `youtube.upload` + `youtube.readonly` (jen kvůli výpisu názvu kanálu), vypíše 3 řádky. Aplikace v Google Cloud musí být
+  **„In production“** (v Testing Google ruší refresh token po 7 dnech); neověřená = jen varování při přihlášení.
+- Zapnutí: `YOUTUBE_UPLOAD=unlisted|private|public` v `.env` na malině → `RecordConfig.youtube_upload` → úloha
+  `youtube.upload`. Jen pro `RECORD_OVERLAY=github` (lokální overlay na PC nenahrává). Secrets v GitHubu (overlay.yml env).
+- `render_job.process`: s uploadem `tracker.YT_AUTO = True` (prepare_youtube / render_short neposílají „nahraj ručně“),
+  Drive přes `rclone copy` (ne move), pak `upload_youtube()` – hlavní video první, pak Shorts; ID do `job["youtube_ids"]`
+  (klíč = název souboru) a úloha se zapíše do `_fronta/hotovo` i s nimi → přerender nenahraje podruhé. Selhání = zpráva
+  „nahraj ručně“ s cestou na Drivu + název/popis. Bez secrets a se zapnutým uploadem = varování, ruční cesta.
+- Miniatura: `notify_photos(..., meta={"video", "files"})` → po uploadu `<cíl>/_youtube/<id>.json` (cesty `_miniatury/…`),
+  po albu zpráva s inline tlačítky `ytt:<id>:<n>`. **Obsluhuje malina** v `tikleap_check` smyčce (`getUpdates` s
+  `callback_query`, jen chat `TELEGRAM_CHAT_ID`) → `telegram_button()` → `rclone cat` mapy a JPG → `thumbnails.set`.
+  Malina proto potřebuje stejné 3 `YOUTUBE_*` v `.env` a `youtube_api.py` v Docker image (Dockerfile COPY → rebuild).
+- Archiv na webu (RSS kanálu) uvidí video až po zveřejnění (unlisted v RSS není).
+- Test offline: `/home/claude/tests/test_yt.py` (mock upload s 503 uprostřed, `.txt`, upload_youtube + opakování,
+  mapa miniatur, tlačítko na malině vč. cizího chatu a neexistujícího kandidáta). Na skutečném YouTube zatím neověřeno.
