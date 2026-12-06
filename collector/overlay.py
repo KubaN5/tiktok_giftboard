@@ -450,6 +450,12 @@ def fetch_anims(found: dict[str, dict]) -> dict[str, dict]:
                     cfgf.write_text(json.dumps(cfg_raw), encoding="utf-8")
             raw = json.loads(cfgf.read_text(encoding="utf-8"))
             part = raw.get("portrait") or raw.get("landscape") or {}
+            if "rgbFrame" not in part or "aFrame" not in part:
+                # 6. 12.: starší dary (Fireworks) mají v config.json jen path/align → klasický formát AlphaPlayeru:
+                # vlevo maska průhlednosti, vpravo barva, každá polovina široká jako výsledek
+                vw, vh = video_size(mp4)
+                part = {**part, "aFrame": [0, 0, vw // 2, vh], "rgbFrame": [vw // 2, 0, vw // 2, vh],
+                        "w": vw // 2, "h": vh}
             rgb, al = [int(x) for x in part["rgbFrame"]], [int(x) for x in part["aFrame"]]
             w, h = int(part.get("w") or rgb[2]), int(part.get("h") or rgb[3])
             frames = int(part.get("f") or 0)
@@ -1584,6 +1590,15 @@ def split_deleted(c: dict, vt, s0: float, s1: float) -> list[tuple[float, float,
     if dv >= s1:
         return [(s0, s1, False)]
     return [(s0, dv, False), (dv, s1, True)]
+
+
+def video_size(path: Path) -> tuple[int, int]:
+    """Šířka a výška prvního obrazového proudu (ffprobe)."""
+    ffprobe = shutil.which("ffprobe") or "ffprobe"
+    out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30).stdout
+    w, h = (int(x) for x in out.strip().split(",")[:2])
+    return w, h
 
 
 def asset_duration(path: Path) -> float:
