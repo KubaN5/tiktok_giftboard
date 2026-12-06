@@ -1791,55 +1791,43 @@ def env_shorts() -> bool:
     return (os.getenv("YOUTUBE_SHORTS") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
 
 
-def env_shorts_max() -> int:
-    """YOUTUBE_SHORTS_MAX = nejvíc klipů z jednoho vysílání (výchozí 3: nejtěsnější duel + 2 největší dary)."""
+def env_int(name: str, default: int, low: int = 0) -> int:
     try:
-        return max(1, int((os.getenv("YOUTUBE_SHORTS_MAX") or "3").strip()))
+        return max(low, int((os.getenv(name) or str(default)).strip()))
     except ValueError:
-        return 3
+        return default
+
+
+def env_shorts_max() -> int:
+    """YOUTUBE_SHORTS_MAX = pojistka – nejvíc klipů z jednoho vysílání (výchozí 20)."""
+    return env_int("YOUTUBE_SHORTS_MAX", 20, 1)
 
 
 def best_moments(events: list[dict], streamer: str, limit: int | None = None) -> list[tuple[float, float, str]]:
-    """Momenty vysílání pro Shorts: [(začátek epoch, konec epoch, popisek)], nejvýš `limit`.
-    1) nejtěsnější duel (jakýkoli výsledek, nejmenší rozdíl skóre): posledních 40 s + 8 s po konci;
-    2) největší dary (≥ BIG_GIFT coinů, od sebe aspoň 2 min): 12 s před a 16 s po daru."""
+    """Momenty vysílání pro Shorts: [(začátek epoch, konec epoch, popisek)] v časovém pořadí (6. 12., Jakub):
+    1) každý dar za aspoň YOUTUBE_SHORTS_COINS coinů (výchozí 500);
+    2) když jich je míň než YOUTUBE_SHORTS_MIN (výchozí 3), doplní se další největší dary (≥ BIG_GIFT).
+    Klip = 12 s před a 16 s po daru; dar do 30 s od už vybraného je v jeho klipu (nový se nedělá).
+    Nejvýš `limit` (YOUTUBE_SHORTS_MAX). Duely se už nevybírají (nejtěsnější duel zrušen 6. 12.)."""
     import overlay
     limit = env_shorts_max() if limit is None else limit
-    out: list[tuple[float, float, str]] = []
-    ours = overlay.our_side(events, streamer)
-    tight = None
-    for b in overlay.parse_battles(events):
-        if not b.get("finish") or not b.get("result"):
-            continue
-        me = ours if ours in b["result"] else next(iter(b["result"]))
-        mine = b["result"].get(me, 0)
-        other = max((v for k, v in b["result"].items() if k != me), default=0)
-        if mine + other == 0:
-            continue
-        key = (abs(mine - other), -(mine + other))        # nejmenší rozdíl, při shodě víc coinů
-        if tight is None or key < tight[0]:
-            opp = next((a.get("display_id") for k, a in (b.get("anchors") or {}).items() if k != me
-                        and a.get("display_id")), None)
-            res = "VÝHRA!" if mine > other else "PROHRA" if mine < other else "REMÍZA"
-            tight = (key, b, f"Nejtěsnější duel{' s @' + opp if opp else ''} – {res}")
-    if tight and limit > 0:
-        b = tight[1]
-        out.append((max(b["start"], b["finish"] - 40), b["finish"] + 8, tight[2]))
+    every = env_int("YOUTUBE_SHORTS_COINS", 500, 1)
+    fill = env_int("YOUTUBE_SHORTS_MIN", 3)
     gifts = [e for e in events if e.get("type") == "gift" and not e.get("streak")]
-    gifts.sort(key=lambda e: -(int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)))
-    picked: list[float] = []
+    value = lambda e: int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
+    gifts.sort(key=lambda e: (-value(e), e.get("t") or 0))
+    picked: list[dict] = []
     for g in gifts:
-        if len(out) >= limit:
+        total = value(g)
+        if len(picked) >= limit or total < overlay.BIG_GIFT or (total < every and len(picked) >= fill):
             break
-        total = int(g.get("unit") or 0) * max(int(g.get("count") or 1), 1)
-        if total < overlay.BIG_GIFT:
-            break
-        if any(abs(g["t"] - t) < 120 for t in picked):
+        if any(abs(g["t"] - p["t"]) < 30 for p in picked):
             continue
-        picked.append(g["t"])
-        who = overlay.name_of(g)
-        out.append((g["t"] - 12, g["t"] + 16, f"{who}: {overlay.clean(g.get('gift'), 20) or 'dar'} x{g.get('count') or 1}!"))
-    return out
+        picked.append(g)
+    picked.sort(key=lambda g: g["t"])
+    return [(g["t"] - 12, g["t"] + 16,
+             f"{overlay.name_of(g)}: {overlay.clean(g.get('gift'), 20) or 'dar'} x{g.get('count') or 1}!")
+            for g in picked]
 
 
 async def render_shorts(streamer: str, videos: list[Path], events: Path, cfg: RecordConfig,
@@ -1849,7 +1837,7 @@ async def render_shorts(streamer: str, videos: list[Path], events: Path, cfg: Re
     evs = overlay.load_events(events)
     moments = best_moments(evs, streamer)
     if not moments:
-        log.info("@%s: Shorts – žádný duel ani velký dar, klip se nevyrábí", streamer)
+        log.info("@%s: Shorts – žádný velký dar, klip se nevyrábí", streamer)
         return []
     res: list[Path] = []
     for n, moment in enumerate(moments, 1):

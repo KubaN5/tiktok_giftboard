@@ -497,3 +497,6 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Archiv na webu (RSS kanálu) uvidí video až po zveřejnění (unlisted v RSS není).
 - Test offline: `/home/claude/tests/test_yt.py` (mock upload s 503 uprostřed, `.txt`, upload_youtube + opakování,
   mapa miniatur, tlačítko na malině vč. cizího chatu a neexistujícího kandidáta). Na skutečném YouTube zatím neověřeno.
+- **Shorts od 6. 12. (Jakub):** nejtěsnější duel zrušen. `best_moments()` = každý dar ≥ `YOUTUBE_SHORTS_COINS` (500),
+  doplněno největšími dary (≥ BIG_GIFT) do `YOUTUBE_SHORTS_MIN` (3); dar do 30 s od vybraného se nepočítá (je v klipu);
+  pojistka `YOUTUBE_SHORTS_MAX` (20, dřív = počet 3!). Klipy v časovém pořadí. Běží v GitHub Actions → malina beze změny.
