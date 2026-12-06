@@ -22,6 +22,7 @@ import json
 import secrets
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -85,9 +86,18 @@ def main() -> int:
     print("Google ukáže „Google tuto aplikaci neověřil“ → Pokročilé / Advanced → Přejít na … (nebezpečné) – "
           "je to tvoje vlastní aplikace.\n")
     threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
-    while "code" not in result and "error" not in result:
-        server.handle_request()
-    server.server_close()
+    server.timeout = 1                          # Ctrl+C na Windows zabere hned, ne až po další návštěvě
+    deadline = time.monotonic() + 600
+    try:
+        while "code" not in result and "error" not in result:
+            if time.monotonic() > deadline:
+                raise SystemExit("Za 10 minut nepřišla odpověď z prohlížeče – spusť skript znovu.")
+            server.handle_request()
+    except KeyboardInterrupt:
+        raise SystemExit("Přerušeno (Ctrl+C). Pokud prohlížeč ukázal „Přístup zablokován“, aplikace je ještě v režimu "
+                         "Testing – v Google Cloud: Audience → Publish app, pak skript spusť znovu.")
+    finally:
+        server.server_close()
     if "error" in result:
         raise SystemExit(f"Přihlášení zrušeno / odmítnuto: {result['error']}")
 
