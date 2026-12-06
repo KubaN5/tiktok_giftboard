@@ -1,0 +1,35 @@
+# Zkouška uploadu na YouTube: vyrobí 5s testovací video a nahraje ho (výchozí neveřejně) se secrets YOUTUBE_*.
+# Ručně: Actions → Test YouTube uploadu → Run workflow. Testovací video pak smaž v YouTube Studiu.
+name: Test YouTube uploadu
+
+on:
+  workflow_dispatch:
+    inputs:
+      privacy:
+        description: "Viditelnost (unlisted / private / public)"
+        required: false
+        default: "unlisted"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg + httpx
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+          pip install -q "httpx>=0.27"
+      - name: Upload testovacího videa
+        working-directory: collector
+        run: python youtube_api.py --test "${{ inputs.privacy }}"

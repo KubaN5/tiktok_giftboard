@@ -230,3 +230,48 @@ def thumb_map_name(video_id: str) -> str:
 
 def thumb_map(files: list[str], title: str) -> str:
     return json.dumps({"thumbs": files, "title": title}, ensure_ascii=False)
+
+
+async def _selftest(privacy: str) -> int:
+    """python youtube_api.py --test: 5s zkušební video (ffmpeg) → YouTube; ověří přístup i to, že video není zamčené."""
+    import shutil
+    import subprocess
+    import tempfile
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    yt = YouTube.from_env()
+    if yt is None:
+        print("❌ Chybí YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN")
+        return 1
+    ffmpeg = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
+    if not ffmpeg:
+        print("❌ Chybí ffmpeg")
+        return 1
+    with tempfile.TemporaryDirectory() as d:
+        video = Path(d) / "test.mp4"
+        subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=5",
+                        "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-shortest", str(video)], check=True)
+        try:
+            await yt.access_token()
+            print("✅ Přihlášení ke YouTube funguje")
+            res = await yt.upload(video, "Test uploadu – Galerie hanby (smazat)",
+                                  "Zkušební video z GitHub Actions, klidně ho smaž.", privacy)
+        except YouTubeError as ex:
+            print(f"❌ {ex}")
+            return 1
+    print(f"✅ Nahráno: {watch_url(res['id'])}  ·  Studio: {studio_url(res['id'])}")
+    got = res.get("privacy")
+    if got == privacy:
+        print(f"✅ Viditelnost {PRIVACY_CZ.get(got, got)} = jak jsme chtěli – zámek neověřených projektů neplatí")
+    else:
+        print(f"⚠️ Chtěli jsme {PRIVACY_CZ.get(privacy, privacy)}, YouTube nastavil {PRIVACY_CZ.get(got, got)}")
+    print("Zkontroluj za pár minut i v YouTube Studiu (zámek může přijít až po zpracování) a test video smaž.")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) >= 2 and sys.argv[1] == "--test":
+        sys.exit(asyncio.run(_selftest(privacy_from_env(sys.argv[2] if len(sys.argv) > 2 else "unlisted")
+                                       or "unlisted")))
+    print("Použití: python youtube_api.py --test [unlisted|private|public]")
