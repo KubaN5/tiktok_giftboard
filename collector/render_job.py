@@ -187,12 +187,12 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     tracker.YT_AUTO = yt is not None
     done: list[Path] = []
     if ok:
-        yt = job.get("youtube")
+        ytj = job.get("youtube")                            # nastavení popisu (ne klient `yt` pro upload!)
         cfg = tracker.RecordConfig(
             ffmpeg, out, "origin", share_dir=up, overlay=True,
-            youtube_dir=(up / "YouTube") if yt else None,
-            youtube_title=(yt or {}).get("title") or tracker.DEFAULT_YT_TITLE,
-            youtube_link=(yt or {}).get("link") or "")
+            youtube_dir=(up / "YouTube") if ytj else None,
+            youtube_title=(ytj or {}).get("title") or tracker.DEFAULT_YT_TITLE,
+            youtube_link=(ytj or {}).get("link") or "")
         (up / streamer).mkdir(parents=True, exist_ok=True)
         (out / streamer).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
