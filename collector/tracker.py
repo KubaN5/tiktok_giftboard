@@ -1598,6 +1598,21 @@ def fmt_ts(sec: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+_CH_TITLE = re.compile(r"^@(?P<who>.+) je nový (?P<ttl>\S+)$")
+_CH_GIFT = re.compile(r"^.+ x\d+ od @(?P<who>.+) \(.+\)$")
+
+
+def _merge_chapter(a: dict, b: dict) -> dict | None:
+    """Dar a nový titul (RICO/PONGO/CHARLEY) od stejného dárce do 15 s → „Dar xN od @X (N coinů) – nový TITUL“.
+    Jinak None (menší kapitola ustoupí jako dřív)."""
+    for t, g in ((a, b), (b, a)):
+        mt, mg = _CH_TITLE.match(str(t.get("title", ""))), _CH_GIFT.match(str(g.get("title", "")))
+        if mt and mg and mt["who"] == mg["who"] and " – nový " not in g["title"]:
+            return {"t": min(float(a["t"]), float(b["t"])), "title": f"{g['title']} – nový {mt['ttl']}",
+                    "prio": max(int(a.get("prio", 1)), int(b.get("prio", 1)))}
+    return None
+
+
 def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
     """Kapitoly pro popis videa podle pravidel YouTube: první 0:00, aspoň 3, každá aspoň 10 s dlouhá.
     Z kandidátů (duely, velké dary, nové tituly, rekord, závěr) bere ty důležitější, nejvýš 25."""
@@ -1607,8 +1622,13 @@ def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
     for c in cand:                                       # důležitější napřed; menší ustoupí, když je moc blízko
         if len(picked) >= 24:
             break
-        if all(abs(float(c["t"]) - float(p["t"])) >= 15 for p in picked):
-            picked.append(c)
+        near = [p for p in picked if abs(float(c["t"]) - float(p["t"])) < 15]
+        if not near:
+            picked.append(dict(c))
+            continue
+        merged = _merge_chapter(near[0], c)               # 6. 12.: dar a nový titul téhož dárce → jedna kapitola
+        if merged:
+            near[0].update(merged)
     picked.sort(key=lambda c: float(c["t"]))
     if len(picked) < 2:
         return []
