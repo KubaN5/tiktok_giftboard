@@ -2929,18 +2929,22 @@ def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length
         t = float(m.group(1))
         cw, ch, cx, cy = map(int, m.groups()[1:])
         mid = cy + ch / 2
-        ok = 0.2 * h < ch < 0.92 * h and cw > 0.6 * w and abs(mid - h / 2) < 0.15 * h
+        # 6. 12.: šířka se mění podle obsahu oken – když má soupeř tmavý obraz, cropdetect vrátí jen levou polovinu
+        # (cw ~0,45 w) → dřív se duel na pár s až desítky s „odzoomoval“. Duel poznáme podle výšky a polohy pruhů.
+        ok = 0.2 * h < ch < 0.92 * h and cw > 0.4 * w and abs(mid - h / 2) < 0.15 * h
         samples.append((t, (cx, cy, cw, ch) if ok else None))
     samples.sort(key=lambda s: s[0])
     tol = 0.03 * h
 
-    def similar(a: tuple, b: tuple) -> bool:
-        return all(abs(p - q) <= tol for p, q in zip(a, b))
+    def similar(a: tuple, b: tuple) -> bool:                # jen svisle (y, výška) – šířku viz výše
+        return abs(a[1] - b[1]) <= tol and abs(a[3] - b[3]) <= tol
 
     def union(boxes: list[tuple]) -> tuple[int, int, int, int]:
         x0 = min(b[0] for b in boxes) // 2 * 2
         y0 = min(b[1] for b in boxes) // 2 * 2
         x1 = min(w, max(b[0] + b[2] for b in boxes))
+        if x1 - x0 < 0.6 * w:                                 # jen „poloviční“ vzorky → celé okno duelu
+            x0, x1 = 0, w
         y1 = min(h, max(b[1] + b[3] for b in boxes))
         return x0, y0, (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
 
@@ -2975,7 +2979,13 @@ def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length
     out = []
     for g in groups[:MAX_CROPS]:
         out += [(max(r["start"], 0.0), r["end"], g["box"]) for r in g["runs"]]
-    return sorted(out)
+    merged: list[tuple] = []                              # 6. 12.: krátké výpadky (≤ 5 s) se stejným výřezem přemostit
+    for c in sorted(out):
+        if merged and c[2] == merged[-1][2] and c[0] - merged[-1][1] <= 5.0:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], c[1]), c[2])
+        else:
+            merged.append(c)
+    return merged
 
 
 def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
