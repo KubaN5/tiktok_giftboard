@@ -74,6 +74,7 @@
   .days button:disabled { opacity:.45; cursor:default; }
   .days button .live { margin:0 0 0 3px; }
   @media (max-width:640px) { .days { grid-template-columns:repeat(4, 1fr); } }
+  .pick { display:grid; grid-template-columns:1fr 1fr; gap:8px; width:100%; } .pick select { min-width:0; width:100%; text-overflow:ellipsis; }
   .range label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
   .range input { background:var(--card); color:var(--fg); border:1px solid var(--acc); border-radius:8px; padding:7px 8px;
                  font:inherit; }
@@ -371,7 +372,10 @@
       <label>Od <input type="date" id="r-from" min="2026-11-24"></label>
       <label>do <input type="date" id="r-to" min="2026-11-24"></label>
     </div>
-    <select id="stream"><option value="">— konkrétní vysílání —</option></select>
+    <div class="pick">   <!-- 7. 12.: vlevo konkrétní den, vpravo konkrétní vysílání -->
+      <select id="daysel" aria-label="Konkrétní den"><option value="">— konkrétní den —</option></select>
+      <select id="stream" aria-label="Konkrétní vysílání"><option value="">— konkrétní vysílání —</option></select>
+    </div>
   </div>
 </header>
 <main>
@@ -1244,7 +1248,7 @@ function renderDays(streams) {
   let html = "";
   for (let i = 0; i < 8; i++) {
     const dt = new Date(today.getTime() - i * 864e5), d = ymd(dt);
-    const p = i ? "day" : "today", on = !streamId && (i ? period === "day" && dayVal === d : period === "today");
+    const p = i ? "day" : "today", on = !streamId && (period === "day" && dayVal === d || !i && period === "today");
     const has = sum[d] != null, early = dayStart(d) < DATA_FROM;
     html += `<button type="button" data-p="${p}" data-day="${d}" class="${on ? "on" : ""}" ${!i || has ? "" : "disabled"}
       title="${has ? "" : early ? "Data sbíráme až od 24. 11. 2026" : "Ten den nebylo vysílání"}">
@@ -1254,11 +1258,29 @@ function renderDays(streams) {
   }
   const box = $("#days");
   if (box.dataset.h !== html) { box.innerHTML = box.dataset.h = html; }
+  // výběr „konkrétní den“: všechny dny s vysíláním (od nejnovějšího), po měsících; překreslit jen při změně
+  const groups = [];
+  for (const d of Object.keys(sum).sort().reverse()) {
+    const dt = new Date(dayStart(d)), m = dt.toLocaleDateString("cs-CZ", { month:"long", year:"numeric" });
+    if (!groups.length || groups[groups.length - 1][0] !== m) groups.push([m, []]);
+    groups[groups.length - 1][1].push(`<option value="${d}">${WDAY[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.${live[d] ? " 🔴" : ""} · ${fmt(sum[d])} ${coinsWord(sum[d])} ≈ ${czk(sum[d], mixRate(list[d]))}</option>`);
+  }
+  const sel = $("#daysel"), opt = '<option value="">— konkrétní den —</option>' + groups.map(([m, o]) =>
+    `<optgroup label="${esc(m.charAt(0).toUpperCase() + m.slice(1))}">${o.join("")}</optgroup>`).join("");
+  if (sel.dataset.h !== opt) sel.innerHTML = sel.dataset.h = opt;
+  const want = !streamId && period === "day" ? dayVal : !streamId && period === "today" ? ymd(new Date()) : "";
+  if (sel.value !== want) sel.value = sum[want] != null ? want : "";
 }
 function setTabsOn() {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", !streamId && x.dataset.p === period));
   $("#days").dataset.h = "";                                // řádek dnů se překreslí s novým výběrem
 }
+$("#daysel").addEventListener("change", e => {
+  const v = e.target.value;
+  period = v ? "day" : "all"; dayVal = v;                 // prázdná volba = zpět na Celkem
+  streamId = ""; $("#stream").value = ""; start = 0; shown = PAGE; $("#range").hidden = true;
+  setTabsOn(); refresh();
+});
 $("#days").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
   period = b.dataset.p; dayVal = period === "day" ? b.dataset.day : "";
@@ -1279,7 +1301,7 @@ $("#tabs").addEventListener("click", e => {
 });
 $("#range").addEventListener("change", () => { start = 0; shown = PAGE; refresh(); });
 $("#stream").addEventListener("change", e => {
-  streamId = e.target.value; start = 0; shown = PAGE;
+  streamId = e.target.value; start = 0; shown = PAGE; if (streamId) $("#daysel").value = "";
   setTabsOn();
   $("#range").hidden = !!streamId || period !== "range";
   refresh();
@@ -1358,6 +1380,7 @@ $("#q").addEventListener("input", e => {
   /* žebříček: věnec z chvojí kolem dokola tabulky (7. 12.) – tabulka v obalu s odsazením, ať jehličí nezakrývá řádky */
   html.xmas .xmas-tbl { position:relative; padding:9px; margin:16px 0 12px; }
   html.xmas .xmas-tbl .xmas-frame { inset:-14px; }
+  @media (max-width:560px) { html.xmas .xmas-tbl { padding:0; margin-top:14px; } }   /* mobil: jen pruh nahoře, tabulka potřebuje celou šířku */
   /* čepice na vítězi pódia */
   html.xmas .podium .p1 .wr::before { content:""; position:absolute; z-index:3; left:-2%; top:-11%; width:42%; aspect-ratio:1.15;
     transform:rotate(-30deg); pointer-events:none; background:no-repeat center/contain
@@ -1414,6 +1437,10 @@ $("#q").addEventListener("input", e => {
     for (const [x, y] of [[o + 4, o + 4], [W - o - 4, o + 4], [o + 4, H - o - 4], [W - o - 4, H - o - 4]]) s += bow(x, y);
     return `<svg xmlns="${NS}" viewBox="0 0 ${Math.round(W)} ${Math.round(H)}">${s}</svg>`;
   }
+  function topStrip(fr) {                                 // chvojí jen podél horní hrany; fr = samotný rámeček (už o 14 px větší)
+    const r = fr.getBoundingClientRect(), W = r.width, H = r.height, o = 14; seed = 7;
+    return `<svg xmlns="${NS}" viewBox="0 0 ${Math.round(W)} ${Math.round(H)}">${branch([[o + 2, o], [W - o - 2, o]], 9, 32)}${bow(o + 6, o + 2)}${bow(W - o - 6, o + 2)}</svg>`;
+  }
   function decorate() {
     const hero = document.querySelector(".hero");
     if (hero) {
@@ -1427,7 +1454,11 @@ $("#q").addEventListener("input", e => {
       if (!wr.classList.contains("xmas-tbl")) { wr = document.createElement("div"); wr.className = "xmas-tbl"; tbl.before(wr); wr.append(tbl); }
       let fr = wr.querySelector(":scope > .xmas-frame");
       if (!fr) { fr = document.createElement("div"); fr.className = "xmas-frame"; wr.append(fr); }
-      fr.innerHTML = frame(wr, false);                    // bez baněk – visely by přes hlavičku tabulky
+      const narrow = matchMedia("(max-width:560px)").matches;
+      // mobil: tabulka bývá širší než displej (posouvá se do strany) → pruh až k jejímu pravému okraji, ne k okraji obrazovky
+      fr.style.right = narrow ? `${-14 - Math.max(0, tbl.getBoundingClientRect().width - wr.getBoundingClientRect().width)}px` : "";
+      fr.innerHTML = narrow ? topStrip(fr)                  // mobil: jen chvojí přes horní hranu
+                   : frame(wr, false);                    // bez baněk – visely by přes hlavičku tabulky
     }
   }
   const go = () => decorate();
