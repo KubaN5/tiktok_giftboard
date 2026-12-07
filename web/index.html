@@ -64,6 +64,16 @@
   .tabs { flex:1 1 auto; } .tabs button { flex:1 1 auto; } #stream { flex:1 1 210px; }   /* řádek filtrů až k pravému okraji */
   .tabs button.on { border-color:var(--acc); color:var(--strong); background:var(--tab); }
   .range[hidden], select[hidden] { display:none; }
+  /* 7. 12.: jednotlivé dny – Dnes + 7 dní zpět, každý den se posune; pod datem coiny dne, dny bez LIVE šedé */
+  .days { display:grid; grid-template-columns:repeat(8, 1fr); gap:8px; width:100%; }
+  .days button { display:flex; flex-direction:column; align-items:center; gap:1px; padding:6px 4px; line-height:1.15; min-width:0; }
+  .days button b { font-weight:600; font-size:14px; white-space:nowrap; }
+  .days button small { color:var(--muted); font-size:11px; white-space:nowrap; }
+  .days button small.kc { font-size:10.5px; opacity:.85; }
+  .days button.on { border-color:var(--acc); color:var(--strong); background:var(--tab); }
+  .days button:disabled { opacity:.45; cursor:default; }
+  .days button .live { margin:0 0 0 3px; }
+  @media (max-width:640px) { .days { grid-template-columns:repeat(4, 1fr); } }
   .range label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
   .range input { background:var(--card); color:var(--fg); border:1px solid var(--acc); border-radius:8px; padding:7px 8px;
                  font:inherit; }
@@ -350,13 +360,13 @@
     <select id="streamer"></select>
     <div class="tabs bar" id="tabs">
       <button data-p="all" class="on">Celkem</button>
-      <button data-p="today">Dnes</button>
       <button data-p="30d">30 dní</button>
       <button data-p="7d">7 dní</button>
       <button data-p="24h">24 h</button>
       <button data-p="last">Poslední LIVE</button>
       <button data-p="range">Vlastní období</button>
     </div>
+    <div class="days" id="days" aria-label="Jednotlivé dny"></div>
     <div class="range bar" id="range" hidden>
       <label>Od <input type="date" id="r-from" min="2026-11-24"></label>
       <label>do <input type="date" id="r-to" min="2026-11-24"></label>
@@ -426,7 +436,7 @@
 const $ = s => document.querySelector(s);
 const CFG = window.APP_CONFIG || {};
 const CONTACT = ["galeriehanby", "gmail.com"];   // kontakt v patičce (skládá se až v prohlížeči kvůli spamu)
-let period = "all", streamId = "", rowsCache = "";
+let period = "all", streamId = "", rowsCache = "", dayVal = "";   // dayVal = RRRR-MM-DD u filtru jednoho dne (period "day")
 const PAGE = 25;          // dárců na stránku
 let start = 0, shown = PAGE, query = "", seq = 0;   // start = od kolikátého dárce (stránka), shown = kolik jich je vidět
 const fmt = n => Number(n || 0).toLocaleString("cs-CZ");
@@ -545,18 +555,21 @@ const PERIOD_MS = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const dayStart = v => { const [y, m, d] = v.split("-").map(Number); return new Date(y, m - 1, d).getTime(); };
 function rangeVals() {
+  if (period === "day") return [dayVal, dayVal];          // jeden den = Od–do se stejným dnem
   let f = $("#r-from").value, t = $("#r-to").value;
   if (f && t && f > t) [f, t] = [t, f];
   return [f, t];
 }
 const periodSince = () => period === "today" ? new Date().setHours(0, 0, 0, 0)
-                        : period === "range" ? (rangeVals()[0] ? dayStart(rangeVals()[0]) : null)
+                        : period === "range" || period === "day" ? (rangeVals()[0] ? dayStart(rangeVals()[0]) : null)
                         : PERIOD_MS[period] ? Date.now() - PERIOD_MS[period] : null;
 // konec období (ms, bez) – jen u Od–do
-const periodUntil = () => period === "range" && rangeVals()[1] ? dayStart(rangeVals()[1]) + 864e5 : null;
+const periodUntil = () => (period === "range" || period === "day") && rangeVals()[1] ? dayStart(rangeVals()[1]) + 864e5 : null;
 const czDay = v => { const [y, m, d] = v.split("-").map(Number); return `${d}. ${m}.`; };
 const PERIOD_TXT = { all: "Celkem", "30d": "Za 30 dní", "7d": "Za 7 dní", "24h": "Za 24 h", today: "Dnes" };
-const periodLabel = () => period === "range"
+const WDAY = ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"];
+const periodLabel = () => period === "day" ? `${WDAY[new Date(dayStart(dayVal)).getDay()]} ${czDay(dayVal)}`
+  : period === "range"
   ? (([f, t]) => f || t ? `Od ${f ? czDay(f) : "začátku"} do ${t ? czDay(t) : "dnes"}` : "Celkem")(rangeVals())
   : PERIOD_TXT[period] || "Celkem";
 
@@ -934,9 +947,9 @@ function tlNote(streams) {
     rows = tlRows;
     scope = `${rows.length === 1 ? "" : "všech "}${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním`;
   } else {
-    const [f, t] = period === "range" ? rangeVals() : period === "today" ? [ymd(new Date()), ymd(new Date())] : [null, null];
+    const [f, t] = period === "range" || period === "day" ? rangeVals() : period === "today" ? [ymd(new Date()), ymd(new Date())] : [null, null];
     const since = periodSince();
-    rows = period === "range" || period === "today"   // Od–do / Dnes: dny tak, jak je píše TikLeap
+    rows = period === "range" || period === "day" || period === "today"   // Od–do / Dnes: dny tak, jak je píše TikLeap
       ? tlRows.filter(r => (!f || r.day >= f) && (!t || r.day <= t))
       : tlRows.filter(r => since === null || tlDayStart(r.day) + 864e5 > since);   // 24 h / 7 / 30 dní: den zasahuje do období
     scope = `${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním (${periodLabel().toLowerCase()})`;
@@ -1126,6 +1139,7 @@ async function refresh() {
     const streams = lastStreams = await loadStreams();
     const covKey = `${s}|${period}|${streamId}|${rangeVals()}`;
     if (covKey !== covFor) { covFor = covKey; covShown = COV_PAGE; }   // jiný filtr → zase jen posledních 20
+    renderDays(streams);
     renderCoverage(streams);
     renderMonitor(s, streams);
     renderNews();
@@ -1135,8 +1149,8 @@ async function refresh() {
     const live = streams.some(x => !x.ended_at);
     $("#who").innerHTML = "@" + esc(s) + (live ? '<span class="live">LIVE</span>' : "");
     const my = ++seq;      // starší odpověď (pomalá síť) nesmí přepsat novější
-    const args = { p_streamer: s, p_period: period, p_stream_id: streamId ? Number(streamId) : null };
-    if (period === "range") { const [f, t] = rangeVals(); args.p_from = f || null; args.p_to = t || null; }
+    const args = { p_streamer: s, p_period: period === "day" ? "range" : period, p_stream_id: streamId ? Number(streamId) : null };
+    if (period === "range" || period === "day") { const [f, t] = rangeVals(); args.p_from = f || null; args.p_to = t || null; }
     let [rows, totArr, topArr] = await Promise.all([
       rpc("leaderboard", { ...args, p_limit: query ? PAGE : Math.min(start + shown, 5000), p_search: query || null }),
       rpc("leaderboard_totals", args),
@@ -1222,9 +1236,39 @@ function pager(donors) {
   return `<div class="pager">${html}</div>`;
 }
 
+// 7. 12.: řádek dnů – Dnes + 7 dní zpět (posouvá se o půlnoci sám, refresh běží každých 10 s)
+function renderDays(streams) {
+  const sum = {}, live = {}, list = {};
+  for (const x of streams) { const d = ymd(new Date(x.started_at)); sum[d] = (sum[d] || 0) + Number(x.diamonds || 0); (list[d] ||= []).push(x); if (!x.ended_at) live[d] = 1; }
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  let html = "";
+  for (let i = 0; i < 8; i++) {
+    const dt = new Date(today.getTime() - i * 864e5), d = ymd(dt);
+    const p = i ? "day" : "today", on = !streamId && (i ? period === "day" && dayVal === d : period === "today");
+    const has = sum[d] != null, early = dayStart(d) < DATA_FROM;
+    html += `<button type="button" data-p="${p}" data-day="${d}" class="${on ? "on" : ""}" ${!i || has ? "" : "disabled"}
+      title="${has ? "" : early ? "Data sbíráme až od 24. 11. 2026" : "Ten den nebylo vysílání"}">
+      <b>${i ? `${WDAY[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.` : "Dnes"}${live[d] ? '<span class="live">LIVE</span>' : ""}</b>
+      <small>${has ? `<i class="coin" aria-hidden="true"></i> ${fmt(sum[d])}` : i ? "bez LIVE" : "zatím nic"}</small>
+      ${has ? `<small class="kc">≈ ${czk(sum[d], mixRate(list[d]))}</small>` : ""}</button>`;   // Kč podle kurzu dne vysílání
+  }
+  const box = $("#days");
+  if (box.dataset.h !== html) { box.innerHTML = box.dataset.h = html; }
+}
+function setTabsOn() {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", !streamId && x.dataset.p === period));
+  $("#days").dataset.h = "";                                // řádek dnů se překreslí s novým výběrem
+}
+$("#days").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  period = b.dataset.p; dayVal = period === "day" ? b.dataset.day : "";
+  streamId = ""; $("#stream").value = ""; start = 0; shown = PAGE; $("#range").hidden = true;
+  setTabsOn(); refresh();
+});
 $("#tabs").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("#days").dataset.h = "";
   period = b.dataset.p; streamId = ""; $("#stream").value = ""; start = 0; shown = PAGE;
   $("#range").hidden = period !== "range";
   if (period === "range" && !$("#r-to").value) {          // výchozí: posledních 7 dní
@@ -1236,7 +1280,7 @@ $("#tabs").addEventListener("click", e => {
 $("#range").addEventListener("change", () => { start = 0; shown = PAGE; refresh(); });
 $("#stream").addEventListener("change", e => {
   streamId = e.target.value; start = 0; shown = PAGE;
-  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", !streamId && x.dataset.p === period));
+  setTabsOn();
   $("#range").hidden = !!streamId || period !== "range";
   refresh();
 });
@@ -1287,5 +1331,115 @@ $("#q").addEventListener("input", e => {
   setInterval(async () => { try { await loadStreamers(); } catch {} refresh(); loadCollectors(); }, 10000);
 })();
 </script>
+<!-- ===== VÁNOCE (3. 12. 2026) – celý blok až po „VÁNOCE konec“ jde po svátcích smazat. Zapíná se sám 1. 12. – 6. 1.;
+     ručně: ?xmas=1 / ?xmas=0 v adrese. ===== -->
+<style id="xmas-css">
+  html.xmas { --xmas-snow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 11' preserveAspectRatio='none'%3E%3Cpath d='M0 6 Q0 1 5 1 H95 Q100 1 100 6 Q97 6 95 8 Q93 10 91 7 Q88 5 85 6 Q82 7 80 10 Q78 11 76 8 Q74 6 70 6 L60 6 Q57 6 55 9 Q53 11 51 8 Q49 6 45 6 L32 6 Q29 6 27 8 Q25 10 23 7 Q21 5 17 6 L10 6 Q7 6 6 9 Q5 10 4 8 Q3 6 0 6 Z' fill='%23ffffff'/%3E%3C/svg%3E"); }   /* sněhová čepička (bílé svg) */
+  /* hlavička: věnec z chvojí kolem dokola (svg kreslí skript), přepínač vzhledu kousek dovnitř */
+  html.xmas .hero { overflow:visible; padding-top:40px; padding-bottom:34px; }
+  html.xmas .themebtn { top:22px; right:22px; z-index:5; }
+  html.xmas .xmas-frame { position:absolute; inset:-14px; pointer-events:none; z-index:4; }
+  html.xmas .xmas-frame svg { width:100%; height:100%; overflow:visible; display:block; }
+  html.xmas .xmas-frame .lt { animation:xmas-tw 2.4s ease-in-out infinite; }
+  @keyframes xmas-tw { 0%,100% { opacity:1; } 50% { opacity:.25; } }
+  /* sněhová čepička: tlačítka filtru, řádek dnů, dlaždice statistik, karty Síně hanby (7. 12.), sekce Duely (7. 12.) */
+  html.xmas .tabs button, html.xmas .days button, html.xmas .stat, html.xmas .bt { position:relative; }
+  html.xmas .tabs button::before, html.xmas .days button::before, html.xmas .stat::before, html.xmas .ho::before, html.xmas .bt::before {
+    content:""; position:absolute; left:5px; right:5px; top:-5px; height:11px; z-index:1;
+    pointer-events:none; background:var(--xmas-snow) no-repeat top/100% 100%;
+    filter:drop-shadow(0 1px 1px rgba(0,0,0,.18)); }
+  :root[data-theme="light"].xmas .tabs button::before, :root[data-theme="light"].xmas .days button::before, :root[data-theme="light"].xmas .stat::before,
+  :root[data-theme="light"].xmas .ho::before, :root[data-theme="light"].xmas .bt::before {
+    filter:drop-shadow(0 1px 1.5px rgba(50,70,100,.45)) drop-shadow(0 0 1px rgba(50,70,100,.35)); }   /* bílý sníh na bílém pozadí */
+  html.xmas .ho { overflow:visible; }                        /* jinak by se čepice nad kartou ořízla … */
+  html.xmas .ho::after { clip-path:inset(10px 6px 0 0); }    /* … a velká ikona karty (right:-6px, top:-10px) dál nepřečnívá ven */
+  html.xmas .bt::before { left:8px; right:8px; border-radius:6px 6px 0 0;   /* široká sekce: rampouchy opakovaně (ne roztažené) + souvislý pruh, ať nejsou mezery na švech */
+    background:var(--xmas-snow) repeat-x 0 0/130px 11px, linear-gradient(#fff, #fff) no-repeat 0 1px/100% 5px; }
+  /* žebříček: věnec z chvojí kolem dokola tabulky (7. 12.) – tabulka v obalu s odsazením, ať jehličí nezakrývá řádky */
+  html.xmas .xmas-tbl { position:relative; padding:9px; margin:16px 0 12px; }
+  html.xmas .xmas-tbl .xmas-frame { inset:-14px; }
+  /* čepice na vítězi pódia */
+  html.xmas .podium .p1 .wr::before { content:""; position:absolute; z-index:3; left:-2%; top:-11%; width:42%; aspect-ratio:1.15;
+    transform:rotate(-30deg); pointer-events:none; background:no-repeat center/contain
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 115 100'%3E%3Cpath d='M12 78 C20 40 48 12 80 14 C96 15 104 30 98 52 C92 40 82 34 72 40 C60 48 54 64 52 80 Z' fill='%23d42a2a'/%3E%3Cpath d='M80 14 C92 15 100 26 98 46' stroke='%23a51d1d' stroke-width='3' fill='none'/%3E%3Crect x='4' y='70' width='60' height='18' rx='9' fill='%23fff'/%3E%3Ccircle cx='99' cy='54' r='10' fill='%23fff'/%3E%3C/svg%3E"); }
+  @media (prefers-reduced-motion: reduce) { html.xmas .lt { animation:none !important; } }
+</style>
+<script id="xmas-js">
+(() => {
+  const q = new URLSearchParams(location.search).get("xmas"), d = new Date(), m = d.getMonth() + 1, day = d.getDate();
+  const on = q === "1" || (q !== "0" && (m === 12 || (m === 1 && day <= 6)));
+  if (!on) return;
+  document.documentElement.classList.add("xmas");
+  const NS = "http://www.w3.org/2000/svg";
+  const GREENS = ["#1f5f2e", "#2e7d3c", "#174a24", "#3b8f48"], LIGHTS = ["#ff4d4d", "#ffd54a", "#5ab4ff", "#7dff8a"];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const f1 = v => v.toFixed(1);
+  // chvojí podél lomené čáry pts [[x,y]…]: jehličí a světýlka
+  function branch(pts, thick, lightStep) {
+    const segs = []; let L = 0;
+    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], l = Math.hypot(x1 - x0, y1 - y0); segs.push([x0, y0, x1, y1, L, l]); L += l; }
+    const at = dd => { for (const [x0, y0, x1, y1, s0, l] of segs) if (dd <= s0 + l) { const k = l ? (dd - s0) / l : 0; return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k]; } return pts[pts.length - 1]; };
+    let s = "";
+    for (let dd = 0; dd <= L; dd += 3) {
+      const [cx, cy] = at(dd);
+      for (let n = 0; n < 5; n++) {
+        const a = rnd() * Math.PI * 2, len = thick * (.55 + rnd() * .6);
+        const x1 = cx + (rnd() - .5) * 4, y1 = cy + (rnd() - .5) * 4;
+        s += `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x1 + Math.cos(a) * len)}" y2="${f1(y1 + Math.sin(a) * len)}" stroke="${GREENS[(n + Math.round(dd)) % 4]}" stroke-width="1.6" stroke-linecap="round"/>`;
+      }
+    }
+    let i = 0;
+    for (let dd = lightStep / 2; dd < L; dd += lightStep, i++) {
+      const [x, y] = at(dd), c = LIGHTS[i % 4];
+      s += `<circle class="lt" cx="${f1(x)}" cy="${f1(y)}" r="2.6" fill="${c}" style="animation-delay:${((i * .37) % 2.4).toFixed(2)}s;filter:drop-shadow(0 0 3px ${c})"/>`;
+    }
+    return s;
+  }
+  const bauble = (x, y, k) => { const c = [["#d42a2a", "#ff8a8a"], ["#d9a514", "#ffe58a"], ["#2a6fd4", "#9cc8ff"]][k % 3];
+    return `<line x1="${f1(x)}" y1="${f1(y)}" x2="${f1(x)}" y2="${f1(y + 9)}" stroke="#c9a640" stroke-width="1.2"/>
+      <rect x="${f1(x - 3)}" y="${f1(y + 8)}" width="6" height="4" rx="1" fill="#c9a640"/>
+      <circle cx="${f1(x)}" cy="${f1(y + 19)}" r="8.5" fill="${c[0]}"/><circle cx="${f1(x - 3)}" cy="${f1(y + 16)}" r="2.6" fill="${c[1]}" opacity=".85"/>`; };
+  const bow = (x, y) => `<path d="M${f1(x)} ${f1(y)} l-12 -7 q-3 7 0 14 z M${f1(x)} ${f1(y)} l12 -7 q3 7 0 14 z" fill="#c8202a"/>
+      <path d="M${f1(x)} ${f1(y)} l-6 14 l3 0 l3 -6 z M${f1(x)} ${f1(y)} l6 14 l-3 0 l-3 -6 z" fill="#a3171f"/><circle cx="${f1(x)}" cy="${f1(y)}" r="3.4" fill="#e23a44"/>`;
+  function frame(hero, baubles = true) {
+    const r = hero.getBoundingClientRect(), W = r.width + 28, H = r.height + 28, o = 14, R = 14;   // svg o 14 px větší na každou stranu
+    seed = 7;
+    const pts = [];
+    const arc = (cx, cy, a0, a1) => { for (let k = 0; k <= 6; k++) { const a = a0 + (a1 - a0) * k / 6; pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); } };
+    arc(o + R, o + R, Math.PI, 1.5 * Math.PI); arc(W - o - R, o + R, 1.5 * Math.PI, 2 * Math.PI);
+    arc(W - o - R, H - o - R, 0, .5 * Math.PI); arc(o + R, H - o - R, .5 * Math.PI, Math.PI); pts.push(pts[0]);
+    let s = branch(pts, 11, 30);
+    const nb = Math.max(2, Math.round((W - 2 * o) / 260));                 // baňky visící z horní hrany
+    if (baubles) for (let k = 1; k <= nb; k++) s += bauble(o + (W - 2 * o) * k / (nb + 1), o + 2, k);
+    for (const [x, y] of [[o + 4, o + 4], [W - o - 4, o + 4], [o + 4, H - o - 4], [W - o - 4, H - o - 4]]) s += bow(x, y);
+    return `<svg xmlns="${NS}" viewBox="0 0 ${Math.round(W)} ${Math.round(H)}">${s}</svg>`;
+  }
+  function decorate() {
+    const hero = document.querySelector(".hero");
+    if (hero) {
+      let fr = hero.querySelector(".xmas-frame");
+      if (!fr) { fr = document.createElement("div"); fr.className = "xmas-frame"; hero.append(fr); }
+      fr.innerHTML = frame(hero);
+    }
+    const tbl = document.querySelector("main table");
+    if (tbl) {
+      let wr = tbl.parentElement;
+      if (!wr.classList.contains("xmas-tbl")) { wr = document.createElement("div"); wr.className = "xmas-tbl"; tbl.before(wr); wr.append(tbl); }
+      let fr = wr.querySelector(":scope > .xmas-frame");
+      if (!fr) { fr = document.createElement("div"); fr.className = "xmas-frame"; wr.append(fr); }
+      fr.innerHTML = frame(wr, false);                    // bez baněk – visely by přes hlavičku tabulky
+    }
+  }
+  const go = () => decorate();
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", go); else go();
+  let rt; const re = () => { clearTimeout(rt); rt = setTimeout(decorate, 200); };
+  addEventListener("resize", re);
+  if (window.ResizeObserver) {                            // hlavička i tabulka mění výšku (stav sběrače, víc dárců, stránky)
+    const ro = new ResizeObserver(re);
+    for (const el of document.querySelectorAll(".hero, main table")) ro.observe(el);
+  }
+})();
+</script>
+<!-- ===== VÁNOCE konec ===== -->
 </body>
 </html>
