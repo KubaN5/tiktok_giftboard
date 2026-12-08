@@ -13,6 +13,7 @@ Funkce:
     YouTube.from_env()                       → None, když přístup není nastavený
     await yt.upload(soubor, název, popis, "unlisted")   → ID videa (resumable upload po 64 MB, navazuje po výpadku)
     await yt.set_thumbnail(id, jpeg_bytes)   → vlastní miniatura (kanál musí být ověřený telefonem)
+    await yt.add_to_playlist(id, "název nebo ID")  → zařazení do playlistu (8. 12.; potřebuje oprávnění youtube)
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -30,6 +32,7 @@ log = logging.getLogger("collector")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+API_URL = "https://www.googleapis.com/youtube/v3"
 CHUNK = 64 * 1024 * 1024            # násobek 256 KiB (podmínka YouTube)
 PRIVACY = ("private", "unlisted", "public")
 CATEGORY_ENTERTAINMENT = "24"
@@ -213,6 +216,55 @@ class YouTube:
                 raise YouTubeError("YouTube nedovolil vlastní miniaturu – kanál musí být ověřený telefonem "
                                    "(youtube.com/verify)" + f" [{self._reason(r)}]")
             raise YouTubeError(f"miniatura se nenastavila: {self._reason(r)}")
+
+
+    async def _api(self, method: str, path: str, **kw) -> httpx.Response:
+        for force in (False, True):
+            async with self._client() as http:
+                r = await http.request(method, f"{API_URL}/{path}", headers=await self._auth(force), **kw)
+            if r.status_code != 401 or force:
+                return r
+        return r
+
+    async def find_playlist(self, name: str) -> str:
+        """ID playlistu kanálu podle názvu (velikost písmen, pomlčky a mezery nevadí); ID (PL…) vrátí rovnou."""
+        name = name.strip()
+        if re.fullmatch(r"(PL|UU|FL|OL)[\w-]{10,}", name):
+            return name
+        norm = lambda t: re.sub(r"\s+", " ", re.sub(r"[‐-―−]", "-", t or "")).strip().casefold()
+        page, seen = None, []
+        while True:
+            r = await self._api("GET", "playlists", params={"part": "snippet", "mine": "true", "maxResults": 50,
+                                                            **({"pageToken": page} if page else {})})
+            if r.status_code != 200:
+                raise YouTubeError(self._playlist_error(r))
+            data = r.json()
+            for it in data.get("items") or []:
+                title = (it.get("snippet") or {}).get("title") or ""
+                seen.append(title)
+                if norm(title) == norm(name):
+                    return it["id"]
+            page = data.get("nextPageToken")
+            if not page:
+                break
+        raise YouTubeError(f"playlist „{name}“ na kanálu není (playlisty: {', '.join(seen) or 'žádné'})")
+
+    async def add_to_playlist(self, video_id: str, playlist: str) -> str:
+        """Zařadí video na konec playlistu. Vrací ID playlistu."""
+        pid = await self.find_playlist(playlist)
+        r = await self._api("POST", "playlistItems", params={"part": "snippet"},
+                            json={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video",
+                                                                                 "videoId": video_id}}})
+        if r.status_code not in (200, 201):
+            raise YouTubeError(self._playlist_error(r))
+        return pid
+
+    def _playlist_error(self, r: httpx.Response) -> str:
+        why = self._reason(r)
+        if r.status_code == 403 and ("insufficient" in why.lower() or "scope" in why.lower()):
+            return ("přístup ke kanálu neumí playlisty – spusť znovu python youtube_auth.py client_secret.json "
+                    "a 3 nové řádky přepiš v GitHub secrets i v .env na malině")
+        return f"playlist: {why}"
 
 
 def watch_url(video_id: str, short: bool = False) -> str:

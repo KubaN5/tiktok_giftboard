@@ -668,6 +668,8 @@ class RecordConfig:
         # YOUTUBE_UPLOAD: private / unlisted / public = GitHub Actions video rovnou nahraje (None = ručně)
         import youtube_api
         self.youtube_upload = youtube_api.privacy_from_env(os.getenv("YOUTUBE_UPLOAD")) if self.youtube else None
+        # YOUTUBE_PLAYLIST: hlavní video (ne Shorts) po nahrání zařadit do playlistu – název nebo ID (8. 12.)
+        self.youtube_playlist = (os.getenv("YOUTUBE_PLAYLIST") or "").strip().strip('"')
 
     @classmethod
     def from_env(cls) -> "RecordConfig | None":
@@ -1128,7 +1130,8 @@ async def queue_overlay_job(cfg: RecordConfig, store: "Store | None", s: str, ba
            "videos": videos, "events": events_remote, "avatars": avatars,
            "combine": base if len(videos) > 1 else None,
            "cleanup": cleanup or [],
-           "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link, "upload": cfg.youtube_upload}
+           "youtube": {"title": cfg.youtube_title, "link": cfg.youtube_link, "upload": cfg.youtube_upload,
+                       "playlist": cfg.youtube_playlist}
            if cfg.youtube else None,
            "top": top, "totals": totals, "alltime": alltime, "stats": stats, "created": now_iso(), "attempts": 0}
     name = f"{s}_{base}.json"

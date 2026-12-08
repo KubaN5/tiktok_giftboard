@@ -297,6 +297,15 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
         else:
             msg = (f"✅ <b>Video nahráno na YouTube</b> ({cz})\n@{esc(streamer)} · {link}\n"
                    f"Zkontroluj a zveřejni v <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studiu</a>.")
+            playlist = ((job.get("youtube") or {}).get("playlist") or "").strip()
+            if playlist:                                # 8. 12.: jen hlavní video, Shorts ne
+                try:
+                    await yt.add_to_playlist(vid, playlist)
+                    log.info("YouTube: %s zařazeno do playlistu %s", vid, playlist)
+                    msg += f"\n📂 Zařazeno do playlistu „{esc(playlist)}“."
+                except Exception as ex:
+                    log.warning("YouTube: zařazení %s do playlistu %s selhalo: %s", vid, playlist, ex)
+                    msg += f"\n⚠️ Do playlistu „{esc(playlist)}“ se nezařadilo: {esc(str(ex)[:300])}"
         got = res.get("privacy")
         if got and got != privacy:
             msg += (f"\n⚠️ YouTube ho nastavil jako <b>{esc(youtube_api.PRIVACY_CZ.get(got, got))}</b> místo {cz} – "

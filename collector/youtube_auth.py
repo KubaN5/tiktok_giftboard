@@ -31,7 +31,9 @@ from pathlib import Path
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+# 8. 12.: + youtube (správa kanálu) – zařazení nahraného videa do playlistu (YOUTUBE_PLAYLIST); upload ani readonly na to nestačí
+SCOPES = ("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly "
+          "https://www.googleapis.com/auth/youtube")
 
 
 def load_client(argv: list[str]) -> tuple[str, str]:
