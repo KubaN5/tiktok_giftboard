@@ -57,6 +57,11 @@ COMMENT_LAG = float(os.getenv("OVERLAY_COMMENT_LAG", "5"))  # s – komentáře 
 ANIM_LAG = float(os.getenv("OVERLAY_ANIM_LAG", "9"))   # s – dary s animací TikToku / efektem na obličeji navíc později:
                          # 4. 12.: v appce běží animace ~9–10 s po zprávě o daru (dinosaur: odpočet duelu u nás 1:12, v appce
                          # 1:00–1:02; Semsemia: Adél reaguje ~10 s po naší animaci) → posune se animace, bublina i zlatý řádek
+GIFT_LAG = float(os.getenv("OVERLAY_GIFT_LAG", str(ANIM_LAG)))   # s – VŠECHNY dary navíc později: bublina, žebříček,
+                         # „Aktuálně vybráno“ i body v duelu. 8. 12.: body v duelu naskakovaly ~8 s před animací daru
+                         # a před reakcí Adél v obraze (7. 12. 22:39 → 22:47, 18:06 → 18:14; 6. 12. 40:19 → reakce 40:26,
+                         # animace 40:28; 57:10 → 57:18) – obraz streamu jde za zprávami o dary ~8–9 s. Odpočet duelu
+                         # (čas serveru) a komentáře (COMMENT_LAG) zůstávají; dary s animací mají celkem max(ANIM_LAG, GIFT_LAG)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
@@ -1057,7 +1062,7 @@ def build_gifts(ass: Ass, gifts: list[dict], vt) -> None:
         c = open_.get(key)
         if c is None or e["t"] - c["steps"][-1][0] > COMBO_GAP:
             gid = str(e.get("gift_id") or "")
-            c = {"ev": e, "steps": [], "lag": ANIM_LAG if gid in ass.anims or gid in ass.face_gifts else 0.0}
+            c = {"ev": e, "steps": [], "lag": max(ANIM_LAG - GIFT_LAG, 0.0) if gid in ass.anims or gid in ass.face_gifts else 0.0}
             combos.append(c)
             open_[key] = c
         count = int(e.get("count") or 1)
@@ -2150,9 +2155,9 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         coins = int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
         if coins > 0:
             total += coins
-            points.append((vt(e["t"]), total))
+            points.append((vt(e["t"]) + GIFT_LAG, total))
             if coins >= BIG_GIFT:
-                big.append((e["t"], coins))
+                big.append((e["t"] + GIFT_LAG, coins))
     broke_at = next((t for t, v in points if record and v > record), None)
     if broke_at is not None and broke_at > -1e8:
         ass.moments.append({"kind": "record", "t": broke_at, "record": record, "prio": 3})
@@ -2791,6 +2796,21 @@ def our_side(events: list[dict], streamer: str) -> str | None:
                 votes[aid] = votes.get(aid, 0) + 1
             prev[aid] = sc
     return max(votes, key=votes.get) if votes else None
+
+
+def lag_battles(battles: list[dict], lag: float) -> list[dict]:
+    """Body v duelu (průběžné skóre a výsledek) o lag s později – ve stejnou chvíli jako dar
+    v obraze (GIFT_LAG). Odpočet duelu i bonusové mise jsou čas serveru TikToku a zůstávají; mezi koncem odpočtu
+    a výsledkem běží sčítání (fialový jazyk s budíkem) jako na TikToku."""
+    if not lag:
+        return battles
+    out = []
+    for b in battles:
+        b = dict(b, scores=[(t + lag, sc) for t, sc in b["scores"]])
+        if b.get("finish"):
+            b["finish"] += lag
+        out.append(b)
+    return out
 
 
 def parse_battles(events: list[dict]) -> list[dict]:
@@ -3437,8 +3457,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     # mají vydržet až do konce výstupu – s kartou až do jejího konce (karta se prolíná přes ně, ne přes prázdné panely)
     panel_end = max(video_end, t0 - delay + offset + end_out + (OUTRO_LEN if outro else 0.0))   # jen panely
     if not geo.short:
-        build_board(ass, gifts, vt, panel_end, alltime)
-    build_battles(ass, parse_battles(events), our_side(events, streamer), vt, video_end)
+        build_board(ass, gifts, lambda t: vt(t) + GIFT_LAG, panel_end, alltime)
+    build_battles(ass, lag_battles(parse_battles(events), GIFT_LAG), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
         n_del = mark_deleted(events)
@@ -3447,7 +3467,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         build_comments(ass, sorted([e for e in events if e.get("type") == "comment"] + parse_notices(events, streamer, ass),
                                    key=lambda e: e["t"]), lambda t: vt(t) + COMMENT_LAG, panel_end, header=SCORE_H,
                        off=_dbg_off(comments_off(events, video_end), events))
-    build_gifts(ass, gifts, vt)
+    build_gifts(ass, gifts, lambda t: vt(t) + GIFT_LAG)
     build_watermark(ass, vt(video_end))
     build_duel_cards(ass, vt, video_end)
     ass.quiet = [(vt(a) + COMMENT_LAG, vt(b) + COMMENT_LAG) for a, b in comments_off(events, video_end)]
