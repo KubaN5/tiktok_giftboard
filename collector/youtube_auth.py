@@ -5,7 +5,8 @@ Jednorázové přihlášení ke YouTube → YOUTUBE_REFRESH_TOKEN
 Spusť na počítači s prohlížečem (stačí čistý Python 3, žádné balíčky):
 
     python youtube_auth.py client_secret.json
-    (nebo bez souboru – zeptá se na Client ID a Client secret)
+    (nebo bez souboru – vezme YOUTUBE_CLIENT_ID / _SECRET z .env vedle skriptu, jinak se zeptá)
+    Na malině bez prohlížeče: adresu otevřeš na PC/mobilu a adresu z konce přihlášení vložíš zpět (8. 12.).
 
 client_secret.json = stažený OAuth klient typu „Desktop app“ z Google Cloud Console.
 Otevře se prohlížeč, přihlas se účtem, kterému patří kanál @Galeriehanby (u více kanálů vyber ten správný).
@@ -37,6 +38,20 @@ SCOPES = ("https://www.googleapis.com/auth/youtube.upload https://www.googleapis
 
 
 def load_client(argv: list[str]) -> tuple[str, str]:
+    import os
+    env_id, env_secret = (os.getenv("YOUTUBE_CLIENT_ID") or "").strip(), (os.getenv("YOUTUBE_CLIENT_SECRET") or "").strip()
+    env_file = Path(__file__).with_name(".env")
+    if len(argv) <= 1 and not (env_id and env_secret) and env_file.exists():   # 8. 12.: malina – údaje z .env
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            k, _, v = line.partition("=")
+            v = v.split(" #")[0].strip().strip('"').strip("'")
+            if k.strip() == "YOUTUBE_CLIENT_ID" and v:
+                env_id = v
+            elif k.strip() == "YOUTUBE_CLIENT_SECRET" and v:
+                env_secret = v
+    if len(argv) <= 1 and env_id and env_secret:
+        print("Client ID a secret beru z .env.")
+        return env_id, env_secret
     if len(argv) > 1:
         data = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
         c = data.get("installed") or data.get("web") or data
@@ -87,7 +102,19 @@ def main() -> int:
     print("Otevírám prohlížeč. Kdyby se neotevřel, zkopíruj tuhle adresu:\n" + url + "\n")
     print("Google ukáže „Google tuto aplikaci neověřil“ → Pokročilé / Advanced → Přejít na … (nebezpečné) – "
           "je to tvoje vlastní aplikace.\n")
-    threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
+    import os
+    headless = sys.platform.startswith("linux") and not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
+    if headless:                                # 8. 12.: malina bez prohlížeče – adresu otevřít na PC/mobilu
+        print("Tady není prohlížeč: adresu výše otevři na PC nebo mobilu a přihlas se. Na konci prohlížeč ukáže chybu\n"
+              "„Nelze se připojit“ / „This site can’t be reached“ – to je v pořádku. Zkopíruj CELOU adresu z adresního\n"
+              "řádku té chybové stránky (začíná http://127.0.0.1:…) a vlož ji sem.\n")
+        pasted = input("Adresa: ").strip()
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(pasted).query))
+        if q.get("state") != state:
+            raise SystemExit("Adresa nepatří k tomuhle přihlášení (jiný state) – spusť skript znovu a vlož adresu z něj.")
+        result.update(q)
+    else:
+        threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
     server.timeout = 1                          # Ctrl+C na Windows zabere hned, ne až po další návštěvě
     deadline = time.monotonic() + 600
     try:
