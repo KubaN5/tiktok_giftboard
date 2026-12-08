@@ -57,6 +57,25 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.cfg.outputs.skip != '1'
 
+      # 8. 12.: nastavení overlaye (OVERLAY_GIFT_LAG, OVERLAY_DELAY…) se bere z proměnných repa
+      # (Settings → Secrets and variables → Actions → Variables) – každá proměnná OVERLAY_* se předá renderu.
+      # .env na malině overlay neovlivní (render běží tady). Seznam parametrů: collector/.env.example, sekce Overlay.
+      - name: Nastavení overlaye z proměnných repa (OVERLAY_*)
+        if: steps.cfg.outputs.skip != '1'
+        env:
+          REPO_VARS: ${{ toJSON(vars) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          v = json.loads(os.environ.get("REPO_VARS") or "{}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              for k, x in sorted(v.items()):
+                  x = str(x).strip()
+                  if k.startswith("OVERLAY_") and x and "\n" not in x:
+                      f.write(f"{k}={x}\n")
+                      print(f"{k}={x}")
+          PY
+
       - uses: actions/setup-python@v5
         if: steps.cfg.outputs.skip != '1'
         with:
