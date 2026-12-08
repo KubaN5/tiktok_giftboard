@@ -58,10 +58,10 @@ ANIM_LAG = float(os.getenv("OVERLAY_ANIM_LAG", "9"))   # s – dary s animací T
                          # 4. 12.: v appce běží animace ~9–10 s po zprávě o daru (dinosaur: odpočet duelu u nás 1:12, v appce
                          # 1:00–1:02; Semsemia: Adél reaguje ~10 s po naší animaci) → posune se animace, bublina i zlatý řádek
 GIFT_LAG = float(os.getenv("OVERLAY_GIFT_LAG", str(ANIM_LAG)))   # s – VŠECHNY dary navíc později: bublina, žebříček,
-                         # „Aktuálně vybráno“ i body v duelu. 8. 12.: body v duelu naskakovaly ~8 s před animací daru
+                         # „Aktuálně vybráno“ i celý duel (odpočet, body, výsledek, mise). 8. 12.: body v duelu naskakovaly ~8 s před animací daru
                          # a před reakcí Adél v obraze (7. 12. 22:39 → 22:47, 18:06 → 18:14; 6. 12. 40:19 → reakce 40:26,
-                         # animace 40:28; 57:10 → 57:18) – obraz streamu jde za zprávami o dary ~8–9 s. Odpočet duelu
-                         # (čas serveru) a komentáře (COMMENT_LAG) zůstávají; dary s animací mají celkem max(ANIM_LAG, GIFT_LAG)
+                         # animace 40:28; 57:10 → 57:18) – obraz streamu jde za zprávami o dary ~8–9 s. Komentáře
+                         # (COMMENT_LAG) zůstávají; dary s animací mají celkem max(ANIM_LAG, GIFT_LAG)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
@@ -2799,16 +2799,23 @@ def our_side(events: list[dict], streamer: str) -> str | None:
 
 
 def lag_battles(battles: list[dict], lag: float) -> list[dict]:
-    """Body v duelu (průběžné skóre a výsledek) o lag s později – ve stejnou chvíli jako dar
-    v obraze (GIFT_LAG). Odpočet duelu i bonusové mise jsou čas serveru TikToku a zůstávají; mezi koncem odpočtu
-    a výsledkem běží sčítání (fialový jazyk s budíkem) jako na TikToku."""
+    """Celý duel o lag s později – ve stejnou chvíli jako dary v obraze (GIFT_LAG): začátek, odpočet, body, výsledek
+    i bonusové mise. 8. 12.: posunuté byly jen body a výsledek → odpočet skončil ~9 s před koncem duelu v obraze
+    a fialové sčítání s budíkem pak trvalo ~10 s, zatímco body ještě naskakovaly (Jakub)."""
     if not lag:
         return battles
+    sh = lambda v: v + lag if isinstance(v, (int, float)) else v
     out = []
     for b in battles:
         b = dict(b, scores=[(t + lag, sc) for t, sc in b["scores"]])
-        if b.get("finish"):
-            b["finish"] += lag
+        for k in ("start", "end_at", "finish"):
+            b[k] = sh(b.get(k))
+        if b.get("mission"):
+            m = b["mission"] = dict(b["mission"])
+            m["updates"] = [(t + lag, pg) for t, pg in m.get("updates") or []]
+            for k in ("preview", "target", "settle", "reward", "reward_end"):
+                if k in m:
+                    m[k] = sh(m[k])
         out.append(b)
     return out
 
