@@ -3651,23 +3651,24 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             ass.shape(s0, s1, x0, panel_top, tongue(w, th, 8 * k), col[0], col[1], layer=3)
             return x0
 
-        def gloves(s0: float, s1: float, x: float) -> None:
+        def gloves(s0: float, s1: float, x: float, y0: float | None = None) -> None:
             sc = round(100 * 21 * k / 220, 1)                # svg 220×140 → 21×13 px webu
-            y = panel_top + (th - 13 * k) / 2
+            y = (panel_top if y0 is None else y0) + (th - 13 * k) / 2
             bord = round(1.378 * 21 * k / 22 / 2, 2)
             for d, col, fill in ((GLOVE_PINK, "&H693AFF&", True), (GLOVE_PINK_CUFF, "&H693AFF&", False),
                                  (GLOVE_TEAL, "&HCED300&", True), (GLOVE_TEAL_CUFF, "&HCED300&", False)):
                 look = rf"\c{col}\bord0" if fill else rf"\1a&HFF&\3c{col}\bord{bord}"
                 ass.add(s0, s1, "Shape", rf"{{\an7\pos({round(x)},{round(y)})\p1\shad0\fscx{sc}\fscy{sc}{look}}}{d}", 4)
 
-        def timer(s0: float, s1: float, left: int) -> None:
+        def timer(s0: float, s1: float, left: int, y0: float | None = None) -> None:
             x0 = cx - 42 * k                             # podklad a rukavice kreslí jednou celý odpočet (níže)
             tx = x0 + 33 * k
+            ty = (panel_top if y0 is None else y0) + th // 2
             if left > 10:
-                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx)},{panel_top + th // 2})\b1\fs{fst}\bord0\shad0}}"
+                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx)},{ty})\b1\fs{fst}\bord0\shad0}}"
                                         rf"{left // 60:02d}:{left % 60:02d}", 4)
             else:                                        # posledních 10 s: velké žluté číslo, při změně poskočí
-                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx + 6 * k)},{panel_top + th // 2})\b1\fs{round(fst * 1.3)}"
+                ass.add(s0, s1, "Text", rf"{{\an4\pos({round(tx + 6 * k)},{ty})\b1\fs{round(fst * 1.3)}"
                                         rf"\c&H15CEFA&\bord0\shad0\fscx130\fscy130\t(0,200,\fscx100\fscy100)}}{left}", 4)
 
         end_at = min(x for x in (b["end_at"], b["finish"]) if x) if (b["end_at"] or b["finish"]) else None
@@ -3684,14 +3685,11 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             wid = sum(text_w(re.sub(r"\d", "0", t), fsz(sc), True) for t, _, sc in parts)
             iw = round(15 * k) if icon else 0
             w = 22 * k + iw + (6 * k if icon else 0) + wid
-            # 9. 12.: mise už nepřekrývá odpočet duelu – samostatná bublina hned pod jazykem s časem (v aplikaci
-            # TikToku je pod videem; Jakub ji chce nahoře, aby čas do konce duelu byl vidět pořád)
-            my = panel_top + th + round(5 * k)
-            ass.shape(s0, s1, cx - w / 2, my, rrect(w, th, th / 2), col[0], col[1], layer=3)
+            tongue_at(s0, s1, w, col)
             # ikonka jako kresba ve stejném řádku jako text → \an5 vycentruje celek přesně (3. 12.: „Cíl dárce“ ujížděl)
             ico = (rf"{{\p1\c&HFFFFFF&}}{person_icon(iw)}{{\p0}}\h\h" if icon else "")
             txt = "".join(rf"{{\c{c or '&HFFFFFF&'}\fs{fsz(sc)}}}{t}" for t, c, sc in parts)
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(cx)},{my + th // 2})\b1\bord0\shad0}}" + ico + txt, 4)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(cx)},{panel_top + th // 2})\b1\bord0\shad0}}" + ico + txt, 4)
 
         lim = end_at or b["finish"] or stop
         if m.get("preview"):
@@ -3739,7 +3737,6 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                     mspans.append((st, r_end))
 
         def free_of_mission(a_: float, z_: float) -> list[tuple[float, float]]:
-            return [(a_, z_)]                            # 9. 12.: mise je ve vlastní bublině, odpočet běží vždy
             out = [(a_, z_)]
             for ms, me in mspans:
                 out = [piece for x0_, x1_ in out for piece in ((x0_, min(x1_, ms)), (max(x0_, me), x1_)) if piece[1] > piece[0]]
@@ -3749,11 +3746,30 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             for a_, z_ in free_of_mission(b["start"], end_at):
                 x0 = tongue_at(vt(a_), vt(z_), 84 * k, T_BLACK)
                 gloves(vt(a_), vt(z_), x0 + 10 * k)
+            # 9. 12. (Jakub): během mise zůstává mise v jazyku a odpočet duelu se „přilepí“ pod ni jako malá bublina
+            my = panel_top + th + round(4 * k)
+
+            def in_mission(a_: float, z_: float) -> list[tuple[float, float]]:
+                free = free_of_mission(a_, z_)
+                out, cur = [], a_
+                for f0, f1 in free:
+                    if f0 > cur:
+                        out.append((cur, f0))
+                    cur = max(cur, f1)
+                if cur < z_:
+                    out.append((cur, z_))
+                return out
+
+            for a_, z_ in in_mission(b["start"], end_at):
+                ass.shape(vt(a_), vt(z_), cx - 42 * k, my, rrect(84 * k, th, th / 2), T_BLACK[0], T_BLACK[1], layer=3)
+                gloves(vt(a_), vt(z_), cx - 32 * k, my)
             t = b["start"]
             while t < end_at:
                 left = max(int(end_at - t + 0.999), 0)
                 for a_, z_ in free_of_mission(t, min(t + 1, end_at)):
                     timer(vt(a_), vt(z_), left)
+                for a_, z_ in in_mission(t, min(t + 1, end_at)):
+                    timer(vt(a_), vt(z_), left, my)
                 t += 1
         if b["finish"] and end_at and b["finish"] - end_at > 0.5:   # sčítání výsledku (fialový jazyk s budíkem)
             x0 = tongue_at(vt(end_at), vt(b["finish"]), 84 * k, T_PURPLE)
