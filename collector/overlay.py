@@ -3696,7 +3696,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         def frac_of(mine: int, other: int) -> float:
             return 0.5 if mine + other == 0 else min(max(mine / (mine + other), 0.08), 0.92)
 
-        ROLL, STEPS = 0.32, 4
+        ROLL, STEPS = 0.45, 12                           # 9. 12.: 12 kroků ≈ 27 snímků/s – plynulý posun pruhu
         glow = max(1, round(1.6 * k, 1))                 # 9. 12. (Jakub): ať to nesvítí tolik – slabší a poloprůhledná záře
         pop = (rf"\3c&HFFFFFF&\3a&H90&\t(0,90,\fscx122\fscy122\bord{glow}\blur{glow})"
                rf"\t(90,330,\fscx100\fscy100\bord0\blur0)")
