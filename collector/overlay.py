@@ -3284,8 +3284,9 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
     # tyrkysové, za hrotem bílé „rychlostní“ čáry, které se k hrotu zesilují, a bílá šipka na špičce
     x = bx + lw
     cy = by + bh / 2
-    tip = bh * 0.42
-    ass.shape(s, e, x, by, f"m 0 0 l {tip:.1f} {bh / 2:.1f} l 0 {bh:.1f}", ass_col((0xFF, 0x39, 0x69)), layer=1)
+    tip = bh * 0.42                                      # 9. 12. (Jakub): zaoblený konec místo hrotu
+    ass.shape(s, e, x - 1, by, f"m 0 0 b {tip * 1.6:.1f} 0 {tip * 1.6:.1f} {bh:.1f} 0 {bh:.1f}", ass_col((0xFF, 0x39, 0x69)),
+              layer=1)
     room = max(lw - bh * 0.6, 0)
     th = max(1.5, bh * 0.14)
     for dy, ln, a in ((-0.27, 1.55, "&H40&"), (0.0, 2.4, "&H18&"), (0.27, 1.15, "&H50&")):
