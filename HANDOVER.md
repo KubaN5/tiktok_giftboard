@@ -534,3 +534,10 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - thumbs.py: `XMAS` podle data v názvu videa – věnec přes horní okraj rámečku (pod štítkem LIVE), karta TOP 3
   se sněhovou čepicí a čepicí Santy na 1. místě.
 - Po svátcích: mimo období se nic nekreslí; úklid = smazat xmas.py a volání (hledat `xmas`).
+
+## Duel: násobek mise a karty (9. 12. 2026)
+- Bonusová mise: násobek z ohlášení `pm_mt_live_match_instructions_1 → multi` (rewardConfig ho nemá → dřív vždy 2×; 8. 12. byly mise ×3).
+- Karty `WebcastLinkMicBattleItemCard` (`parse_battles` → `b["cards"]`, `build_battle_boosts`): štítek pod odznakem WIN na straně
+  `toAnchorIdStr` (omráčení: `affectedAnchorPairs[0].targetAnchorId`), ikonka karty z TikToku (náhradou emoji), popisek a odpočet
+  `effectLastDuration` od `effectTimeSec` (+ posun hodin): kritický zásah „×5“ (`multiple`), Top 2, Mlha, Omráčení, prodloužení „+10 s“ (3 s).
+- Opraveno: v `build_battles` přepisovala smyčka série výher proměnnou `k` (měřítko) → špatná šířka odznaků bez combo dat.

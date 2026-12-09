@@ -3014,6 +3014,33 @@ def parse_battles(events: list[dict]) -> list[dict]:
                 m["reward_end"] = e["t"]
         except (TypeError, ValueError):
             continue
+    # 9. 12.: karty v duelu (WebcastLinkMicBattleItemCard) – komu platí, odkdy a jak dlouho; overlay je ukáže
+    # jako štítek s ikonkou a odpočtem pod pruhem (jako aplikace TikToku)
+    for e in events:
+        if e.get("method") != "WebcastLinkMicBattleItemCard" or not isinstance(e.get("data"), dict):
+            continue
+        d = e["data"]
+        b = by_id.get(d.get("battleId"))
+        typ = str(d.get("msgType") or "")
+        body = next((v for k, v in d.items() if k.startswith("use") and isinstance(v, dict)), None)
+        if b is None or not body:
+            continue
+        ci = body.get("cardInfo") or {}
+        ci = ci.get("common") or ci
+        try:
+            t0 = float(ci["effectTimeSec"]) + clock if ci.get("effectTimeSec") else e["t"]
+            dur = float(ci.get("effectLastDuration") or 0)
+        except (TypeError, ValueError):
+            continue
+        to = str(ci.get("toAnchorIdStr") or ci.get("toAnchorId") or d.get("anchorId") or "")
+        pairs = body.get("affectedAnchorPairs") or []
+        if typ == "USE_SPECIAL_EFFECT_CARD" and pairs:   # omráčení platí soupeři (cíl), ne tomu, kdo ho poslal
+            to = str(pairs[0].get("targetAnchorId") or to)
+        urls = ((ci.get("cardImage") or {}).get("urlList") or [])
+        b.setdefault("cards", []).append({
+            "type": typ, "t": t0, "dur": dur if typ != "USE_EXTRA_TIME_CARD" else 3.0, "to": to,
+            "img": urls[0] if urls else None, "mult": ci.get("multiple"), "extra": ci.get("extraDurationSec"),
+            "who": (((ci.get("sendUser") or {}).get("user") or {}).get("nickName") or "")})
     # 1. 12.: „solo match“ (Adél + 2 hosté) – TikTok webovému klientovi skóre neposílá („Update to the latest
     # version … to view solo matches“); pruh by celý duel ukazoval 0 : 0 a na konci falešnou remízu → vynechat.
     return [b for b in battles if any(v for _, sc in b["scores"] for v in sc.values()) or any(b["result"].values())]
@@ -3485,6 +3512,63 @@ def build_duel_outro(ass: Ass, t0: float, rect: tuple[int, int, int, int], big: 
                      lambda w2=w2, h2=h2: base.resize((w2, h2)), z=6)
 
 
+CARD_LOOK = {                                            # typ karty → (emoji náhradou za ikonku, popisek)
+    "USE_CRITICAL_STRIKE_CARD": ("💥", None), "USE_TOP_2_CARD": ("⭐", "Top 2"), "USE_TOP_3_CARD": ("⭐", "Top 3"),
+    "USE_SMOKE_CARD": ("🌫️", "Mlha"), "USE_SPECIAL_EFFECT_CARD": ("🔨", "Omráčení"), "USE_EXTRA_TIME_CARD": ("⏱️", None),
+}
+
+
+def build_battle_boosts(ass: Ass, b: dict, ours: str | None, vt, battle_end: float, bx: int, bw: int, y: int,
+                        k: float) -> None:
+    """9. 12.: aktivní karty v duelu – štítek pod odznakem WIN na straně, které karta platí: ikonka karty (z TikToku,
+    náhradou emoji), popisek (×5 / +10 s / Mlha …) a odpočet; víc karet na jedné straně vedle sebe."""
+    cards = sorted(b.get("cards") or [], key=lambda c: c["t"])
+    if not cards:
+        return
+    anchors = list((b.get("anchors") or {}).keys()) or list({k_ for _, sc in b["scores"] for k_ in sc})
+    me = ours if ours in anchors or not anchors else anchors[0]
+    urls = [c["img"] for c in cards if c.get("img") and c["img"] not in ass.duel_photos]
+    if urls:
+        ass.duel_photos.update(fetch_url_images(urls, "Ikonky karet v duelu"))
+    h = round(28 * k)
+    fs = max(10, round(16 * k))
+    busy: dict[int, list[tuple[float, float, float]]] = {0: [], 1: []}   # (od, do, šířka) – skládání vedle sebe
+    for n, c in enumerate(cards):
+        s0, s1 = c["t"], min(c["t"] + max(c["dur"], 1.0), battle_end)
+        if s1 <= s0 or s0 < b["start"] - 5:
+            continue
+        side = 0 if (c["to"] == me or (me is None and not c["to"])) else 1
+        emo, label = CARD_LOOK.get(c["type"], ("🃏", None))
+        if c["type"] == "USE_CRITICAL_STRIKE_CARD":
+            label = f"×{c.get('mult') or 5}"
+        elif c["type"] == "USE_EXTRA_TIME_CARD":
+            label = f"+{c.get('extra') or 10} s"
+        label = label or "Karta"
+        timed = c["type"] != "USE_EXTRA_TIME_CARD"
+        wid = round(h + 10 * k + text_w(label + (" 30s" if timed else ""), fs, True) + 12 * k)
+        off = sum(w_ + 6 * k for a_, z_, w_ in busy[side] if a_ < s1 and s0 < z_)
+        busy[side].append((s0, s1, wid))
+        x = bx + off if side == 0 else bx + bw - off - wid
+        a, z = vt(s0), vt(s1)
+        ass.shape(a, z, x, y, rrect(wid, h, h / 2), "&H000000&", "&H80&", layer=3, extra=r"\fad(200,200)")
+        icon = ass.duel_photos.get(c.get("img")) or emoji_img(emo, h)
+        if icon is not None:
+            isz = h - round(4 * k)
+            ass.fx.image(a, z, x + round(3 * k), y + round(2 * k), ("card", c["type"], isz),
+                         lambda icon=icon, isz=isz: icon.convert("RGBA").resize((isz, isz)), z=5)
+        tx = x + h + round(4 * k)
+        col = "&H15CEFA&"                                # žlutá jako odměna mise
+        if not timed:
+            ass.add(a, z, "Text", rf"{{\an4\pos({tx},{y + h // 2})\b1\fs{fs}\bord0\shad0\c{col}\fad(200,200)}}{label}", 4)
+            continue
+        t = s0
+        while t < s1:                                    # odpočet po vteřinách
+            left = max(int(s0 + c["dur"] - t + 0.999), 0)
+            ass.add(vt(t), vt(min(t + 1, s1)), "Text",
+                    rf"{{\an4\pos({tx},{y + h // 2})\b1\fs{fs}\bord0\shad0\c{col}}}{label}{{\c&HFFFFFF&}} {left}s", 4)
+            t += 1
+
+
 def duel_sides(ass: Ass, b: dict, ours: str | None) -> tuple:
     """((fotka, iniciála) naše, (fotka, iniciála) soupeř) pro úvod duelu – profilovky z události o duelu."""
     anchors = b.get("anchors") or {}
@@ -3715,14 +3799,15 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
 
         streak = sides(b["combo"])
         if not b["combo"]:                              # TikTok sérii neposlal → spočítej z předchozích duelů v záznamu
-            k = 0
+            won = 0                                      # 9. 12.: dřív „k“ – přepsalo měřítko k (šířka odznaků)
             for prev in reversed(battles[:i]):
                 if prev.get("won") is True:
-                    k += 1
+                    won += 1
                 else:
                     break
-            streak = (k, 0)
+            streak = (won, 0)
         battle_end = b["finish"] or stop
+        build_battle_boosts(ass, b, ours, vt, battle_end, bx, bw, by2 + bdh + round(6 * k), k)
         # 3. 12.: jako TikTok – odznak u obou stran i s nulou; soupeřovu sérii známe jen ze zprávy TikToku
         for side in (0, 1) if b["combo"] else (0,):
             badge(vt(b["start"]), vt(battle_end), side, "", GOLD, n=streak[side])
