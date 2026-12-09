@@ -552,19 +552,23 @@ async function loadStreams() {
 
 // Výpadky sběru podle filtru: konkrétní / poslední vysílání = detail jednoho vysílání,
 // 24 h / 7 dní / 30 dní / Celkem = souhrn za období + jen vysílání s výpadkem (ostatní sbalená)
-const DATA_FROM = new Date(2026, 10, 24).getTime();   // začátek sběru dat (24. 11. 2026, místní čas)
+const DATA_FROM = Date.parse("2026-11-24T00:00:00+02:00");   // začátek sběru dat (24. 11. 2026, začátek dne TikLeap)
 const PERIOD_MS = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
-// začátek zvoleného období (ms) – „Dnes“ od půlnoci místního času; null = bez omezení
-// Vlastní období Od–do (dny včetně, místní čas); hodnoty ve tvaru RRRR-MM-DD z <input type="date">
+// 9. 12. (Jakub): dny jako na TikLeap – den končí o půlnoci UTC+2 (v zimě ve 23:00 našeho času), aby „Dnes“
+// sedělo s dnešním výdělkem na TikLeap. Platí pro Dnes, řádek dnů, konkrétní den i Vlastní období (databáze stejně).
+// začátek zvoleného období (ms); null = bez omezení. Hodnoty dnů ve tvaru RRRR-MM-DD.
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const dayStart = v => { const [y, m, d] = v.split("-").map(Number); return new Date(y, m - 1, d).getTime(); };
+const tlDay = ms => new Date(ms + 2 * 36e5).toISOString().slice(0, 10);     // den TikLeap (UTC+2) pro čas v ms
+const tlDayStart = d => Date.parse(d + "T00:00:00+02:00");
+const dayStart = tlDayStart;                                                 // začátek dne TikLeap (ms)
+const dayDate = v => new Date(v + "T12:00:00");                              // jen pro zobrazení (den v týdnu, měsíc)
 function rangeVals() {
   if (period === "day") return [dayVal, dayVal];          // jeden den = Od–do se stejným dnem
   let f = $("#r-from").value, t = $("#r-to").value;
   if (f && t && f > t) [f, t] = [t, f];
   return [f, t];
 }
-const periodSince = () => period === "today" ? new Date().setHours(0, 0, 0, 0)
+const periodSince = () => period === "today" ? dayStart(tlDay(Date.now()))
                         : period === "range" || period === "day" ? (rangeVals()[0] ? dayStart(rangeVals()[0]) : null)
                         : PERIOD_MS[period] ? Date.now() - PERIOD_MS[period] : null;
 // konec období (ms, bez) – jen u Od–do
@@ -572,7 +576,7 @@ const periodUntil = () => (period === "range" || period === "day") && rangeVals(
 const czDay = v => { const [y, m, d] = v.split("-").map(Number); return `${d}. ${m}.`; };
 const PERIOD_TXT = { all: "Celkem", "30d": "Za 30 dní", "7d": "Za 7 dní", "24h": "Za 24 h", today: "Dnes" };
 const WDAY = ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"];
-const periodLabel = () => period === "day" ? `${WDAY[new Date(dayStart(dayVal)).getDay()]} ${czDay(dayVal)}`
+const periodLabel = () => period === "day" ? `${WDAY[dayDate(dayVal).getDay()]} ${czDay(dayVal)}`
   : period === "range"
   ? (([f, t]) => f || t ? `Od ${f ? czDay(f) : "začátku"} do ${t ? czDay(t) : "dnes"}` : "Celkem")(rangeVals())
   : PERIOD_TXT[period] || "Celkem";
@@ -934,8 +938,6 @@ let tlAt = 0, tlFor = "", tlHtml = "", tlOpen = false, tlRows = [];
 document.addEventListener("toggle", e => { if (e.target.matches?.("details.tl-days")) tlOpen = e.target.open; }, true);
 const tlOk = (ours, tl) => Math.abs(ours - tl) <= 50 || (tl > 0 && Math.abs(ours - tl) / tl <= 0.02);
 const tlPct = (ours, tl) => (tl ? Math.abs(ours - tl) / tl * 100 : 0).toLocaleString("cs-CZ", { maximumFractionDigits: 1 });
-const tlDay = ms => new Date(ms + 2 * 36e5).toISOString().slice(0, 10);     // den TikLeap (UTC+2) pro čas v ms
-const tlDayStart = d => Date.parse(d + "T00:00:00+02:00");
 const daysWord = n => n === 1 ? "den" : n > 1 && n < 5 ? "dny" : "dní";
 function tlNote(streams) {
   const note = $("#tlnote");
@@ -951,7 +953,7 @@ function tlNote(streams) {
     rows = tlRows;
     scope = `${rows.length === 1 ? "" : "všech "}${fmt(rows.length)} ${daysWord(rows.length)} s vysíláním`;
   } else {
-    const [f, t] = period === "range" || period === "day" ? rangeVals() : period === "today" ? [ymd(new Date()), ymd(new Date())] : [null, null];
+    const [f, t] = period === "range" || period === "day" ? rangeVals() : period === "today" ? [tlDay(Date.now()), tlDay(Date.now())] : [null, null];
     const since = periodSince();
     rows = period === "range" || period === "day" || period === "today"   // Od–do / Dnes: dny tak, jak je píše TikLeap
       ? tlRows.filter(r => (!f || r.day >= f) && (!t || r.day <= t))
@@ -1240,35 +1242,52 @@ function pager(donors) {
   return `<div class="pager">${html}</div>`;
 }
 
-// 7. 12.: řádek dnů – Dnes + 7 dní zpět (posouvá se o půlnoci sám, refresh běží každých 10 s)
+// 7. 12.: řádek dnů – Dnes + 7 dní zpět (posouvá se sám, refresh běží každých 10 s)
+// 9. 12.: dny TikLeap (do 23:00), součty z darů podle času (day_totals) → vysílání přes 23:00 se rozdělí do dvou dnů.
+// Když RPC chybí / selže, záloha: celé vysílání do dne svého začátku.
+let dayTot = null, dayTotAt = 0, dayTotFor = "";
+function loadDayTotals(s) {
+  if (s === dayTotFor && Date.now() - dayTotAt < 30000) return;
+  dayTotAt = Date.now(); dayTotFor = s;
+  rpc("day_totals", { p_streamer: s }).then(rows => {
+    dayTot = Object.fromEntries((rows || []).filter(r => Number(r.diamonds)).map(r => [r.day, Number(r.diamonds)]));
+    $("#days").dataset.h = ""; if (lastStreams.length) renderDays(lastStreams);
+  }).catch(e => { console.warn(e); dayTot = null; });
+}
 function renderDays(streams) {
-  const sum = {}, live = {}, list = {};
-  for (const x of streams) { const d = ymd(new Date(x.started_at)); sum[d] = (sum[d] || 0) + Number(x.diamonds || 0); (list[d] ||= []).push(x); if (!x.ended_at) live[d] = 1; }
-  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const s = $("#streamer").value; if (s) loadDayTotals(s);
+  const sum = {}, live = {}, list = {}, todayKey = tlDay(Date.now());
+  for (const x of streams) {
+    const d0 = tlDay(new Date(x.started_at).getTime()), d1 = tlDay(x.ended_at ? new Date(x.ended_at).getTime() : Date.now());
+    if (!dayTot) sum[d0] = (sum[d0] || 0) + Number(x.diamonds || 0);
+    for (let t = tlDayStart(d0) + 12 * 36e5, d = d0; d <= d1; t += 864e5, d = tlDay(t)) (list[d] ||= []).push(x);   // vysílání zasahující do dne
+    if (!x.ended_at) live[todayKey] = 1;
+  }
+  if (dayTot) { for (const d in list) sum[d] = 0; Object.assign(sum, dayTot); }   // den s vysíláním i bez coinů
   let html = "";
   for (let i = 0; i < 8; i++) {
-    const dt = new Date(today.getTime() - i * 864e5), d = ymd(dt);
+    const d = tlDay(Date.now() - i * 864e5), dt = dayDate(d);
     const p = i ? "day" : "today", on = !streamId && (period === "day" && dayVal === d || !i && period === "today");
-    const has = sum[d] != null, early = dayStart(d) < DATA_FROM;
+    const has = sum[d] != null, early = d < "2026-11-24";
     html += `<button type="button" data-p="${p}" data-day="${d}" class="${on ? "on" : ""}" ${!i || has ? "" : "disabled"}
-      title="${has ? "" : early ? "Data sbíráme až od 24. 11. 2026" : "Ten den nebylo vysílání"}">
+      title="${!i ? "Dnes jako na TikLeap – den končí ve 23:00" : has ? "" : early ? "Data sbíráme až od 24. 11. 2026" : "Ten den nebylo vysílání"}">
       <b>${i ? `${WDAY[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.` : "Dnes"}${live[d] ? '<span class="live">LIVE</span>' : ""}</b>
       <small>${has ? `<i class="coin" aria-hidden="true"></i> ${fmt(sum[d])}` : i ? "bez LIVE" : "zatím nic"}</small>
-      ${has ? `<small class="kc">≈ ${czk(sum[d], mixRate(list[d]))}</small>` : ""}</button>`;   // Kč podle kurzu dne vysílání
+      ${has ? `<small class="kc">≈ ${czk(sum[d], list[d] ? mixRate(list[d]) : rateOn(d))}</small>` : ""}</button>`;   // Kč podle kurzu dne vysílání
   }
   const box = $("#days");
   if (box.dataset.h !== html) { box.innerHTML = box.dataset.h = html; }
   // výběr „konkrétní den“: všechny dny s vysíláním (od nejnovějšího), po měsících; překreslit jen při změně
   const groups = [];
   for (const d of Object.keys(sum).sort().reverse()) {
-    const dt = new Date(dayStart(d)), m = dt.toLocaleDateString("cs-CZ", { month:"long", year:"numeric" });
+    const dt = dayDate(d), m = dt.toLocaleDateString("cs-CZ", { month:"long", year:"numeric" });
     if (!groups.length || groups[groups.length - 1][0] !== m) groups.push([m, []]);
-    groups[groups.length - 1][1].push(`<option value="${d}">${WDAY[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.${live[d] ? " 🔴" : ""} · ${fmt(sum[d])} ${coinsWord(sum[d])} ≈ ${czk(sum[d], mixRate(list[d]))}</option>`);
+    groups[groups.length - 1][1].push(`<option value="${d}">${WDAY[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.${live[d] ? " 🔴" : ""} · ${fmt(sum[d])} ${coinsWord(sum[d])} ≈ ${czk(sum[d], list[d] ? mixRate(list[d]) : rateOn(d))}</option>`);
   }
   const sel = $("#daysel"), opt = '<option value="">— konkrétní den —</option>' + groups.map(([m, o]) =>
     `<optgroup label="${esc(m.charAt(0).toUpperCase() + m.slice(1))}">${o.join("")}</optgroup>`).join("");
   if (sel.dataset.h !== opt) sel.innerHTML = sel.dataset.h = opt;
-  const want = !streamId && period === "day" ? dayVal : !streamId && period === "today" ? ymd(new Date()) : "";
+  const want = !streamId && period === "day" ? dayVal : !streamId && period === "today" ? todayKey : "";
   if (sel.value !== want) sel.value = sum[want] != null ? want : "";
 }
 function setTabsOn() {
@@ -1294,8 +1313,8 @@ $("#tabs").addEventListener("click", e => {
   period = b.dataset.p; streamId = ""; $("#stream").value = ""; start = 0; shown = PAGE;
   $("#range").hidden = period !== "range";
   if (period === "range" && !$("#r-to").value) {          // výchozí: posledních 7 dní
-    const today = new Date(); $("#r-to").value = ymd(today);
-    $("#r-from").value = ymd(new Date(Math.max(today.getTime() - 6 * 864e5, dayStart($("#r-from").min))));
+    $("#r-to").value = tlDay(Date.now());
+    $("#r-from").value = tlDay(Math.max(Date.now() - 6 * 864e5, dayStart($("#r-from").min) + 12 * 36e5));
   }
   refresh();
 });
@@ -1343,7 +1362,7 @@ $("#q").addEventListener("input", e => {
 });
 
 (async () => {
-  $("#r-from").max = $("#r-to").max = ymd(new Date());
+  $("#r-from").max = $("#r-to").max = tlDay(Date.now());
   const mail = CONTACT.join("@"); $("#mail").href = "mailto:" + mail; $("#mail").textContent = mail;
   if (CFG.built) $("#ver").innerHTML = "<br>Poslední úprava webu: " + esc(CFG.built);
   if (!CFG.supabaseUrl || !CFG.supabaseKey) { showError("Chybí konfigurace Supabase (config.js)."); return; }

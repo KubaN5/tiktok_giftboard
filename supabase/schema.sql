@@ -128,8 +128,8 @@ language sql stable security definer set search_path = public as $$
     order by st.started_at desc;      -- bez stropu (dřív 200 → po 200. vysílání chyběla starší ve výběru i v součtech)
 $$;
 
--- p_period: all | 24h | today (od půlnoci českého času) | 7d | 30d | last (poslední vysílání)
---           | range (p_from–p_to včetně, dny českého času); p_stream_id má přednost
+-- p_period: all | 24h | today (od začátku dne TikLeap) | 7d | 30d | last (poslední vysílání)
+--           | range (p_from–p_to včetně, dny TikLeap); p_stream_id má přednost
 -- p_search: hledání v @handle / přezdívce; pořadí (rank) zůstává celkové, filtruje se až po očíslování
 -- prev_rank: pořadí ve stejném období bez posledního vysílání (šipky ▲/▼ „oproti stavu před posledním LIVE“);
 --            u jednoho vysílání (p_stream_id / last) null. is_new: první dar vůbec poslal v posledním vysílání (nováček).
@@ -161,13 +161,13 @@ language sql stable security definer set search_path = public as $$
                ) as stream_id,
                case p_period
                    when '24h' then now() - interval '24 hours'
-                   when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+                   when 'today' then date_trunc('day', now() at time zone 'Etc/GMT-2') at time zone 'Etc/GMT-2'
                    when '7d'  then now() - interval '7 days'
                    when '30d' then now() - interval '30 days'
-                   when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+                   when 'range' then p_from::timestamp at time zone 'Etc/GMT-2'
                end as since,
                case when p_period = 'range' and p_to is not null
-                    then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until,
+                    then (p_to + 1)::timestamp at time zone 'Etc/GMT-2' end as until,
                nullif(lower(ltrim(btrim(coalesce(p_search, '')), '@')), '') as q,
                (select id from streams where streamer = lower(ltrim(p_streamer, '@'))
                 order by started_at desc limit 1) as last_id
@@ -250,13 +250,13 @@ language sql stable security definer set search_path = public as $$
                ) as stream_id,
                case p_period
                    when '24h' then now() - interval '24 hours'
-                   when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+                   when 'today' then date_trunc('day', now() at time zone 'Etc/GMT-2') at time zone 'Etc/GMT-2'
                    when '7d'  then now() - interval '7 days'
                    when '30d' then now() - interval '30 days'
-                   when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+                   when 'range' then p_from::timestamp at time zone 'Etc/GMT-2'
                end as since,
                case when p_period = 'range' and p_to is not null
-                    then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until
+                    then (p_to + 1)::timestamp at time zone 'Etc/GMT-2' end as until
     )
     select g.diamonds, g.gift_name, g.count, g.user_id, g.unique_id, g.nickname, g.ts,
            g.gift_id, extract(epoch from gi.updated_at)::bigint
@@ -293,13 +293,13 @@ language sql stable security definer set search_path = public as $$
                ) as stream_id,
                case p_period
                    when '24h' then now() - interval '24 hours'
-                   when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+                   when 'today' then date_trunc('day', now() at time zone 'Etc/GMT-2') at time zone 'Etc/GMT-2'
                    when '7d'  then now() - interval '7 days'
                    when '30d' then now() - interval '30 days'
-                   when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+                   when 'range' then p_from::timestamp at time zone 'Etc/GMT-2'
                end as since,
                case when p_period = 'range' and p_to is not null
-                    then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until
+                    then (p_to + 1)::timestamp at time zone 'Etc/GMT-2' end as until
     ),
     per_user as (
         select g.user_id, sum(g.diamonds)::bigint as diamonds, sum(g.count)::bigint as gifts
@@ -420,7 +420,7 @@ language sql stable security definer set search_path = public as $$
     per_stream as (select g.stream_id, sum(g.diamonds)::bigint as d, count(distinct g.user_id)::bigint as donors
                    from g group by g.stream_id),
     per_su as (select g.stream_id, g.user_id, sum(g.diamonds)::bigint as d from g group by g.stream_id, g.user_id),
-    per_day as (select (g.ts at time zone 'Europe/Prague')::date as day, sum(g.diamonds)::bigint as d,
+    per_day as (select (g.ts at time zone 'Etc/GMT-2')::date as day, sum(g.diamonds)::bigint as d,
                        count(distinct g.user_id)::bigint as donors
                 from g group by 1),
     loyal as (select g.user_id, count(distinct g.stream_id)::bigint as n, sum(g.diamonds)::bigint as d
@@ -1053,13 +1053,13 @@ language sql stable security definer set search_path = public as $$
                                       order by started_at desc limit 1), -1) end) as stream_id,
                case p_period
                    when '24h' then now() - interval '24 hours'
-                   when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+                   when 'today' then date_trunc('day', now() at time zone 'Etc/GMT-2') at time zone 'Etc/GMT-2'
                    when '7d'  then now() - interval '7 days'
                    when '30d' then now() - interval '30 days'
-                   when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+                   when 'range' then p_from::timestamp at time zone 'Etc/GMT-2'
                end as since,
                case when p_period = 'range' and p_to is not null
-                    then (p_to + 1)::timestamp at time zone 'Europe/Prague' end as until
+                    then (p_to + 1)::timestamp at time zone 'Etc/GMT-2' end as until
     )
     select b.*
     from battles b, params p
@@ -1266,12 +1266,12 @@ language sql stable security definer set search_path = public as $$
                                   order by started_at desc limit 1), -1) end),
            case p_period
                when '24h' then now() - interval '24 hours'
-               when 'today' then date_trunc('day', now() at time zone 'Europe/Prague') at time zone 'Europe/Prague'
+               when 'today' then date_trunc('day', now() at time zone 'Etc/GMT-2') at time zone 'Etc/GMT-2'
                when '7d'  then now() - interval '7 days'
                when '30d' then now() - interval '30 days'
-               when 'range' then p_from::timestamp at time zone 'Europe/Prague'
+               when 'range' then p_from::timestamp at time zone 'Etc/GMT-2'
            end,
-           case when p_period = 'range' and p_to is not null then (p_to + 1)::timestamp at time zone 'Europe/Prague' end;
+           case when p_period = 'range' and p_to is not null then (p_to + 1)::timestamp at time zone 'Etc/GMT-2' end;
 $$;
 
 create or replace function public.donor_comment_counts(p_streamer text, p_period text default 'all',
@@ -1417,6 +1417,20 @@ end;
 $$;
 revoke all on function public.rename_streamer(text, text) from public, anon, authenticated;
 grant execute on function public.rename_streamer(text, text) to service_role;
+-- ---------------------------------------------------------------- dny podle TikLeap (9. 12. 2026)
+-- Jakub: „Dnes“ a filtry dnů mají sedět s TikLeap → den = půlnoc UTC+2 ('Etc/GMT-2', v zimě 23:00 našeho času)
+-- ve všech oknech today/range i v rekordním dni Síně hanby. Součty dnů pro řádek dnů na webu (dar podle času, ne podle
+-- začátku vysílání → vysílání přes 23:00 se rozdělí do dvou dnů jako na TikLeap).
+create or replace function public.day_totals(p_streamer text)
+returns table (day date, diamonds bigint)
+language sql stable security definer set search_path = public as $$
+    select (ts at time zone 'Etc/GMT-2')::date, sum(diamonds)::bigint
+    from gifts where streamer = lower(ltrim(p_streamer, '@'))
+    group by 1 order by 1;
+$$;
+revoke all on function public.day_totals(text) from public, anon, authenticated;
+grant execute on function public.day_totals(text) to anon, authenticated, service_role;
+
 -- ---------------------------------------------------------------- kontrola s TikLeap (2. 12. 2026)
 -- Každé ráno se sběrač na Telegramu zeptá Jakuba, kolik ukazuje TikLeap za předchozí den; odpověď se uloží sem.
 -- Den TikLeap (TikTok) končí ve 23:00 našeho času (zimní čas) = půlnoc UTC+2 → okno dne je v pásmu 'Etc/GMT-2'.
