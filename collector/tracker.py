@@ -3227,7 +3227,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     for w in ev.anchors_info or []:
                         u = getattr(w.value, "user", None) if w.value else None
                         if u is not None:
-                            anchors[str(w.key)] = {"display_id": u.display_id, "nick": u.nick_name}
+                            av = getattr(u, "avatar_thumb", None)        # 9. 12.: profilovka pro úvod duelu v overlayi
+                            urls = list(getattr(av, "url_list", None) or []) if av else []
+                            anchors[str(w.key)] = {"display_id": u.display_id, "nick": u.nick_name,
+                                                   **({"avatar": urls[0]} if urls else {})}
                     data = {"type": "battle", "battle_id": str(ev.battle_id),
                             "action": getattr(ev.action, "name", str(ev.action)),
                             "start_ms": int(getattr(bs, "start_time_ms", 0) or 0) if bs else 0,

@@ -997,6 +997,7 @@ class Ass:
         self.gb = None                                   # fotky a obrázky darů v bublinách (build_gifts)
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
         self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
+        self.duel_photos: dict = {}                      # adresa → profilovka soupeřky (úvod duelu)
         self.tl: Pics | None = None                      # ikonky na časové ose vysílání (🎁, ⚔️, 🏆)
         self.title_steps: list[tuple[float, list[str]]] = []
         self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
@@ -3150,6 +3151,247 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
               extra=r"\blur1.2")
 
 
+# ---------------------------------------------------------------- animace začátku a konce duelu (9. 12. 2026)
+# TikTok je kreslí jen v aplikaci (ve zprávách ani na webu nejsou – ověřeno 9. 12.), proto vlastní verze ve stejném
+# duchu: začátek = růžové a tyrkysové paprsky, dva rozzlobení smajlíci s rukavicemi do sebe narazí, záblesk;
+# konec = velké WIN / LOSE / DRAW (Anton) a pod ním smajlík. Emoji z barevného písma (Noto Color Emoji / Segoe).
+DUEL_PINK, DUEL_TEAL = "&H693AFF&", "&HCED300&"            # #FF3A69 / #00D3CE – jako rukavice v odpočtu
+DUEL_INTRO, DUEL_OUTRO = 2.0, 3.0                          # s
+DUEL_FPS = 25                                              # snímků za s u pohybu smajlíků (obrázková vrstva)
+_EMOJI_IMGS: dict = {}
+
+
+def star(r: float) -> str:
+    """Pěticípá hvězdička (vektor) o poloměru r, střed v (r, r)."""
+    import math
+    pts = []
+    for k in range(10):
+        rr = r if k % 2 == 0 else r * 0.45
+        a = -math.pi / 2 + k * math.pi / 5
+        pts.append(f"{r + rr * math.cos(a):.1f} {r + rr * math.sin(a):.1f}")
+    return "m " + pts[0] + " l " + " ".join(pts[1:])
+
+
+def emoji_img(ch: str, size: int):
+    """Barevné emoji jako průhledný obrázek (výška/šířka = size); None bez písma s emoji."""
+    key = (ch, size)
+    if key in _EMOJI_IMGS:
+        return _EMOJI_IMGS[key]
+    img = None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        for path in _find_font(EMOJI_FONTS):
+            f = None
+            for px in (109, 128, 96):                      # Noto Color Emoji má jen bitmapy 109 px
+                try:
+                    f = ImageFont.truetype(path, px)
+                    break
+                except OSError:
+                    continue
+            if f is None:
+                continue
+            canvas = Image.new("RGBA", (320, 320), (0, 0, 0, 0))
+            ImageDraw.Draw(canvas).text((160, 160), ch, font=f, embedded_color=True, anchor="mm")
+            bb = canvas.getbbox()
+            if not bb:
+                continue
+            im = canvas.crop(bb)
+            k = size / max(im.size)
+            img = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+            break
+    except Exception as ex:                                # bez Pillow / písma → animace jen titulky
+        print(f"Emoji pro duel nejdou ({type(ex).__name__}: {ex})")
+    _EMOJI_IMGS[key] = img
+    return img
+
+
+def duel_fighter(size: int, flip: bool):
+    """Rozzlobený smajlík 😤 s rukavicí 🥊 vpředu (na straně soupeře); flip = pravá strana (zrcadlově)."""
+    face, glove = emoji_img("😤", size), emoji_img("🥊", round(size * 0.62))
+    if face is None:
+        return None
+    from PIL import Image
+    w = round(size * 1.35)
+    im = Image.new("RGBA", (w, size), (0, 0, 0, 0))
+    im.alpha_composite(face, (0, (size - face.height) // 2))
+    if glove is not None:
+        im.alpha_composite(glove, (w - glove.width, size - glove.height - round(size * 0.04)))
+    return im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im
+
+
+def _ease_out(x: float) -> float:
+    x = min(max(x, 0.0), 1.0)
+    return 1 - (1 - x) ** 3
+
+
+def build_duel_intro(ass: Ass, s0: float, rect: tuple[int, int, int, int], i: int,
+                     sides: tuple | None = None) -> None:
+    """Úvod duelu jako v aplikaci TikToku: zleva růžová a zprava tyrkysová „šipka“ (široký klín) najedou proti sobě,
+    na nich profilovky obou soupeřek v kroužku, uprostřed do sebe narazí rozzlobení smajlíci s rukavicemi, záblesk
+    a barevné kuličky. sides = ((fotka, iniciála), (fotka, iniciála)) pro naši a soupeřovu stranu."""
+    import math
+    rx, ry, rw, rh = rect
+    cx, cy = rx + rw // 2, ry + round(rh * 0.47)
+    s1 = s0 + DUEL_INTRO
+    T_IN = 320                                             # ms – klíny najedou
+    out_fade = 420
+    # klíny: tlustá šipka „>“ (vlevo) / „<“ (vpravo), hrot kousek před středem; průsvitná výplň + světlejší vnitřní
+    # pruh, rozmazané okraje; vyjedou zvenku, drží a na konci zmizí
+    T = rw * 0.20                                          # tloušťka ramene (vodorovně)
+    H = rh * 0.62                                          # výška šipky
+    A = rw * 0.40                                          # jak daleko od hrotu sahají ramena
+    gap = rw * 0.015
+    for side, col in ((0, DUEL_PINK), (1, DUEL_TEAL)):
+        sg = -1 if side == 0 else 1                        # vlevo ramena doleva od hrotu
+        vx = cx + sg * gap
+        half = rf"\clip({rx},{ry},{cx},{ry + rh})" if side == 0 else rf"\clip({cx},{ry},{rx + rw},{ry + rh})"
+
+        def chevron(t: float, inset: float = 0.0) -> str:
+            ox = vx + sg * inset                           # hrot (posunutý dovnitř u vnitřního pruhu)
+            # pořadí: vnější horní roh → vnitřní horní → hrot → vnitřní dolní → vnější dolní → vnitřní hrot
+            pts = [(ox + sg * A, cy - H / 2), (ox + sg * (A - t), cy - H / 2), (ox, cy),
+                   (ox + sg * (A - t), cy + H / 2), (ox + sg * A, cy + H / 2), (ox + sg * t, cy)]
+            return "m " + " l ".join(f"{x - rx:.0f} {y - ry:.0f}" for x, y in pts)
+
+        dx = sg * rw * 0.55                                # odkud najedou
+        for shape, alpha, blur, lay in ((chevron(T), "&H60&", round(T * 0.10), 7),
+                                        (chevron(T * 0.34, T * 0.33), "&H30&", round(T * 0.06), 7)):
+            ass.add(s0, s1, "Shape", rf"{{\an7\move({rx + dx:.0f},{ry},{rx},{ry},0,{T_IN})\p1\bord0\shad0\c{col}"
+                                     rf"\1a{alpha}\blur{max(2, blur)}{half}\fad(60,{out_fade})}}{shape}", lay)
+    # profilovky v kroužku s barevným okrajem (na klínech, ve výšce středu)
+    av = round(min(rw * 0.17, rh * 0.13))
+    for side in (0, 1):
+        photo, ini = (sides[side] if sides else (None, "?"))
+        ring_rgb = ass_rgb(DUEL_PINK if side == 0 else DUEL_TEAL)
+        ax = round(rx + rw * (0.19 if side == 0 else 0.81) - av / 2)
+        ay = round(cy - av / 2)
+        if photo is not None:
+            ass.fx.avatar(s0 + T_IN / 1000, s1 - out_fade / 1000, ax, ay, f"duel{side}_{i}", photo, av, z=5,
+                          ring=(ring_rgb, max(3, round(av * 0.06))), pop=True)
+        else:                                              # bez fotky barevné kolečko s iniciálou
+            col = DUEL_PINK if side == 0 else DUEL_TEAL
+            ass.shape(s0 + T_IN / 1000, s1, ax, ay, rrect(av, av, av / 2), col, layer=8, extra=rf"\fad(150,{out_fade})")
+            ass.add(s0 + T_IN / 1000, s1, "Text", rf"{{\an5\pos({ax + av // 2},{ay + av // 2})\b1\fs{round(av * 0.45)}"
+                                                  rf"\fad(150,{out_fade})}}{ini}", 8)
+    # smajlíci (obrázková vrstva po snímcích): vyjedou, náraz, odraz, drží, zmenší se a zmizí
+    fs = round(min(rw * 0.16, rh * 0.12))
+    imgs = [duel_fighter(fs, False), duel_fighter(fs, True)]
+    if None not in imgs:
+        fw = imgs[0].width
+        T_START, T_HIT, T_BACK, T_OUT = 0.15, 0.50, 0.70, 1.60
+        meet, rest = round(fw * 0.47), round(fw * 0.58)
+        start_off = round(rw * 0.30)
+
+        def place(t: float) -> tuple[float, float]:
+            if t < T_HIT:
+                return start_off + (meet - start_off) * _ease_out((t - T_START) / (T_HIT - T_START)), 1.0
+            if t < T_BACK:
+                x = (t - T_HIT) / (T_BACK - T_HIT)
+                return meet + (rest - meet) * _ease_out(x), 1.0 + 0.14 * math.sin(math.pi * x)
+            if t < T_OUT:                                  # jemně se přetlačují
+                return rest - fw * 0.03 * math.sin((t - T_BACK) * 2 * math.pi * 2.5), 1.0
+            x = (t - T_OUT) / (DUEL_INTRO - T_OUT)
+            return rest, max(0.05, 1.0 - _ease_out(x))
+
+        steps = [T_START + k / DUEL_FPS for k in range(round((DUEL_INTRO - T_START) * DUEL_FPS))]
+        for k, t in enumerate(steps):
+            t_next = steps[k + 1] if k + 1 < len(steps) else DUEL_INTRO
+            d, sc = place(t)
+            for side, im in enumerate(imgs):
+                w2, h2 = max(4, round(im.width * sc)), max(4, round(im.height * sc))
+                x = cx - d - w2 / 2 if side == 0 else cx + d - w2 / 2
+                ass.fx.image(s0 + t, s0 + t_next, x, cy - h2 / 2, ("duel_f", side, fs, w2),
+                             lambda im=im, w2=w2, h2=h2: im.resize((w2, h2)), z=6)
+        hit = round(T_HIT * 1000)
+    else:
+        hit = 500
+    # záblesk při nárazu (bílé jádro + žlutá záře)
+    clip = rf"\clip({rx},{ry},{rx + rw},{ry + rh})"
+    for r_mul, col, a0 in ((1.0, "&H7FE9FF&", "&H40&"), (0.55, "&HFFFFFF&", "&H00&")):
+        rr = round(fs * r_mul)
+        ass.add(s0, s1, "Shape", rf"{{\an5\pos({cx},{cy})\p1\bord0\shad0\c{col}\blur{round(rr * 0.45)}\1a&HFF&"
+                                 rf"\fscx20\fscy20\t({hit},{hit + 1},\1a{a0})\t({hit},{hit + 240},\fscx140\fscy140)"
+                                 rf"\t({hit + 140},{hit + 520},\1a&HFF&){clip}}}{rrect(2 * rr, 2 * rr, rr)}", 8)
+    # barevné kuličky kolem středu (jako v aplikaci) – po nárazu odletí a pomalu plují
+    for j, (col, ang, dist, r) in enumerate(((DUEL_PINK, 200, 0.20, 0.022), ("&H3CD7FF&", 235, 0.16, 0.016),
+                                              (DUEL_TEAL, 20, 0.20, 0.020), ("&H3CD7FF&", 140, 0.17, 0.014),
+                                              (DUEL_PINK, 300, 0.14, 0.013), (DUEL_TEAL, 60, 0.15, 0.015))):
+        a = math.radians(ang)
+        x2, y2 = cx + rw * dist * math.cos(a), cy + rh * dist * 0.8 * math.sin(a)
+        x3, y3 = x2 + rw * 0.02 * math.cos(a), y2 + rh * 0.02 * math.sin(a) - rh * 0.01
+        rr = round(rw * r)
+        ass.add(s0 + hit / 1000, s1, "Shape", rf"{{\an5\move({cx},{cy},{x2:.0f},{y2:.0f},0,350)\p1\bord0\shad0\c{col}"
+                                              rf"\blur1\fad(80,{out_fade})}}{rrect(2 * rr, 2 * rr, rr)}", 8)
+    ass.slots.append((s0, s1))                             # oznámení uprostřed počkají
+
+
+def build_duel_outro(ass: Ass, t0: float, rect: tuple[int, int, int, int], big: str) -> None:
+    """Konec duelu: velké WIN / LOSE / DRAW (Anton, naskočí) a pod ním smajlík 🥳 / 😭 / 🤝."""
+    import math
+    rx, ry, rw, rh = rect
+    cx = rx + rw // 2
+    ty = ry + round(rh * 0.40)
+    t1 = t0 + DUEL_OUTRO
+    fsz = round(min(rw * 0.30, rh * 0.16))
+    face, edge = {"WIN": (GOLD, "&H0A4FB8&"), "LOSE": ("&HE6E3BE&", "&H5E5A2A&"),
+                  "DRAW": ("&HE0E0E0&", "&H555555&")}[big]
+    ass.add(t0, t1, "Big", rf"{{\an5\pos({cx},{ty})\fn{ALERT_FONT}\fs{fsz}\i1\fsp4\c{face}\3c{edge}\bord{max(2, round(fsz * 0.05))}"
+                           rf"\shad{max(1, round(fsz * 0.03))}\fscx35\fscy35\t(0,220,\fscx118\fscy118)\t(220,400,\fscx100\fscy100)"
+                           rf"\fad(80,380)}}{big}", 9)
+    if big == "WIN":                                       # zlaté jiskry kolem nápisu
+        for j in range(14):
+            a = 2 * math.pi * j / 14
+            d = rw * (0.30 + 0.08 * (j % 3))
+            x2, y2 = cx + d * math.cos(a), ty + d * 0.6 * math.sin(a)
+            sz = round(fsz * (0.10 + 0.04 * (j % 2)))
+            ass.add(t0 + 0.15, t0 + 1.6, "Shape", rf"{{\an5\move({cx},{ty},{x2:.0f},{y2:.0f},0,700)\p1\bord0\shad0\c{GOLD}"
+                                                  rf"\blur1\fad(0,600)\frz{j * 25}}}{star(sz)}", 8)
+    ch = {"WIN": "🥳", "LOSE": "😭", "DRAW": "🤝"}[big]
+    es = round(min(rw * 0.30, rh * 0.20))
+    base = emoji_img(ch, es)
+    if base is None:
+        return
+    ey = ty + round(fsz * 0.55)                            # horní okraj smajlíka pod nápisem
+    T_POP, T_OUT = 0.35, DUEL_OUTRO - 0.4
+    steps = [0.12 + k / DUEL_FPS for k in range(round(T_POP * DUEL_FPS) + 1)]
+    steps += [steps[-1] + k / 12 for k in range(1, round((T_OUT - steps[-1]) * 12))]   # „život“ 12 fps
+    steps += [T_OUT + k / DUEL_FPS for k in range(round((DUEL_OUTRO - T_OUT) * DUEL_FPS))]
+    for k, t in enumerate(steps):
+        t_next = steps[k + 1] if k + 1 < len(steps) else DUEL_OUTRO
+        if t < 0.12 + T_POP:                               # naskočí 30 % → 115 % → 100 %
+            x = (t - 0.12) / T_POP
+            sc, dx, dy = (0.3 + 0.85 * _ease_out(x / 0.7)) if x < 0.7 else 1.15 - 0.15 * (x - 0.7) / 0.3, 0, 0
+        elif t < T_OUT:
+            ph = (t - 0.12 - T_POP) * 2 * math.pi
+            if big == "LOSE":                              # vzlyká – třese se do stran
+                sc, dx, dy = 1.0, es * 0.035 * math.sin(ph * 3), 0
+            elif big == "WIN":                             # poskakuje
+                sc, dx, dy = 1.0, 0, -abs(es * 0.08 * math.sin(ph * 1.2))
+            else:
+                sc, dx, dy = 1.0 + 0.03 * math.sin(ph), 0, 0
+        else:
+            sc, dx, dy = max(0.05, 1 - _ease_out((t - T_OUT) / (DUEL_OUTRO - T_OUT))), 0, 0
+        w2 = max(4, round(base.width * sc))
+        h2 = max(4, round(base.height * sc))
+        ass.fx.image(t0 + t, t0 + t_next, cx - w2 / 2 + dx, ey + (es - h2) / 2 + dy, ("duel_e", ch, es, w2),
+                     lambda w2=w2, h2=h2: base.resize((w2, h2)), z=6)
+
+
+def duel_sides(ass: Ass, b: dict, ours: str | None) -> tuple:
+    """((fotka, iniciála) naše, (fotka, iniciála) soupeř) pro úvod duelu – profilovky z události o duelu."""
+    anchors = b.get("anchors") or {}
+    me = ours if ours in anchors else next(iter(anchors), None)
+    opp = next((k for k in anchors if k != me), None)
+    urls = [a.get("avatar") for a in anchors.values() if a.get("avatar") and a.get("avatar") not in ass.duel_photos]
+    if urls:
+        ass.duel_photos.update(fetch_url_images(urls, "Profilovky soupeřek v duelu"))
+    out = []
+    for k in (me, opp):
+        a = anchors.get(k) or {}
+        out.append((ass.duel_photos.get(a.get("avatar")), initial(a.get("nick") or a.get("display_id") or "?")))
+    return tuple(out)
+
+
 def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end: float) -> None:
     u = ass.u
     bh = round(30 * u)
@@ -3181,6 +3423,8 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             bx, bw, by = rx, rw, ry + round(rh * 0.035)
         if ass.geo.short:                                # klip na výšku: pod pruhem s popiskem nahoře
             by = max(by, 226)
+        if 0 <= s0 < video_end and (s1 - s0) > DUEL_INTRO:   # 9. 12.: úvodní animace (ne u duelu z předchozího dílu)
+            build_duel_intro(ass, s0, (rx, ry, rw, rh), i, duel_sides(ass, b, ours))
         k = bw / 765                                     # px webu TikToku → px výstupu (lišta na webu 765 px)
         bh = max(12, round(20 * k))
         fs = max(12, round(19 * k))
@@ -3403,14 +3647,11 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 else:
                     badge(vt(b["finish"]), vt(stop), side, lab, "&HDDDDDD&")
             # velký nápis uprostřed na pár sekund (jako animace v aplikaci); oznámení uprostřed počkají
-            ass.slots.append((vt(b["finish"]), vt(b["finish"]) + 3.0))
+            ass.slots.append((vt(b["finish"]), vt(b["finish"]) + DUEL_OUTRO))
             big = "WIN" if labels[0] == "WIN" else ("DRAW" if labels[0] == "DRAW" else "LOSE")
             if big == "WIN" and not b.get("cut"):        # výhra duelu → kandidát na miniaturu (nápis WIN naskočil)
                 ass.thumbs.append({"t": round(vt(b["finish"]) + 0.8, 2), "kind": "win", "score": int(final[1] or 0)})
-            ymid = ry + rh // 2
-            ass.add(vt(b["finish"]), vt(b["finish"]) + 3.0, "Big",
-                    rf"{{\pos({cx},{ymid})\fs{round(72*u)}\i1\c{GOLD if big == 'WIN' else '&HDDDDDD&'}"
-                    rf"\fscx40\fscy40\t(0,250,\fscx115\fscy115)\t(250,450,\fscx100\fscy100)\fad(100,400)}}{big}", 8)
+            build_duel_outro(ass, vt(b["finish"]), ass.geo.at(vt(b["finish"]) + 0.5)[0], big)
 
 
 def build_short_caption(ass: Ass, title: str, end: float) -> None:

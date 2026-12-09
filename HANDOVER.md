@@ -511,3 +511,13 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   (`state["last_msg"]`; počet diváků chodí každých pár s). `ALERT_STALL_MIN` (výchozí 5, 0 = vypnuto) bez zprávy →
   ⚠️ „Sběr se zasekl“ + `client.disconnect()` → smyčka se připojí znovu; první zpráva po novém připojení → ✅,
   když mezitím vysílání skončilo → ℹ️. Otestováno simulací s falešným klientem.
+
+## Animace začátku a konce duelu (9. 12. 2026)
+- TikTok je kreslí jen v aplikaci – ve zprávách (ověřeno na events 8. 12.: jen ikonky karet/misí) ani na webu nejsou.
+- `build_duel_intro()` (2 s, `DUEL_INTRO`): růžový klín „>“ zleva a tyrkysový „<“ zprava najedou proti sobě (X),
+  profilovky soupeřek v kroužku (`duel_sides()` → `anchors[*].avatar`, sběrač je ukládá od 9. 12.; bez nich kolečko
+  s iniciálou), 😤🥊 narazí uprostřed (obrázková vrstva fx, 25 fps), záblesk, barevné kuličky. Jen pro duel začínající
+  v tomto dílu. Oznámení uprostřed počkají (`ass.slots`).
+- `build_duel_outro()` (3 s, `DUEL_OUTRO`): velké WIN / LOSE / DRAW písmem Anton + 🥳 (poskakuje, zlaté jiskry) /
+  😭 (třese se) / 🤝; nahradilo dřívější menší nápis. Pak karta VÝHRA/PROHRA jako dřív.
+- Emoji z barevného písma (`emoji_img`, Noto Color Emoji / Segoe UI Emoji – na GitHub Actions instalované kvůli komentářům).
