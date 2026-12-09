@@ -3290,7 +3290,7 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
 # TikTok je kreslí jen v aplikaci (ve zprávách ani na webu nejsou – ověřeno 9. 12.), proto vlastní verze ve stejném
 # duchu: začátek = růžové a tyrkysové paprsky, dva rozzlobení smajlíci s rukavicemi do sebe narazí, záblesk;
 # konec = velké WIN / LOSE / DRAW (Anton) a pod ním smajlík. Emoji z barevného písma (Noto Color Emoji / Segoe).
-DUEL_BAR_H = float(os.getenv("OVERLAY_DUEL_BAR_H", "20"))   # výška pruhu se skóre v px webu TikToku (lišta 765 px)
+DUEL_BAR_H = float(os.getenv("OVERLAY_DUEL_BAR_H", "26"))   # výška pruhu se skóre v px webu TikToku (lišta 765 px); web 20, aplikace ~30, Jakub 9. 12.: 26
 DUEL_PINK, DUEL_TEAL = "&H693AFF&", "&HCED300&"            # #FF3A69 / #00D3CE – jako rukavice v odpočtu
 DUEL_INTRO, DUEL_OUTRO = 2.0, 3.0                          # s
 DUEL_FPS = 25                                              # snímků za s u pohybu smajlíků (obrázková vrstva)
