@@ -549,8 +549,22 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   zachytila), dále `encode`, `rtc_media_server_*`, `pull_edge_ts`; v čistém záznamu (ffmpeg -c copy) zůstává.
 - Zpoždění obrazu za zprávami se mezi vysíláními mění: 6. 12. 19:44 obraz 3,7 s za začátkem záznamu, 9. 12. 16:00 ≈ 0–1 s
   → pevné `OVERLAY_GIFT_LAG`/`ANIM_LAG` nikdy nesedly (9. 12. Tempo Flute 5 s pozdě).
-- `sei_capture_zero()` (PyAV, první 4 min, medián `capture − (pts − první pts)`) → čas 0 overlaye = zachycení 1. snímku;
-  pak `delay = OVERLAY_SYNC_OFFSET` (výchozí 0 s – Jakub 9. 12.: dar těsně před reakcí Adél; +1 s byl o kousek pozdě) a lagy `OVERLAY_SYNC_GIFT_LAG / _ANIM_LAG / _COMMENT_LAG`
-  (výchozí 0). Bez SEI / PyAV / při rozdílu > 60 s starý pevný posun. Vypnout `OVERLAY_SEI_SYNC=0`.
+- `sei_capture_zero()` (PyAV, první 4 min, medián `capture − (pts − první pts)`) → čas 0 overlaye = zachycení 1. snímku.
+  Pak platí (GitHub Actions variables / env, výchozí podle Jakubova ladění 9. 12.):
+  | proměnná | výchozí | co posouvá |
+  |---|---|---|
+  | `OVERLAY_SYNC_OFFSET` | `0` | všechno (dar těsně před reakcí Adél; +1 s bylo pozdě) |
+  | `OVERLAY_SYNC_GIFT_LAG` | `0` | navíc dary (bublina, žebříček) |
+  | `OVERLAY_SYNC_ANIM_LAG` | `0` | navíc dary s animací / efektem |
+  | `OVERLAY_SYNC_COMMENT_LAG` | `3` | navíc komentáře (Adél je chvíli čte) |
+  | `OVERLAY_SYNC_BATTLE_LAG` | `-1.5` | duel celý (odpočet, body, výsledek, mise) – radovala se před koncem odpočtu |
+  | `OVERLAY_SEI_SYNC` | `1` | `0` = vypnout, starý pevný posun (`OVERLAY_DELAY`, `GIFT_LAG`, `ANIM_LAG`, `COMMENT_LAG`) |
+  Bez SEI / PyAV / při rozdílu > 60 s starý pevný posun. Log: „Synchronizace podle SEI: obraz je … s za začátkem záznamu“.
 - Ověřeno na 6. 12. 19:44: měřené reakce Adél 40:26 a 57:18 → nový čas darů 40:25,8 a 57:16,8.
 - Workflow overlay: `pip install av`.
+
+## Duel – vzhled (9. 12. 2026, Jakub)
+- Pruh se skóre `OVERLAY_DUEL_BAR_H` = 26 (web 20, aplikace ~30); rozhraní: zaoblený konec růžové, bílé rychlostní čáry, šipka.
+- Přírůstek bodů: číslo hned skočí na novou hodnotu a blikne (slabá poloprůhledná záře, zvětšení 122 %), pruh se dosune
+  plynule (12 kroků za 0,45 s). Rolování čísla Jakub nechtěl.
+- Bonusová mise v jazyku pod pruhem (zaoblení 12), během mise odpočet duelu v malé bublině pod ní.
