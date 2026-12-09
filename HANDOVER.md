@@ -550,7 +550,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Zpoždění obrazu za zprávami se mezi vysíláními mění: 6. 12. 19:44 obraz 3,7 s za začátkem záznamu, 9. 12. 16:00 ≈ 0–1 s
   → pevné `OVERLAY_GIFT_LAG`/`ANIM_LAG` nikdy nesedly (9. 12. Tempo Flute 5 s pozdě).
 - `sei_capture_zero()` (PyAV, první 4 min, medián `capture − (pts − první pts)`) → čas 0 overlaye = zachycení 1. snímku;
-  pak `delay = OVERLAY_SYNC_OFFSET` (výchozí +1 s ≈ reakce Adél) a lagy `OVERLAY_SYNC_GIFT_LAG / _ANIM_LAG / _COMMENT_LAG`
+  pak `delay = OVERLAY_SYNC_OFFSET` (výchozí 0 s – Jakub 9. 12.: dar těsně před reakcí Adél; +1 s byl o kousek pozdě) a lagy `OVERLAY_SYNC_GIFT_LAG / _ANIM_LAG / _COMMENT_LAG`
   (výchozí 0). Bez SEI / PyAV / při rozdílu > 60 s starý pevný posun. Vypnout `OVERLAY_SEI_SYNC=0`.
 - Ověřeno na 6. 12. 19:44: měřené reakce Adél 40:26 a 57:18 → nový čas darů 40:25,8 a 57:16,8.
 - Workflow overlay: `pip install av`.
