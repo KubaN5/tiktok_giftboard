@@ -3725,10 +3725,11 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 pieces.append((s, e, mine, other, frac_of(mine, other), False, False))
             for a_, z_, mi, ot, fr, pop_m, pop_o in pieces:
                 bar_tiktok(ass, a_, z_, bx, by, bw, bh, round(bw * fr))
-                ass.add(a_, z_, "Text", rf"{{\an4\pos({bx + round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
-                                        rf"{pop if pop_m else ''}}}" + num(mi), layer=3)
-                ass.add(a_, z_, "Text", rf"{{\an6\pos({bx + bw - round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
-                                        rf"{pop if pop_o else ''}}}" + num(ot), layer=3)
+            # 9. 12. (Jakub): číslo nenaroluje – hned skočí na novou hodnotu a blikne (pruh se dál dosouvá plynule)
+            ass.add(s, e, "Text", rf"{{\an4\pos({bx + round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
+                                  rf"{pop if anim and mine != pm else ''}}}" + num(mine), layer=3)
+            ass.add(s, e, "Text", rf"{{\an6\pos({bx + bw - round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
+                                  rf"{pop if anim and other != po else ''}}}" + num(other), layer=3)
             prev = (mine, other)
         # „jazyk“ pod lištou (web TikToku 3. 12.): odpočet s rukavicemi, posledních 10 s žluté číslo, po konci fialový
         # se sčítáním (budík), pak „Vítězné kolo“ s odpočtem 3:00
