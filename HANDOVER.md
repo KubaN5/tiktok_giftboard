@@ -500,3 +500,14 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - **Shorts od 6. 12. (Jakub):** nejtěsnější duel zrušen. `best_moments()` = každý dar ≥ `YOUTUBE_SHORTS_COINS` (500),
   doplněno největšími dary (≥ BIG_GIFT) do `YOUTUBE_SHORTS_MIN` (3); dar do 30 s od vybraného se nepočítá (je v klipu);
   pojistka `YOUTUBE_SHORTS_MAX` (20, dřív = počet 3!). Klipy v časovém pořadí. Běží v GitHub Actions → malina beze změny.
+
+## Hlídání sběrače zvenku + zaseknuté spojení (9. 12. 2026)
+- **Hlídač v Supabase** (`supabase/watchdog.sql`, kopie na konci `schema.sql`): pg_cron každou minutu `watchdog_check()` –
+  sběrač s `collectors.last_seen` starším než 3 min (a ozval se v posledních 3 dnech) → 🚨 na Telegram přes pg_net
+  (token + chat id v Vault: `telegram_bot_token`, `telegram_chat_id`), připomínka po 12 h, po obnovení ✅. Stav v
+  `watchdog_state` (RLS bez politik). Test `select watchdog_test();`, chyby odeslání v `net._http_response`.
+  Upozorní i při pádu celé maliny / internetu doma. Spouští Jakub ručně v SQL Editoru (MCP na org nedosáhne).
+- **Sběrač – `stall_guard`** v `watch()`: během připojení hlídá čas poslední zprávy z `WebsocketResponseEvent`
+  (`state["last_msg"]`; počet diváků chodí každých pár s). `ALERT_STALL_MIN` (výchozí 5, 0 = vypnuto) bez zprávy →
+  ⚠️ „Sběr se zasekl“ + `client.disconnect()` → smyčka se připojí znovu; první zpráva po novém připojení → ✅,
+  když mezitím vysílání skončilo → ℹ️. Otestováno simulací s falešným klientem.

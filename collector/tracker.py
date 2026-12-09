@@ -2781,6 +2781,9 @@ def park_recorder(streamer: str, rec: "Recorder") -> None:
     t.add_done_callback(BACKGROUND.discard)
 
 
+STALLED: set[str] = set()     # účty, u kterých stall_guard zrušil zaseknuté spojení (✅ po obnovení)
+
+
 async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfig | None = None) -> None:
     from TikTokLive import TikTokLiveClient
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
@@ -2841,6 +2844,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             live_now = await client.is_live()
             health.ok(live_now)
             if not live_now:
+                if streamer in STALLED:                     # po zaseknutí už nevysílá
+                    STALLED.discard(streamer)
+                    notify(f"ℹ️ @{tg_escape(streamer)}: vysílání mezitím skončilo, sběrač hlídá dál")
                 if had_error:
                     log.info("@%s: spojení s TikTokem zase funguje – nevysílá, hlídám dál", streamer)
                     had_error = False
@@ -2910,6 +2916,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 state["room"], state["db_room"] = room, db_room
                 state["stream_id"] = await store.open_stream(streamer, db_room)
                 state["connected"] = True
+                state["connected_at"] = time.time()
+                if streamer in STALLED:                     # nové spojení po zaseknutí – ✅ pošle první zpráva
+                    STALLED.discard(streamer)
+                    state["stalled"] = True
                 nonlocal session_fails
                 session_fails = 0
                 LIVE.add(streamer)
@@ -3089,6 +3099,10 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
 
             @client.on(WebsocketResponseEvent)
             async def _on_raw(ev):
+                state["last_msg"] = time.time()             # hlídač zaseknutého spojení (stall_guard)
+                if state.pop("stalled", None):
+                    log.info("@%s: zprávy od TikToku zase chodí", streamer)
+                    notify(f"✅ <b>Sběr zase běží</b>\n@{tg_escape(streamer)} · zprávy od TikToku chodí")
                 try:
                     raw = getattr(ev, "raw", None)
                     if raw is None or raw is sys_state["raw"]:       # událost chodí pro každou zprávu dávky zvlášť
@@ -3338,8 +3352,39 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
             client.add_listener(LiveEndEvent, finish)
             client.add_listener(DisconnectEvent, finish)
 
+            # 9. 12.: hlídač zaseknutého spojení – připojeno, ale od TikToku nepřišla žádná zpráva (ani počet
+            # diváků, který chodí každých pár sekund) → upozornit na Telegram a připojit se znovu.
+            async def stall_guard(state=state):
+                limit = env_num("ALERT_STALL_MIN", 5) * 60     # 0 = vypnuto
+                if not limit:
+                    return
+                while True:
+                    await asyncio.sleep(30)
+                    if not state["connected"]:
+                        continue
+                    last = state.get("last_msg") or state.get("connected_at") or time.time()
+                    quiet = time.time() - last
+                    if quiet < limit:
+                        continue
+                    log.warning("@%s: %.0f min bez zpráv od TikToku – spojení se zaseklo, připojuji znovu",
+                                streamer, quiet / 60)
+                    if not state.get("stalled"):
+                        state["stalled"] = True
+                        notify(f"⚠️ <b>Sběr se zasekl</b>\n@{tg_escape(streamer)} · {fmt_span(quiet)} nepřišla od "
+                               f"TikToku žádná zpráva (ani dary) – připojuji se znovu")
+                    STALLED.add(streamer)
+                    try:
+                        await client.disconnect()
+                    except Exception as ex:
+                        log.warning("@%s: odpojení po zaseknutí selhalo: %s", streamer, ex)
+                    return
+
             close_pending = True
-            await client.connect(fetch_live_check=False)   # blokuje do konce vysílání
+            guard = asyncio.create_task(stall_guard())
+            try:
+                await client.connect(fetch_live_check=False)   # blokuje do konce vysílání
+            finally:
+                guard.cancel()
             log.info("@%s: spojení ukončeno", streamer)
             health.live()                            # „dlouho bez LIVE“ se počítá od konce vysílání
             await finish()
