@@ -3684,11 +3684,14 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             wid = sum(text_w(re.sub(r"\d", "0", t), fsz(sc), True) for t, _, sc in parts)
             iw = round(15 * k) if icon else 0
             w = 22 * k + iw + (6 * k if icon else 0) + wid
-            tongue_at(s0, s1, w, col)
+            # 9. 12.: mise už nepřekrývá odpočet duelu – samostatná bublina hned pod jazykem s časem (v aplikaci
+            # TikToku je pod videem; Jakub ji chce nahoře, aby čas do konce duelu byl vidět pořád)
+            my = panel_top + th + round(5 * k)
+            ass.shape(s0, s1, cx - w / 2, my, rrect(w, th, th / 2), col[0], col[1], layer=3)
             # ikonka jako kresba ve stejném řádku jako text → \an5 vycentruje celek přesně (3. 12.: „Cíl dárce“ ujížděl)
             ico = (rf"{{\p1\c&HFFFFFF&}}{person_icon(iw)}{{\p0}}\h\h" if icon else "")
             txt = "".join(rf"{{\c{c or '&HFFFFFF&'}\fs{fsz(sc)}}}{t}" for t, c, sc in parts)
-            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(cx)},{panel_top + th // 2})\b1\bord0\shad0}}" + ico + txt, 4)
+            ass.add(s0, s1, "Text", rf"{{\an5\pos({round(cx)},{my + th // 2})\b1\bord0\shad0}}" + ico + txt, 4)
 
         lim = end_at or b["finish"] or stop
         if m.get("preview"):
@@ -3736,6 +3739,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                     mspans.append((st, r_end))
 
         def free_of_mission(a_: float, z_: float) -> list[tuple[float, float]]:
+            return [(a_, z_)]                            # 9. 12.: mise je ve vlastní bublině, odpočet běží vždy
             out = [(a_, z_)]
             for ms, me in mspans:
                 out = [piece for x0_, x1_ in out for piece in ((x0_, min(x1_, ms)), (max(x0_, me), x1_)) if piece[1] > piece[0]]
