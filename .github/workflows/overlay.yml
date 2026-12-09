@@ -38,6 +38,7 @@ jobs:
       YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
       YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+      YOUTUBE_TAGS: ${{ vars.YOUTUBE_TAGS }}               # štítky videí, oddělené čárkou (Settings → Variables)
       DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       JOB: ${{ inputs.job }}
       OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}

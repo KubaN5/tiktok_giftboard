@@ -38,6 +38,22 @@ PRIVACY = ("private", "unlisted", "public")
 CATEGORY_ENTERTAINMENT = "24"
 
 
+def yt_tags() -> list[str]:
+    """9. 12.: štítky videa z YOUTUBE_TAGS (oddělené čárkou). „Výchozí nastavení nahrávání“ v YouTube Studiu
+    platí jen pro nahrávání přes web, ne přes API – proto je posíláme sami. YouTube dovolí celkem 500 znaků."""
+    tags, total = [], 0
+    for t in (os.getenv("YOUTUBE_TAGS") or "").split(","):
+        t = t.strip().strip('"').replace("<", "").replace(">", "")
+        if not t:
+            continue
+        cost = len(t) + (2 if " " in t else 0) + (1 if tags else 0)   # YouTube počítá i uvozovky a čárky
+        if total + cost > 500:
+            break
+        tags.append(t)
+        total += cost
+    return tags
+
+
 class YouTubeError(Exception):
     """Chyba, kterou má smysl ukázat Jakubovi (česky, bez tajných údajů)."""
 
@@ -120,7 +136,8 @@ class YouTube:
         total = video.stat().st_size
         meta = {"snippet": {"title": title[:100], "description": description[:5000],
                             "categoryId": CATEGORY_ENTERTAINMENT,
-                            "defaultLanguage": "cs", "defaultAudioLanguage": "cs"},
+                            "defaultLanguage": "cs", "defaultAudioLanguage": "cs",
+                            **({"tags": yt_tags()} if yt_tags() else {})},
                 "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True}}
         session = await self._start(meta, total)
         sent, attempt, delay = 0, 0, 5.0
