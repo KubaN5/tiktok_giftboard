@@ -3280,10 +3280,29 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
             ass.shape(s, e, a, by, rect(b_ - a + (1 if k < n - 1 else 0), bh), ass_col(col))
     grad(bx, lw, (0xFD, 0x43, 0xB0), (0xFF, 0x39, 0x69))
     grad(bx + lw, bw - lw, (0x00, 0xD3, 0xCE), (0x22, 0xA9, 0xF2))
-    r = bh * 0.85                                       # jiskra (na webu animovaný GIF)
-    ass.shape(s, e, bx + lw - r, by + bh / 2 - r, circle(r), "&HFFFFFF&", "&HA0&", layer=2, extra=r"\blur5")
-    ass.shape(s, e, bx + lw - r * 0.32, by + bh / 2 - r * 0.32, circle(r * 0.32), "&HFFFFFF&", "&H00&", layer=2,
-              extra=r"\blur1.2")
+    # 9. 12.: rozhraní jako v aplikaci TikToku (místo jiskry z webu): růžová končí hrotem „>“ zasunutým do
+    # tyrkysové, za hrotem bílé „rychlostní“ čáry, které se k hrotu zesilují, a bílá šipka na špičce
+    x = bx + lw
+    cy = by + bh / 2
+    tip = bh * 0.42
+    ass.shape(s, e, x, by, f"m 0 0 l {tip:.1f} {bh / 2:.1f} l 0 {bh:.1f}", ass_col((0xFF, 0x39, 0x69)), layer=1)
+    room = max(lw - bh * 0.6, 0)
+    th = max(1.5, bh * 0.14)
+    for dy, ln, a in ((-0.27, 1.55, "&H40&"), (0.0, 2.4, "&H18&"), (0.27, 1.15, "&H50&")):
+        L = min(bh * ln, room)
+        if L < bh * 0.4:
+            continue
+        x1 = x - bh * 0.18
+        y = cy + dy * bh
+        # klín: vlevo tenký hrot, vpravo zaoblená plná tloušťka
+        ass.shape(s, e, x1 - L, y - th / 2, f"m 0 {th / 2:.1f} l {L - th / 2:.1f} 0 b {L + th * 0.15:.1f} 0 {L + th * 0.15:.1f} {th:.1f} "
+                                            f"{L - th / 2:.1f} {th:.1f} l 0 {th / 2:.1f}", "&HFFFFFF&", a, layer=2,
+                  extra=r"\blur0.6")
+    cw = bh * 0.22                                       # šipka „>“ na špičce
+    ax = x + tip * 0.15
+    ass.shape(s, e, ax - cw, by + bh * 0.22,
+              f"m 0 0 l {cw * 0.55:.1f} 0 l {cw * 1.35:.1f} {bh * 0.28:.1f} l {cw * 0.55:.1f} {bh * 0.56:.1f} "
+              f"l 0 {bh * 0.56:.1f} l {cw * 0.8:.1f} {bh * 0.28:.1f}", "&HFFFFFF&", "&H10&", layer=2, extra=r"\blur0.5")
 
 
 # ---------------------------------------------------------------- animace začátku a konce duelu (9. 12. 2026)
