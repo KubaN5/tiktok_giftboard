@@ -102,6 +102,12 @@ P_STRONG = "&H3A3632&" if _L else "&HDDDDDD&"          # duely x : y
 P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na světlém – tmavší zlatá (#C28900)
 
 
+# 9. 12.: panely kolem videa jako vystouplé 3D bloky – měkký stín pod panelem a tmavší spodní hrana; uvnitř beze změny
+PANEL_3D = os.getenv("OVERLAY_PANEL_3D", "1").strip().lower() not in ("0", "off", "no", "ne")
+PANEL_EDGE = "&HDBCFC9&"                                 # spodní hrana panelu (#C9CFDB)
+PANEL_SHADOW = "&H4A2A1B&"                               # stín (#1B2A4A)
+
+
 def medal_text(rank: int) -> str:
     """Barva čísla pořadí: na světlém tmavší odstín medaile (zlatá na bílé není čitelná)."""
     m = MEDALS.get(rank)
@@ -1247,6 +1253,10 @@ def initial(name: str) -> str:
 def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
+    if PANEL_3D and THEME == "light":                    # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+        ass.shape(0, until, px + 6, py + 16, rrect(pw - 12, ph - 6, 16), PANEL_SHADOW, "&H98&", layer=0,
+                  extra=r"\blur18")
+        ass.shape(0, until, px, py + 6, rrect(pw, ph, 16), PANEL_EDGE, layer=0)
     ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
     ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{P_MUTED}}}{title}", 1)
