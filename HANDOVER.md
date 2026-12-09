@@ -578,3 +578,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Hlavička žebříčku jemně zlatá (`#FFF6DC`, nadpis `#A86F00`), hlavička komentářů světle modrá (`#EDF4FF`, nadpis `#2F6FD6`); linka pod hlavičkou v jemném odstínu. Zbytek panelů beze změny.
 - `OVERLAY_HEAD_TINT`: `pastel` (výchozí), `line` (bílá hlavička, barevný nadpis + výraznější linka), `off` (jako dřív).
 - `OVERLAY_HEAD_PALETTE`: `zlata-modra` (výchozí), `tiktok` (růžová + tyrkys), `zlata` (zlatá + fialová), `fialova`, `broskev`, `seda`.
+
+## Blok „Aktuálně vybráno“ (9. 12. 2026, Jakub – 3. krok)
+- `OVERLAY_SCORE_STYLE=card` (výchozí): vystouplá bílá kartička, popisek a spodní řádek písmem Inter (`collector/fonts/Inter-*.otf`, licence OFL), částka původním písmem (tučně, zlatě, menší) + zlatá mince + „≈ Kč“, pruh 12 px s přechodem #FF3969 → #FF7A59.
+- Osa pročištěná: nic se neukazuje dopředu (dřív šedé budoucí ikonky), výsledek duelu = tečka na ose (výhra zelená, prohra tmavě červená, remíza šedá), překrývající se dárky se slijí (zůstane větší), skóre duelů barevně.
+- Další volby: `clean` (jen uklizená osa ve starém vzhledu), `tiles` (bez osy – dlaždice do konce / duely / největší dar), `classic` (jako dřív).

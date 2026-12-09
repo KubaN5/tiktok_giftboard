@@ -2230,6 +2230,100 @@ def fmt_day(iso: str | None) -> str:
         return ""
 
 
+SCORE_STYLE = os.getenv("OVERLAY_SCORE_STYLE", "card").strip().lower()   # 9. 12. (Jakub vybral card): classic / clean (uklizená osa) /
+# card (uklizená osa + kartička, písmo Inter, velká částka s mincí, pruh s přechodem – podle návrhu A) /
+# tiles (bez osy – dlaždice „do konce“, „duely“, „největší dar“)
+C_WIN, C_LOSS, C_DRAW = "&H5EC522&", "&H4444EF&", "&HAFA59C&"   # #22C55E, #EF4444, #9CA5AF
+
+
+SCORE_FN = r"\fnInter"                                   # písmo bloku „card“ (collector/fonts, OFL)
+
+
+_INTER_PIL: dict = {}
+
+
+def inter_w(text: str, fs: float, file: str = "Inter-Regular.otf") -> float:
+    """Šířka textu v Interu tak, jak ho vykreslí libass (velikost fs = výška řádku → em = fs / 1,21)."""
+    try:
+        from PIL import ImageFont
+        key = (file, round(fs * 10))
+        if key not in _INTER_PIL:
+            _INTER_PIL[key] = ImageFont.truetype(str(Path(__file__).with_name("fonts") / file), max(1, round(fs / 1.21 * 4)))
+        return _INTER_PIL[key].getlength(text) / 4
+    except Exception:
+        return text_w(text, fs)
+
+
+def coin_img(size: int = 24):
+    """Zlatá mince (kulička s leskem) jako v návrhu."""
+    from PIL import Image, ImageDraw
+    S = 6
+    big = Image.new("RGBA", (size * S, size * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    d.ellipse((0, 0, size * S - 1, size * S - 1), fill=(199, 138, 0, 255))
+    for i in range(12):                                  # radiální přechod od světla vlevo nahoře
+        k = i / 11
+        r = (size * S / 2 - 3) * (1 - k * 0.85)
+        cx, cy = size * S * (0.5 - 0.15 * k), size * S * (0.5 - 0.15 * k)
+        col = tuple(round(a + (b - a) * k) for a, b in zip((240, 180, 0), (255, 229, 138)))
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col + (255,))
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forever: float, out0: float,
+                span: float, a: float, b: float) -> None:
+    """Varianta „tiles“: tři dlaždice pod součtem – do konce vysílání, duely (výhry zeleně : prohry červeně),
+    největší dar vysílání."""
+    gap, th = 10, 50
+    tw_ = (x1 - x0 - 2 * gap) / 3
+    xs = [x0 + i * (tw_ + gap) for i in range(3)]
+    labels = ["do konce", "duely", "největší dar"]
+    for x, lab in zip(xs, labels):
+        ass.shape(-1, forever, x, y + 2, rrect(tw_, th, 12), "&HE6DFDA&", layer=2)      # spodní hrana
+        ass.shape(-1, forever, x, y, rrect(tw_, th, 12), "&HFAF7F5&", layer=2)
+        ass.add(-1, forever, "Text", rf"{{\an8\pos({round(x + tw_ / 2)},{y + 6})\fs15\c{P_FAINT}}}{lab}", 3)
+    cx = [round(x + tw_ / 2) for x in xs]
+    vy = y + th - 13
+    m0 = max(0, int((a - out0) // 60))
+    m1 = int((b - out0) // 60) + 1
+    for m in range(m0, m1 + 1):                          # do konce (po minutách)
+        t0_, t1_ = out0 + m * 60, out0 + (m + 1) * 60
+        left = span - m * 60
+        if t1_ <= a or left < 0:
+            continue
+        txt = fmt_left(left) if left >= 60 else "konec"
+        ass.add(max(t0_, a), min(t1_, forever), "Text", rf"{{\an2\pos({cx[0]},{vy + 8})\b1\fs21\c{P_STRONG}}}{txt}", 3)
+    wins = losses = 0                                    # duely
+    marks: list[tuple[float, int, int]] = [(-1.0, 0, 0)]
+    for d in ass.battle_results:
+        if d["won"] is True:
+            wins += 1
+        elif d["won"] is False:
+            losses += 1
+        else:
+            continue
+        marks.append((vt(d["finish"]), wins, losses))
+    for i, (t, w_, l_) in enumerate(marks):
+        t1 = marks[i + 1][0] if i + 1 < len(marks) else forever
+        if t1 - t >= 0.02:
+            ass.add(t, t1, "Text", rf"{{\an2\pos({cx[1]},{vy + 8})\b1\fs22\c{C_WIN}}}{w_}{{\c{P_FAINT}}} : "
+                                   rf"{{\c{C_LOSS}}}{l_}", 3)
+    best = 0                                             # největší dar
+    steps: list[tuple[float, int]] = [(-1.0, 0)]
+    for e in gifts:
+        if e.get("streak"):
+            continue
+        c = int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
+        if c > best:
+            best = c
+            steps.append((vt(e["t"]) + GIFT_LAG, best))
+    for i, (t, v) in enumerate(steps):
+        t1 = steps[i + 1][0] if i + 1 < len(steps) else forever
+        if t1 - t >= 0.02:
+            ass.add(max(t, -1.0), t1, "Text", rf"{{\an2\pos({cx[2]},{vy + 8})\b1\fs21\c{P_GOLD}}}"
+                                              + (rf"{num(v)}{{\b0\fs15\c{P_MUTED}}} coinů" if v else "–"), 3)
+
+
 def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     """Pod hlavičkou panelu komentářů: kolik se zatím vybralo, časová osa vysílání (postupně se plní, objevují
     se na ní duely a velké dary) a skóre duelů. Překonaný rekord vysílání → „NOVÝ REKORD“ uprostřed videa."""
@@ -2238,10 +2332,19 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     rec = (ass.stats.get("record") or {}) if ass.stats else {}
     record = int(rec.get("diamonds") or 0)
     y0 = py + 70
-    x0, x1 = px + 24, px + pw - 24
+    card = SCORE_STYLE == "card"
+    x0, x1 = (px + 30, px + pw - 30) if card else (px + 24, px + pw - 24)
     bar_y, bar_h, bar_w = y0 + 58, 10, x1 - x0         # níž pod součtem – ikonky nad osou nesmí sahat k textu
+    if card:
+        bar_y, bar_h = y0 + 56, 12
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
+    if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
+        cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
+        ass.shape(-1, forever, cxp + 2, cyp + 5, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HC0&", layer=1, extra=r"\blur7")
+        ass.shape(-1, forever, cxp, cyp + 3, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
+        ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", layer=1)
+    else:
+        ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
     points: list[tuple[float, int]] = [(float("-inf"), 0)]
     total = 0
@@ -2259,10 +2362,20 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     if broke_at is not None and broke_at > -1e8:
         ass.moments.append({"kind": "record", "t": broke_at, "record": record, "prio": 3})
     end_all = vt(video_end)
+    coin_at: list[tuple] = []                            # card: kde je mince za částkou (mění se s šířkou Kč)
     for i, (t, v) in enumerate(points):
         s0 = max(t, -1.0)
         s1 = points[i + 1][0] if i + 1 < len(points) else end_all + OUTRO_LEN + 60
         if s1 - s0 < 0.02:
+            continue
+        if card:                                         # Inter: popisek, velká zlatá částka, mince, ≈ Kč
+            kc_txt = "≈ " + kc(v).replace("≈", "").strip()
+            kc_w = inter_w(kc_txt, 17)
+            ax_ = x1 - kc_w - 8 - 20 - 6
+            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs21\c&H906A6A&{SCORE_FN}}}Aktuálně vybráno", 2)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs31\c{P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs17\c&HA8938A&{SCORE_FN}}}{kc_txt}", 2)
+            coin_at.append((s0, s1, x1 - kc_w - 8 - 20, y0 + 27 - 10))
             continue
         ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Aktuálně vybráno", 2)
         ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 22})\b1\fs30\c{P_GOLD}}}{num(v)}"
@@ -2274,11 +2387,40 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     out0 = vt(s_start)                                   # výstupní čas, kdy by osa byla na nule
     xt = lambda t: x0 + bar_w * min(max((t - s_start) / span, 0.0), 1.0)
     a, b = max(0.0, -1.0), end_all                       # kreslí se po celou délku výstupu
-    ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), P_TRACK, layer=2)
+    if SCORE_STYLE == "tiles":                           # bez osy: dlaždice
+        ass.bar_rect = None
+        score_tiles(ass, gifts, vt, x0, x1, y0 + 46, forever, out0, span, a, b)
+        return
+    clean = SCORE_STYLE in ("clean", "card")
+    if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
+        bar_y, bar_h = bar_y - 2, 12
+        ass.bar_rect = (x0, bar_y, bar_w, bar_h)
+    ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&HF2EAE7&" if card else P_TRACK, layer=2)
     # výplň podle času ve vysílání: po 2 px (animovaný \clip libass kreslí chybně); nejvýš ~šířka/2 řádků
     c0 = xt(s_start + (a - out0))
     c1 = xt(s_start + (b - out0))
     steps = max(1, int((c1 - c0) // 2))
+    if card:                                             # výplň s přechodem #FF3969 → #FF7A59: proužky po 4 px se
+        steps = -1                                       # objevují, jak výplň roste, + kulatá hlava (2 řádky na proužek)
+        def gcol(x):
+            k_ = min(max((x - x0) / bar_w, 0.0), 1.0)
+            r_, g_, b_ = (round(a_ + (z_ - a_) * k_) for a_, z_ in zip((255, 57, 105), (255, 122, 89)))
+            return f"&H{b_:02X}{g_:02X}{r_:02X}&"
+        sw = 4
+        n_sl = int(bar_w // sw)
+        reach = lambda xb: a + (xb - c0) / max(c1 - c0, 1e-6) * (b - a)   # kdy výplň dosáhne x
+        ass.shape(-1, forever, x0, bar_y, rrect(bar_h, bar_h, bar_h / 2), gcol(x0), layer=3)   # zaoblený začátek
+        prev_t = None
+        for k in range(n_sl):
+            xa, xb = x0 + k * sw, x0 + (k + 1) * sw
+            if xb > c1 + 0.01:
+                break
+            t_on = -1.0 if xb <= c0 else reach(xb)
+            ass.shape(t_on, forever, xa + bar_h / 2 if k == 0 else xa, bar_y, rect(sw + 1, bar_h), gcol(xa), layer=3)
+            nxt = x0 + (k + 2) * sw
+            t_off = forever if nxt > c1 + 0.01 else (-1.0 if nxt <= c0 else reach(nxt))
+            if t_off - t_on >= 0.02:                     # kulatá hlava výplně
+                ass.shape(max(t_on, -1.0), t_off, xb - bar_h / 2, bar_y, rrect(bar_h, bar_h, bar_h / 2), gcol(xb), layer=3)
     for k in range(steps + 1):
         cx = c0 + (c1 - c0) * k / steps
         t_from = a + (b - a) * k / steps
@@ -2289,7 +2431,10 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     # ikonky na ose (obrázky, vrstva ass.tl): velký dar 🎁, duel ⚔️ → po konci 🏆 výhra / ❌ prohra / 🤝 remíza
     try:
         icon_px = 26
-        ass.tl = Pics((x0 - icon_px, bar_y - icon_px - 2, bar_w + 2 * icon_px, icon_px + bar_h + 8), "tl")
+        tl_top = min(bar_y - icon_px - 2, y0 + 8) if card else bar_y - icon_px - 2
+        ass.tl = Pics((x0 - icon_px, tl_top, bar_w + 2 * icon_px, bar_y + bar_h + 8 - tl_top), "tl")
+        for s0_, s1_, cx_, cy_ in coin_at:               # card: zlatá mince za částkou
+            ass.tl.image(s0_, s1_, cx_, cy_, ("coin", 20), lambda: coin_img(20), 5)
 
         def icon(ch: str, size: int):
             from PIL import Image
@@ -2300,6 +2445,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             return im.crop(bb) if bb else im
 
         icons: dict[tuple, object] = {}
+        placed_g: list[float] = []
 
         def put(t_from: float, t_to: float, t_axis: float, ch: str, size: int, z: int, alpha: float = 1.0) -> None:
             if t_to - t_from < 0.02:
@@ -2312,6 +2458,24 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
 
         # vše je na ose od začátku (jako kapitoly): co ještě nebylo, je poloprůhledné; výsledek duelu až po konci
         early = -1.0
+        if clean:                                        # jen co už proběhlo; výsledek duelu = barevná tečka na ose
+            for d in ass.battle_results:
+                mid = d["finish"]
+                put(vt(d["start"]), vt(d["finish"]), mid, "⚔️", 14, 3)
+                col = C_WIN if d["won"] is True else ("&H1C1CB9&" if d["won"] is False else C_DRAW)   # prohra tmavě
+                r_ = 7                                   # červená (#B91C1C) – na růžové výplni osy musí být vidět
+                cxd, cyd = xt(mid), bar_y + bar_h / 2
+                ass.shape(vt(d["finish"]), forever, cxd - r_ - 2, cyd - r_ - 2, rrect(2 * r_ + 4, 2 * r_ + 4, r_ + 2),
+                          "&HFFFFFF&", layer=5)
+                ass.shape(vt(d["finish"]), forever, cxd - r_, cyd - r_, rrect(2 * r_, 2 * r_, r_), col, layer=5)
+            last_x = -999.0
+            for t, coins in sorted(big, key=lambda g: -g[1]):   # větší dary mají přednost, překryvy vynechat
+                xg = xt(t)
+                if any(abs(xg - q) < 18 for q in placed_g):
+                    continue
+                placed_g.append(xg)
+                put(vt(t), forever, t, "🎁", 20 if coins < 1000 else 24, 4)
+            raise StopIteration
         for d in ass.battle_results:
             res = "🏆" if d["won"] is True else ("❌" if d["won"] is False else "🤝")
             mid = d["finish"]                            # na konci duelu: čára k ikonce dojede přesně s výsledkem
@@ -2322,6 +2486,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             size = 20 if coins < 1000 else 24
             put(early, vt(t), t, "🎁", size, 4, 0.55)       # 3. 12.: dárky přes ikonky duelu (z 4 > 3)
             put(vt(t), forever, t, "🎁", size, 4)
+    except StopIteration:                                # uklizená osa hotová
+        pass
     except Exception as ex:                              # bez písma s emoji: zlaté tečky (titulky)
         print(f"Ikonky na časové ose nejdou ({type(ex).__name__}: {ex}) – kreslím tečky.")
         ass.tl = None
@@ -2337,8 +2503,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if t1_ <= a or left < 60:
             continue
         ass.add(max(t0_, a), min(t1_, forever), "Text",
-                rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}"
-                rf"do konce zbývá {fmt_left(left)}", 2)
+                (rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs17\c&HA8938A&{SCORE_FN}}}" if card else
+                 rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}") + f"do konce zbývá {fmt_left(left)}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
     marks: list[tuple[float, str]] = []
@@ -2349,10 +2515,13 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             losses += 1
         else:
             continue
-        marks.append((vt(b["finish"]), f"duely {wins} : {losses}"))
+        marks.append((vt(b["finish"]), f"duely {{\\c{C_WIN}}}{wins}{{\\c{P_FAINT}}} : {{\\c{C_LOSS}}}{losses}"
+                      if clean else f"duely {wins} : {losses}"))
     for i, (t, txt) in enumerate(marks):
         s1 = marks[i + 1][0] if i + 1 < len(marks) else forever
-        ass.add(t, s1, "Text", rf"{{\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}}}{txt}", 2)
+        pos_ = rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs17\c&H503327&{SCORE_FN}" if card else \
+            rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}"
+        ass.add(t, s1, "Text", "{" + pos_ + "}" + txt, 2)
 
 
 def fmt_hm(sec: float) -> str:
