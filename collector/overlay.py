@@ -3290,6 +3290,7 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
 # TikTok je kreslí jen v aplikaci (ve zprávách ani na webu nejsou – ověřeno 9. 12.), proto vlastní verze ve stejném
 # duchu: začátek = růžové a tyrkysové paprsky, dva rozzlobení smajlíci s rukavicemi do sebe narazí, záblesk;
 # konec = velké WIN / LOSE / DRAW (Anton) a pod ním smajlík. Emoji z barevného písma (Noto Color Emoji / Segoe).
+DUEL_BAR_H = float(os.getenv("OVERLAY_DUEL_BAR_H", "20"))   # výška pruhu se skóre v px webu TikToku (lišta 765 px)
 DUEL_PINK, DUEL_TEAL = "&H693AFF&", "&HCED300&"            # #FF3A69 / #00D3CE – jako rukavice v odpočtu
 DUEL_INTRO, DUEL_OUTRO = 2.0, 3.0                          # s
 DUEL_FPS = 25                                              # snímků za s u pohybu smajlíků (obrázková vrstva)
@@ -3618,8 +3619,8 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         if 0 <= s0 < video_end and (s1 - s0) > DUEL_INTRO:   # 9. 12.: úvodní animace (ne u duelu z předchozího dílu)
             build_duel_intro(ass, s0, (rx, ry, rw, rh), i, duel_sides(ass, b, ours))
         k = bw / 765                                     # px webu TikToku → px výstupu (lišta na webu 765 px)
-        bh = max(12, round(20 * k))
-        fs = max(12, round(19 * k))
+        bh = max(12, round(DUEL_BAR_H * k))
+        fs = max(12, round((19 + (DUEL_BAR_H - 20) * 0.5) * k))   # číslo roste s pruhem (o polovinu)
         panel_top = by + bh
         timeline: list[tuple[float, int, int]] = [(b["start"], 0, 0)]
         for t, sc in b["scores"]:
