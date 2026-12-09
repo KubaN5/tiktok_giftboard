@@ -106,6 +106,27 @@ P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na svě
 PANEL_3D = os.getenv("OVERLAY_PANEL_3D", "1").strip().lower() not in ("0", "off", "no", "ne")
 PANEL_EDGE = "&HDBCFC9&"                                 # spodní hrana panelu (#C9CFDB)
 PANEL_SHADOW = "&H4A2A1B&"                               # stín (#1B2A4A)
+# 9. 12.: decentně podbarvená hlavička panelu – dárci do zlata, komentáře do modra (palety níže, OVERLAY_HEAD_PALETTE).
+# OVERLAY_HEAD_TINT: pastel (podbarvení + barevný nadpis), line (bílá, barevný nadpis a linka), off
+HEAD_TINT = os.getenv("OVERLAY_HEAD_TINT", "pastel").strip().lower()
+def _bgr(h: str) -> str:
+    """#RRGGBB → barva ASS &HBBGGRR&."""
+    h = h.lstrip("#")
+    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
+
+
+# palety hlaviček (fill = podbarvení, title = nadpis, soft = linka pod hlavičkou, strong = linka u varianty line)
+HEAD_PALETTES = {
+    "tiktok": {"board": ("#FFEFF3", "#D6335A", "#FFC9D5", "#FF3B6B"), "panel": ("#E9FAF9", "#138F8B", "#B5ECE9", "#1FC8C3")},
+    "zlata": {"board": ("#FFF6DC", "#A86F00", "#F2DC9C", "#E9A800"), "panel": ("#F1EEFF", "#5B47D6", "#D6CFFF", "#7A5CFF")},
+    "zlata-modra": {"board": ("#FFF6DC", "#A86F00", "#F2DC9C", "#E9A800"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
+    "fialova": {"board": ("#F4EFFF", "#6A4BD8", "#DCD0FF", "#7A5CFF"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
+    "broskev": {"board": ("#FFF1E8", "#C95A22", "#FFD3BA", "#FF7A3D"), "panel": ("#EAF8F0", "#2B8A57", "#BFE8D0", "#2FBF71")},
+    "seda": {"board": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F"), "panel": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F")},
+}
+HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
+HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v)))
+               for k, v in HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"]).items()}
 
 
 def medal_text(rank: int) -> str:
@@ -1259,8 +1280,16 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         ass.shape(0, until, px, py + 6, rrect(pw, ph, 16), PANEL_EDGE, layer=0)
     ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
     ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
-    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{P_MUTED}}}{title}", 1)
-    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, 2), P_LINE, layer=1)
+    hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
+    t_col, line_col, line_h = P_MUTED, P_LINE, 2
+    if hc and HEAD_TINT == "pastel":                     # podbarvená hlavička (zaoblená jen nahoře)
+        ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, 40, 14), hc["fill"], layer=0)
+        ass.shape(0, until, px + 2, py + 22, rect(pw - 4, 44), hc["fill"], layer=0)
+        t_col, line_col = hc["title"], hc["soft"]
+    elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
+        t_col, line_col, line_h = hc["title"], hc["strong"], 3
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{t_col}}}{title}", 1)
+    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, line_h), line_col, layer=1)
 
 
 def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,

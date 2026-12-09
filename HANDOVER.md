@@ -573,3 +573,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Žebříček i panel komentářů mají měkký stín a tmavší spodní hranu (vystupují z pozadí); vnitřek panelů beze změny.
 - `OVERLAY_PANEL_3D=0` vypne (výchozí zapnuto, jen světlé téma). Kód: `draw_panel()` v `overlay.py`.
 - Další kroky (3D kartičky řádků, barevné hlavičky, Inter, …) jen po schválení Jakubem – popis a rozpracovaná verze v projektu (`claude/aktualizace-2026-12-09.md`).
+
+## Podbarvené hlavičky panelů (9. 12. 2026, Jakub – 2. krok)
+- Hlavička žebříčku jemně zlatá (`#FFF6DC`, nadpis `#A86F00`), hlavička komentářů světle modrá (`#EDF4FF`, nadpis `#2F6FD6`); linka pod hlavičkou v jemném odstínu. Zbytek panelů beze změny.
+- `OVERLAY_HEAD_TINT`: `pastel` (výchozí), `line` (bílá hlavička, barevný nadpis + výraznější linka), `off` (jako dřív).
+- `OVERLAY_HEAD_PALETTE`: `zlata-modra` (výchozí), `tiktok` (růžová + tyrkys), `zlata` (zlatá + fialová), `fialova`, `broskev`, `seda`.
