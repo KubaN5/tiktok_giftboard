@@ -64,6 +64,7 @@ GIFT_LAG = float(os.getenv("OVERLAY_GIFT_LAG", str(ANIM_LAG)))   # s – VŠECHN
                          # a před reakcí Adél v obraze (7. 12. 22:39 → 22:47, 18:06 → 18:14; 6. 12. 40:19 → reakce 40:26,
                          # animace 40:28; 57:10 → 57:18) – obraz streamu jde za zprávami o dary ~8–9 s. Komentáře
                          # (COMMENT_LAG) zůstávají; dary s animací mají celkem max(ANIM_LAG, GIFT_LAG)
+BATTLE_LAG = GIFT_LAG     # duel bez synchronizace podle SEI jako dary; se SEI vlastní posun (SYNC_BATTLE_LAG)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
@@ -290,6 +291,8 @@ SEI_SYNC = os.getenv("OVERLAY_SEI_SYNC", "1") == "1"
 SYNC_OFFSET = float(os.getenv("OVERLAY_SYNC_OFFSET", "0.0"))       # s – posun událostí vůči času, kdy je Adél dostala (9. 12.: +1 s → flétna až po reakci, Jakub chce o 1 s dřív)
 SYNC_GIFT_LAG = float(os.getenv("OVERLAY_SYNC_GIFT_LAG", "0"))     # s – navíc pro dary (při synchronizaci podle SEI)
 SYNC_ANIM_LAG = float(os.getenv("OVERLAY_SYNC_ANIM_LAG", "0"))     # s – navíc pro dary s animací
+SYNC_BATTLE_LAG = float(os.getenv("OVERLAY_SYNC_BATTLE_LAG", "-1.5"))  # s – duel (odpočet, body, výsledek); 9. 12.: Adél
+                         # se radovala chvilku před koncem odpočtu u nás → duel o 1,5 s dřív než dary
 SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "3"))  # s – navíc pro komentáře (9. 12.: s 0 Adél reagovala, až když komentář odjel nahoru – čte je chvíli)
 
 
@@ -4014,7 +4017,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     panel_end = max(video_end, t0 - delay + offset + end_out + (OUTRO_LEN if outro else 0.0))   # jen panely
     if not geo.short:
         build_board(ass, gifts, lambda t: vt(t) + GIFT_LAG, panel_end, alltime)
-    build_battles(ass, lag_battles(parse_battles(events), GIFT_LAG), our_side(events, streamer), vt, video_end)
+    build_battles(ass, lag_battles(parse_battles(events), BATTLE_LAG), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
         if ass.xmas:
@@ -4189,12 +4192,13 @@ def main() -> None:
     if SEI_SYNC and not a.from_db and not a.start_time:   # 9. 12.: čas 0 podle kamery Adél (SEI ve videu)
         cap0 = sei_capture_zero(video)
         if cap0 is not None and abs(t0 - cap0) < 60:
-            global GIFT_LAG, ANIM_LAG, COMMENT_LAG
+            global GIFT_LAG, ANIM_LAG, COMMENT_LAG, BATTLE_LAG
             print(f"Synchronizace podle SEI: obraz je {t0 - cap0:+.1f} s za začátkem záznamu → posuny "
-                  f"{SYNC_OFFSET:+.1f} s (dary +{SYNC_GIFT_LAG:g}, animace +{SYNC_ANIM_LAG:g}, komentáře +{SYNC_COMMENT_LAG:g})")
+                  f"{SYNC_OFFSET:+.1f} s (dary +{SYNC_GIFT_LAG:g}, animace +{SYNC_ANIM_LAG:g}, komentáře +{SYNC_COMMENT_LAG:g}, duel {SYNC_BATTLE_LAG:+g})")
             t0 = cap0
             a.delay = SYNC_OFFSET
             GIFT_LAG, ANIM_LAG, COMMENT_LAG = SYNC_GIFT_LAG, max(SYNC_ANIM_LAG, SYNC_GIFT_LAG), SYNC_COMMENT_LAG
+            BATTLE_LAG = SYNC_BATTLE_LAG
         elif cap0 is not None:
             print(f"Synchronizace podle SEI: nesmyslný rozdíl {t0 - cap0:+.0f} s (hodiny?) – použije se pevný posun")
     lead = min(2.0, a.frame) if a.frame is not None else 0.0
