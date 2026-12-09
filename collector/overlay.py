@@ -119,11 +119,12 @@ def _bgr(h: str) -> str:
 HEAD_PALETTES = {
     "tiktok": {"board": ("#FFEFF3", "#D6335A", "#FFC9D5", "#FF3B6B"), "panel": ("#E9FAF9", "#138F8B", "#B5ECE9", "#1FC8C3")},
     "zlata": {"board": ("#FFF6DC", "#A86F00", "#F2DC9C", "#E9A800"), "panel": ("#F1EEFF", "#5B47D6", "#D6CFFF", "#7A5CFF")},
-    "zlata-modra": {"board": ("#FFF6DC", "#A86F00", "#F2DC9C", "#E9A800"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
+    "zlata-modra": {"board": ("#FFF9E9", "#A86F00", "#F3E2B3", "#E9A800"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
     "fialova": {"board": ("#F4EFFF", "#6A4BD8", "#DCD0FF", "#7A5CFF"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
     "broskev": {"board": ("#FFF1E8", "#C95A22", "#FFD3BA", "#FF7A3D"), "panel": ("#EAF8F0", "#2B8A57", "#BFE8D0", "#2FBF71")},
     "seda": {"board": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F"), "panel": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F")},
 }
+FOOTER = os.getenv("OVERLAY_FOOTER", "line").strip().lower()   # adresa webu dole v žebříčku (Jakub 10. 12.: line): classic / line / strip
 SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "band").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: band): classic / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
 HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v)))
@@ -1382,7 +1383,16 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
         site = clean(WATERMARK, 60)
-        if site:                                        # adresa webu úplně dole v panelu pod top 3
+        if site and FOOTER in ("line", "strip") and hc:  # patička: adresa uprostřed, oddělená od top 3
+            fh = 36
+            if FOOTER == "strip":                       # podbarvený pruh se zaoblenými spodními rohy
+                ass.shape(0, forever, px + 2, py + ph - fh - 2, rrect(pw - 4, fh, 14), hc["fill"], layer=1)
+                ass.shape(0, forever, px + 2, py + ph - fh - 2, rect(pw - 4, 16), hc["fill"], layer=1)
+            ass.shape(0, forever, px + (2 if FOOTER == "strip" else 24), py + ph - fh - 2,
+                      rect(pw - (4 if FOOTER == "strip" else 48), 2), hc["soft"], layer=1)
+            ass.add(0, forever, "Text", rf"{{\an5\pos({px + pw // 2},{py + ph - fh // 2 - 1})\b1\fs19"
+                                        rf"\c{hc['title'] if FOOTER == 'strip' else P_FAINT}}}{site}", 1)
+        elif site:                                      # adresa webu úplně dole v panelu pod top 3
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{py + ph - 22})\b1\fs19\c{P_FAINT}}}{site}", 1)
         if SINCE:                                       # nenápadně: odkdy se dary počítají
             sx = px + pw // 2 if since_an == 5 else px + pw - 22

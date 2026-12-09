@@ -575,7 +575,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Další kroky (3D kartičky řádků, barevné hlavičky, Inter, …) jen po schválení Jakubem – popis a rozpracovaná verze v projektu (`claude/aktualizace-2026-12-09.md`).
 
 ## Podbarvené hlavičky panelů (9. 12. 2026, Jakub – 2. krok)
-- Hlavička žebříčku jemně zlatá (`#FFF6DC`, nadpis `#A86F00`), hlavička komentářů světle modrá (`#EDF4FF`, nadpis `#2F6FD6`); linka pod hlavičkou v jemném odstínu. Zbytek panelů beze změny.
+- Hlavička žebříčku jemně zlatá (`#FFF9E9` – 10. 12. zesvětleno z `#FFF6DC`, ať ladí s modrou; nadpis `#A86F00`), hlavička komentářů světle modrá (`#EDF4FF`, nadpis `#2F6FD6`); linka pod hlavičkou v jemném odstínu. Zbytek panelů beze změny.
 - `OVERLAY_HEAD_TINT`: `pastel` (výchozí), `line` (bílá hlavička, barevný nadpis + výraznější linka), `off` (jako dřív).
 - `OVERLAY_HEAD_PALETTE`: `zlata-modra` (výchozí), `tiktok` (růžová + tyrkys), `zlata` (zlatá + fialová), `fialova`, `broskev`, `seda`.
 
@@ -587,3 +587,6 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 ## Podhlavička „Celkově – top 3“ (10. 12. 2026, Jakub – 4. krok)
 - `OVERLAY_SUBHEAD=band` (výchozí): nižší pruh v barvě hlavičky žebříčku (zlatá), zlatý nadpis a datum „od …“, jemné linky nad a pod. Vypne se i s `OVERLAY_HEAD_TINT=off`.
 - Další volby: `pill` (zlatý štítek), `divider` (čára – nápis uprostřed – čára, datum pod ním), `classic` (jako dřív).
+
+## Patička žebříčku s adresou webu (10. 12. 2026, Jakub – 5. krok)
+- `OVERLAY_FOOTER=line` (výchozí): adresa webu uprostřed dole, nad ní jemná zlatá linka. Další volby `strip` (podbarvená zlatá patička), `classic` (vlevo jako dřív).
