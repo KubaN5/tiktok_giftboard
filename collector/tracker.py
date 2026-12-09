@@ -1658,11 +1658,25 @@ def _merge_chapter(a: dict, b: dict) -> dict | None:
     return None
 
 
+_CH_COINS = re.compile(r"\((\d[\d\s\u00a0\u202f]*) coin")
+
+
+def _chapter_coins(c: dict) -> int:
+    """Kolik coinů kapitola představuje (u darů; jinak 0) – z pole coins, u starších overlayů z názvu."""
+    if c.get("coins"):
+        return int(c["coins"])
+    m = _CH_COINS.search(str(c.get("title", "")))
+    return int(re.sub(r"\D", "", m[1])) if m else 0
+
+
 def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
     """Kapitoly pro popis videa podle pravidel YouTube: první 0:00, aspoň 3, každá aspoň 10 s dlouhá.
     Z kandidátů (duely, velké dary, nové tituly, rekord, závěr) bere ty důležitější, nejvýš 25."""
     end = duration or float("inf")
-    cand = sorted((c for c in chapters if 10 <= float(c.get("t", 0)) <= end - 10), key=lambda c: -int(c.get("prio", 1)))
+    # 9. 12.: při stejné důležitosti vyhrává větší dar (dřív rozhodovalo pořadí → Corgi za 299 coinů v 1:39:00
+    # vypadl, protože místo zabraly dřívější dary za 100 coinů)
+    cand = sorted((c for c in chapters if 10 <= float(c.get("t", 0)) <= end - 10),
+                  key=lambda c: (-int(c.get("prio", 1)), -_chapter_coins(c)))
     picked: list[dict] = []
     for c in cand:                                       # důležitější napřed; menší ustoupí, když je moc blízko
         if len(picked) >= 24:

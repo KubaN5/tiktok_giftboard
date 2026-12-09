@@ -2416,7 +2416,8 @@ def build_center(ass: Ass, video_end: float) -> None:
             if m["t"] <= video_end:
                 ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
                 ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
+                                 "coins": m.get("total") or 0})
             continue
         if anim is not None:                             # 3. 12.: originální animace TikToku v Adélině okně, bez
             s0 = m["t"]                                  # oznámení uprostřed (kdo poslal = zlatý řádek v chatu)
@@ -2427,7 +2428,8 @@ def build_center(ass: Ass, video_end: float) -> None:
             ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
             if not quiet:
                 ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
+                                 "coins": m.get("total") or 0})
                 continue
         epic = m["kind"] == "gift" and anim is None and m.get("total", 0) >= EPIC_GIFT \
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
@@ -2442,7 +2444,8 @@ def build_center(ass: Ass, video_end: float) -> None:
         if epic:
             build_epic_gift(ass, m, start, end, ass.gift_imgs[str(m["gift_id"])], ass.avatars.get(str(m.get("uid") or "")))
             ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
+                                 "coins": m.get("total") or 0})
             continue
         (rx, ry, rw, rh), cropped = ass.geo.at(start)
         cx, anchor = rx + rw // 2, round(ry + rh * (0.46 if cropped else 0.40))
@@ -2485,7 +2488,8 @@ def build_center(ass: Ass, video_end: float) -> None:
             ass.chapters.append({"t": start, "title": "Nový rekord vysílání!", "prio": 3})
         if m["kind"] == "gift":
             ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"]})
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
+                                 "coins": m.get("total") or 0})
 
 
 def find_assets() -> dict[str, list[Path]]:
