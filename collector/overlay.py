@@ -286,6 +286,48 @@ def load_events(path: Path) -> list[dict]:
     return sorted(evs, key=lambda e: e.get("t", 0))
 
 
+SEI_SYNC = os.getenv("OVERLAY_SEI_SYNC", "1") == "1"
+SYNC_OFFSET = float(os.getenv("OVERLAY_SYNC_OFFSET", "1.0"))       # s – události o tolik později, než je Adél dostala
+SYNC_GIFT_LAG = float(os.getenv("OVERLAY_SYNC_GIFT_LAG", "0"))     # s – navíc pro dary (při synchronizaci podle SEI)
+SYNC_ANIM_LAG = float(os.getenv("OVERLAY_SYNC_ANIM_LAG", "0"))     # s – navíc pro dary s animací
+SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "0"))  # s – navíc pro komentáře
+
+
+def sei_capture_zero(video: Path, scan: float = 240.0) -> float | None:
+    """9. 12.: TikTok vkládá do videa (H.264 SEI) JSON „video_e2e_delay“ s časem, kdy kamera Adél snímek zachytila
+    (capture_camera, epoch ms). Vrátí epoch času zachycení PRVNÍHO snímku videa (= čas 0 v overlayi, setpts začíná od
+    prvního snímku) jako medián přes první minuty; None bez SEI / bez PyAV. Zpoždění záznamu za zprávami se mezi
+    vysíláními mění (6. 12. 3,7 s, 9. 12. < 1 s) – proto se měří u každého dílu zvlášť."""
+    try:
+        import av
+    except ImportError:
+        print("Synchronizace podle SEI: chybí PyAV (pip install av) – použije se pevný posun")
+        return None
+    pat = re.compile(rb'"capture_camera"\s*:\s*(\d{12,14})')
+    vals, first = [], None
+    try:
+        with av.open(str(video)) as c:
+            st = c.streams.video[0]
+            for pkt in c.demux(st):
+                if pkt.pts is None:
+                    continue
+                pts = float(pkt.pts * st.time_base)
+                if first is None or pts < first:
+                    first = pts if first is None else min(first, pts)
+                if first is not None and pts - first > scan:
+                    break
+                m = pat.search(bytes(pkt))
+                if m:
+                    vals.append((pts, int(m.group(1)) / 1000.0))
+    except Exception as ex:
+        print(f"Synchronizace podle SEI selhala ({type(ex).__name__}: {ex})")
+        return None
+    if len(vals) < 3 or first is None:
+        return None
+    offs = sorted(cap - (pts - first) for pts, cap in vals)
+    return offs[len(offs) // 2]
+
+
 def part_start(events: list[dict], video: Path) -> float:
     """Čas (epoch) začátku dílu videa = čas 0 ve videu."""
     stem = re.sub(r"_overlay$", "", video.stem)
@@ -4120,6 +4162,17 @@ def main() -> None:
             else part_start(events, video)
         setup_avatar_dirs(events_path)
 
+    if SEI_SYNC and not a.from_db and not a.start_time:   # 9. 12.: čas 0 podle kamery Adél (SEI ve videu)
+        cap0 = sei_capture_zero(video)
+        if cap0 is not None and abs(t0 - cap0) < 60:
+            global GIFT_LAG, ANIM_LAG, COMMENT_LAG
+            print(f"Synchronizace podle SEI: obraz je {t0 - cap0:+.1f} s za začátkem záznamu → posuny "
+                  f"{SYNC_OFFSET:+.1f} s (dary +{SYNC_GIFT_LAG:g}, animace +{SYNC_ANIM_LAG:g}, komentáře +{SYNC_COMMENT_LAG:g})")
+            t0 = cap0
+            a.delay = SYNC_OFFSET
+            GIFT_LAG, ANIM_LAG, COMMENT_LAG = SYNC_GIFT_LAG, max(SYNC_ANIM_LAG, SYNC_GIFT_LAG), SYNC_COMMENT_LAG
+        elif cap0 is not None:
+            print(f"Synchronizace podle SEI: nesmyslný rozdíl {t0 - cap0:+.0f} s (hodiny?) – použije se pevný posun")
     lead = min(2.0, a.frame) if a.frame is not None else 0.0
     offset = (a.frame - lead) if a.frame is not None else a.start
     if a.size:                                           # sjednocený rozměr (díly jednoho vysílání)

@@ -543,3 +543,14 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - **Štítky karet vypnuté** (Jakub 9. 12.) – zapnout `OVERLAY_CARDS=1`; čekáme na záznam z aplikace TikToku, jak karty vypadají
   (mlha = zamlžené body?, kladivo přes okno, +10 s u odpočtu). Parsování karet zůstává.
 - Opraveno: v `build_battles` přepisovala smyčka série výher proměnnou `k` (měřítko) → špatná šířka odznaků bez combo dat.
+
+## Synchronizace overlaye podle SEI (9. 12. 2026)
+- TikTok vkládá do H.264 (SEI, user data) JSON `video_e2e_delay` s `capture_camera` (epoch ms, kdy kamera Adél snímek
+  zachytila), dále `encode`, `rtc_media_server_*`, `pull_edge_ts`; v čistém záznamu (ffmpeg -c copy) zůstává.
+- Zpoždění obrazu za zprávami se mezi vysíláními mění: 6. 12. 19:44 obraz 3,7 s za začátkem záznamu, 9. 12. 16:00 ≈ 0–1 s
+  → pevné `OVERLAY_GIFT_LAG`/`ANIM_LAG` nikdy nesedly (9. 12. Tempo Flute 5 s pozdě).
+- `sei_capture_zero()` (PyAV, první 4 min, medián `capture − (pts − první pts)`) → čas 0 overlaye = zachycení 1. snímku;
+  pak `delay = OVERLAY_SYNC_OFFSET` (výchozí +1 s ≈ reakce Adél) a lagy `OVERLAY_SYNC_GIFT_LAG / _ANIM_LAG / _COMMENT_LAG`
+  (výchozí 0). Bez SEI / PyAV / při rozdílu > 60 s starý pevný posun. Vypnout `OVERLAY_SEI_SYNC=0`.
+- Ověřeno na 6. 12. 19:44: měřené reakce Adél 40:26 a 57:18 → nový čas darů 40:25,8 a 57:16,8.
+- Workflow overlay: `pip install av`.
