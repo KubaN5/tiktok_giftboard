@@ -388,6 +388,8 @@ def muted_card(muted: list[dict], width: int, height: int | None = None) -> Imag
             d.line([(tx, ly + 2), (tx + d.textlength(line, font=f_text), ly + 2)], fill=MUTE_BORDER,
                    width=max(2, round(width * 0.004)))
         y += bh + gap
+    if XMAS:
+        card = xmas_card(card, None)
     return card
 
 
@@ -451,12 +453,19 @@ def frame_live(img: Image.Image) -> Image.Image:
 
 
 def frame_xmas(img: Image.Image) -> Image.Image:
-    """Vánoční rámeček: věnec s baňkami a mašlemi přes horní okraj (pod štítek LIVE se kreslí znovu)."""
+    """Vánoční rámeček: věnec kolem dokola celé miniatury (na tmavém okraji), baňky nahoře, mašle v rozích."""
     try:
         out = img.convert("RGBA")
         w, h = out.size
-        g = xmas.strip(w, thick=max(8, round(h * 0.022)), baubles=9, seed=41)
-        out.alpha_composite(g, (0, max(0, round(h * 0.022) - round(g.height * 0.45))))
+        t = round(h * 0.022)
+        th = max(8, round(h * 0.02))
+        c = xmas.Canvas(w, h, seed=41)
+        c.garland_rect(t, t, w - 1 - t, h - 1 - t, thick=th, step=th * 0.7)
+        for k in range(9):
+            c.bauble(w * (k + 0.5) / 9, t + th * 1.1, th * 0.65, xmas.BAUBLES[k % len(xmas.BAUBLES)])
+        for x, y in ((t, t), (w - 1 - t, t), (t, h - 1 - t), (w - 1 - t, h - 1 - t)):
+            c.bow(x, y, th * 1.1)
+        out.alpha_composite(c.image())
         return out
     except Exception as ex:
         print(f"Vánoční rámeček nejde ({type(ex).__name__}: {ex})")
