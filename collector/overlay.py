@@ -3691,18 +3691,42 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         if b["result"]:
             me = ours if ours in b["result"] else next(iter(b["result"]))
             timeline.append((b["finish"], b["result"].get(me, 0), sum(v for k, v in b["result"].items() if k != me)))
-        # pruh se skóre
+        # pruh se skóre – 9. 12.: přírůstek jako v aplikaci TikToku: číslo rychle „naroluje“ ze staré hodnoty na novou,
+        # blikne (zvětší se s bílou září) a pruh se k nové hodnotě dosune plynule (ne skokem)
+        def frac_of(mine: int, other: int) -> float:
+            return 0.5 if mine + other == 0 else min(max(mine / (mine + other), 0.08), 0.92)
+
+        ROLL, STEPS = 0.32, 4
+        glow = max(2, round(3 * k))
+        pop = (rf"\3c&HFFFFFF&\t(0,90,\fscx135\fscy135\bord{glow}\blur{glow})"
+               rf"\t(90,330,\fscx100\fscy100\bord0\blur0)")
+        prev = (0, 0)
         for j, (t, mine, other) in enumerate(timeline):
             s = vt(t)
             e = vt(timeline[j + 1][0]) if j + 1 < len(timeline) else vt(stop)
             if e <= s:
+                prev = (mine, other)
                 continue
-            frac = 0.5 if mine + other == 0 else min(max(mine / (mine + other), 0.08), 0.92)
-            lw = round(bw * frac)
-            bar_tiktok(ass, s, e, bx, by, bw, bh, lw)
-            ass.add(s, e, "Text", rf"{{\an4\pos({bx + round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0}}" + num(mine), layer=3)
-            ass.add(s, e, "Text", rf"{{\an6\pos({bx + bw - round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0}}" + num(other),
-                    layer=3)
+            pm, po = prev
+            anim = j > 0 and (mine != pm or other != po) and e - s > ROLL + 0.1
+            pieces = []                                  # (od, do, mine, other, frac, pop_mine, pop_other)
+            if anim:
+                for n in range(STEPS):
+                    q = (n + 1) / (STEPS + 1)
+                    a_, z_ = s + ROLL * n / STEPS, s + ROLL * (n + 1) / STEPS
+                    mi, ot = round(pm + (mine - pm) * q), round(po + (other - po) * q)
+                    fr = frac_of(pm, po) + (frac_of(mine, other) - frac_of(pm, po)) * _ease_out(q)
+                    pieces.append((a_, z_, mi, ot, fr, False, False))
+                pieces.append((s + ROLL, e, mine, other, frac_of(mine, other), mine != pm, other != po))
+            else:
+                pieces.append((s, e, mine, other, frac_of(mine, other), False, False))
+            for a_, z_, mi, ot, fr, pop_m, pop_o in pieces:
+                bar_tiktok(ass, a_, z_, bx, by, bw, bh, round(bw * fr))
+                ass.add(a_, z_, "Text", rf"{{\an4\pos({bx + round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
+                                        rf"{pop if pop_m else ''}}}" + num(mi), layer=3)
+                ass.add(a_, z_, "Text", rf"{{\an6\pos({bx + bw - round(8*k)},{by + bh // 2})\b1\fs{fs}\bord0\shad0"
+                                        rf"{pop if pop_o else ''}}}" + num(ot), layer=3)
+            prev = (mine, other)
         # „jazyk“ pod lištou (web TikToku 3. 12.): odpočet s rukavicemi, posledních 10 s žluté číslo, po konci fialový
         # se sčítáním (budík), pak „Vítězné kolo“ s odpočtem 3:00
         th, cx = round(30 * k), bx + bw // 2
