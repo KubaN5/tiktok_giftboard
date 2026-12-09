@@ -521,3 +521,16 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - `build_duel_outro()` (3 s, `DUEL_OUTRO`): velké WIN / LOSE / DRAW písmem Anton + 🥳 (poskakuje, zlaté jiskry) /
   😭 (třese se) / 🤝; nahradilo dřívější menší nápis. Pak karta VÝHRA/PROHRA jako dřív.
 - Emoji z barevného písma (`emoji_img`, Noto Color Emoji / Segoe UI Emoji – na GitHub Actions instalované kvůli komentářům).
+
+## Vánoční overlay a miniatury (9. 12. 2026, zapnuto 21.–26. 12. 2026)
+- `collector/xmas.py`: kreslení v Pillow (věnce z chvojí se světýlky, mašle, baňky, sněhové čepice, čepice Santy,
+  vločky). `xmas.active(den)` – podle dne vysílání `OVERLAY_XMAS_FROM`/`_TO` (výchozí 2026-12-21 … 2026-12-26),
+  ručně `OVERLAY_XMAS=1/0` (env / GitHub Actions variable).
+- overlay.py: `build_xmas_decor()` – dvě obrázkové vrstvy `xm_l`/`xm_r` (vlevo/vpravo od videa, jeden stav): věnce
+  kolem panelů, sněhové čepice pod nadpisy a nad „Celkově“ (pod kartou duelu se schovají), vločky, časová osa
+  jako lízátko (bílé pruhy); čepice Santy na 1. místě v `board_rows` (ass.pics). Úvod: věnce podél pruhu,
+  „VESELÉ VÁNOCE“, výzdoba panelů naskočí až po úvodu. Závěr: věnec nahoře, padající sníh, „Veselé Vánoce“
+  v podtitulku, čepice na 1. místě. Shorts beze změny.
+- thumbs.py: `XMAS` podle data v názvu videa – věnec přes horní okraj rámečku (pod štítkem LIVE), karta TOP 3
+  se sněhovou čepicí a čepicí Santy na 1. místě.
+- Po svátcích: mimo období se nic nekreslí; úklid = smazat xmas.py a volání (hledat `xmas`).

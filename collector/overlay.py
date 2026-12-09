@@ -38,6 +38,8 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import xmas
+
 # ---------------------------------------------------------------- vzhled (barvy ASS = &HAABBGGRR)
 FONT = os.getenv("OVERLAY_FONT", "Arial")
 PINK, BLUE = "&H5A3DFF&", "&HF2C433&"           # strana hostitelky / soupeře (#FF3D5A, #33C4F2)
@@ -853,13 +855,13 @@ class Pics:
             self.image(s0, min(s1, end), x + off, y + off, ("av", uid, sz, ring),
                        lambda sz=sz: round_avatar(photo, sz, ring), z)
 
-    def cut(self, windows: list[tuple[float, float]]) -> None:
-        """Vyřízne časová okna (např. karta s výsledkem duelu přes žebříček)."""
+    def cut(self, windows: list[tuple[float, float]], only: str | None = None) -> None:
+        """Vyřízne časová okna (např. karta s výsledkem duelu přes žebříček); only = jen položky s tímto klíčem."""
         for ws, we in windows:
             out = []
             for it in self.items:
                 s0, s1 = it[0], it[1]
-                if s1 <= ws or s0 >= we:
+                if s1 <= ws or s0 >= we or (only and it[4][0] != only):
                     out.append(it)
                     continue
                 if s0 < ws:
@@ -998,6 +1000,11 @@ class Ass:
         self.fx = Pics((0, 0, w, h), "fx")               # obrázky kdekoli na snímku (oznámení, závěr) – jen občas
         self.cm: Pics | None = None                      # panel komentářů jako obrázky (emoji, fotky, odznaky)
         self.duel_photos: dict = {}                      # adresa → profilovka soupeřky (úvod duelu)
+        self.xmas = False                                # 9. 12.: vánoční vzhled (xmas.py, 21.–26. 12.)
+        self.xm_l: Pics | None = None                    # vánoční výzdoba vlevo / vpravo (věnce, vločky, čepice sněhu)
+        self.xm_r: Pics | None = None
+        self.bar_rect: tuple | None = None               # časová osa vysílání v panelu komentářů (lízátko)
+        self.board_lines: list[int] = []                 # vodorovné čáry žebříčku (sněhové čepice)
         self.tl: Pics | None = None                      # ikonky na časové ose vysílání (🎁, ⚔️, 🏆)
         self.title_steps: list[tuple[float, list[str]]] = []
         self.alltime_ids: dict[str, str] = {}            # @jméno → user_id (celkový žebříček z databáze)
@@ -1222,6 +1229,9 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         photo = ass.avatars.get(d["key"])
         if photo is not None and ass.pics:              # fotka přes kolečko s iniciálou (vrstva PNG nad titulky)
             ass.pics.avatar(start, end, ax, cy - av // 2, d["key"], photo, av)
+        if rank == 1 and ass.xmas and ass.pics:         # 9. 12.: čepice Santy na vítězi (jako pódium na webu)
+            ass.pics.image(start, end, ax + av / 2 - xmas.HAT_DX * av, cy - av / 2 - xmas.HAT_DY * av, ("hat", av),
+                           lambda: xmas.santa_hat(av), z=2)
         cnt, czk_txt = num(d["coins"]), kc(d["coins"])
         cnt_w = max(text_w(cnt, fs_cnt, True), text_w(czk_txt, 17))
         ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy - 9})\b1\fs{fs_cnt}\c{P_GOLD}}}{cnt}", 3)
@@ -1258,6 +1268,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     live_h = 84 if not before else 64
     sec_y = top + live_n * live_h + 10                  # oddíl „Celkově“
     if before:
+        ass.board_lines.append(sec_y)
         ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
         ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
         site = clean(WATERMARK, 60)
@@ -2145,6 +2156,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     y0 = py + 70
     x0, x1 = px + 24, px + pw - 24
     bar_y, bar_h, bar_w = y0 + 58, 10, x1 - x0         # níž pod součtem – ikonky nad osou nesmí sahat k textu
+    ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
     points: list[tuple[float, int]] = [(float("-inf"), 0)]
@@ -2620,6 +2632,8 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         ass.asset_spans.setdefault(pick, []).append((s0 + 0.15, s1 - 0.15, ix, iy, dw, dh))
     if ass.pics:
         ass.pics.cut(windows)                            # profilovky žebříčku pod kartou schovat
+    if ass.xm_l:
+        ass.xm_l.cut(windows, only="xcap")               # sněhová čepice přes kartu ne (věnec kolem zůstává)
 
 
 def live_label(ass: Ass, short: bool = False) -> str:
@@ -2629,6 +2643,52 @@ def live_label(ass: Ass, short: bool = False) -> str:
     when = (f"{st.day}. {st.month}." + ("" if short else f" {st.year}")) if st else ""
     no = (ass.stats or {}).get("day_no")
     return " · ".join(x for x in (when, f"LIVE č. {no}" if no else "") if x)
+
+
+def build_xmas_decor(ass: Ass, until: float) -> None:
+    """9. 12.: vánoční výzdoba panelů (xmas.py) – věnce kolem žebříčku i komentářů, mašle, baňky, sněhové čepice
+    pod nadpisy, vločky v mezerách, časová osa jako lízátko. Dvě obrázkové vrstvy (vlevo / vpravo od videa),
+    každá jeden stav po celé video – závěrečná karta je vyřízne."""
+    geo = ass.geo
+    margin = 30
+    col0, col1 = geo.col
+    try:
+        ass.xm_l = Pics((0, 0, col0, geo.ch), "xml")
+        ass.xm_r = Pics((col1, 0, geo.cw - col1, geo.ch), "xmr")
+        avoid = [geo.board, geo.panel, (col0, 0, col1 - col0, geo.ch)]
+        flakes = xmas.flakes_layer(geo.cw, geo.ch, avoid)
+        ass.xm_l.image(-1, until, 0, 0, ("xfl", 0), lambda: flakes.crop((0, 0, col0, geo.ch)))
+        ass.xm_r.image(-1, until, col1, 0, ("xfl", 1), lambda: flakes.crop((col1, 0, geo.cw, geo.ch)))
+        bx, by, bw, bh = geo.board
+        ass.xm_l.image(-1, until, bx - margin, by - margin, ("xfr", 0),
+                       lambda: xmas.panel_frame(geo.board, margin, seed=7), z=1)
+        board_caps = [by + 68] + ass.board_lines
+        for y in board_caps:                             # sněhové čepice zvlášť (pod kartou duelu se schovají)
+            c = xmas.Canvas(bw - 8, 30, seed=5 + y)
+            c.snow_cap(0, bw - 8, 18, 8)
+            img = c.image(shadow=0.25)
+            ass.xm_l.image(-1, until, bx + 4, y - 18, ("xcap", y), lambda img=img: img, z=2)
+        px, py, pw, ph = geo.panel
+        ass.xm_r.image(-1, until, px - margin, py - margin, ("xfr", 1),
+                       lambda: xmas.panel_frame(geo.panel, margin, seed=8), z=1)
+        c = xmas.Canvas(pw - 8, 30, seed=9)
+        c.snow_cap(0, pw - 8, 18, 8)
+        cap_r = c.image(shadow=0.25)
+        ass.xm_r.image(-1, until, px + 4, py + 68 - 18, ("xcapr", 0), lambda: cap_r, z=2)
+        if ass.bar_rect:                                 # lízátko: bílé šikmé pruhy přes celou osu (na šedé skoro
+            x0, y0, w, h = ass.bar_rect                  # nevidět, na červené výplni červeno-bílé); ikonky nad tím
+            from PIL import Image, ImageDraw
+            st = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            d = ImageDraw.Draw(st)
+            for x in range(-h * 2, w + h * 2, 16):
+                d.polygon([(x, h), (x + 8, h), (x + 8 + h, 0), (x + h, 0)], fill=(255, 255, 255, 170))
+            m = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], radius=h // 2, fill=255)
+            st.putalpha(Image.composite(st.split()[3], Image.new("L", (w, h), 0), m))
+            ass.xm_r.image(-1, until, x0, y0, ("xbar", 0), lambda: st, z=3)
+    except Exception as ex:                              # bez Pillow → bez výzdoby, video se vyrobí dál
+        print(f"Vánoční výzdoba nejde ({type(ex).__name__}: {ex})")
+        ass.xm_l = ass.xm_r = None
 
 
 def build_intro(ass: Ass, stamp: datetime | None) -> None:
@@ -2649,6 +2709,21 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
     site = clean(WATERMARK, 60)
     if site:                                             # odkaz na web hned v úvodu
         ass.add(s0 + 0.3, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(124 * u)})\b1\fs{round(30*u)}\c{GOLD}\fad(500,500)}}{site}", 13)
+    if ass.xmas:                                         # 9. 12.: věnce podél pruhu a „Veselé Vánoce“
+        for xm in (ass.xm_l, ass.xm_r):                  # výzdoba panelů by ležela přes pruh → naskočí až po úvodu
+            if xm:
+                xm.cut([(-10.0, s1 - 0.25)])
+        ass.add(s0 + 0.2, s1, "Shadowed", rf"{{\an5\pos({cx},{cy - round(108 * u)})\fn{ALERT_FONT}\fs{round(34*u)}\fsp3"
+                                          rf"\c&H3C3CE6&\fad(400,500)}}VESELÉ VÁNOCE", 13)
+        try:
+            top_y, bot_y = cy - round(150 * u), cy + round(210 * u)
+            th = max(10, round(16 * u))
+            g_top = xmas.strip(ass.geo.cw, thick=th, baubles=9, seed=21)
+            g_bot = xmas.strip(ass.geo.cw, thick=th, bows=False, seed=22)
+            ass.fx.image(s0 + 0.15, s1 - 0.3, 0, top_y - round(th * 1.5), ("xin", 0), lambda: g_top, z=4)
+            ass.fx.image(s0 + 0.15, s1 - 0.3, 0, bot_y - round(th * 1.5), ("xin", 1), lambda: g_bot, z=4)
+        except Exception as ex:
+            print(f"Vánoční úvod bez věnců ({type(ex).__name__}: {ex})")
 
 
 def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
@@ -2659,7 +2734,7 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     # 2. 12.: obrázkové vrstvy (komentáře, ikonky na ose, profilovky, nálepky) se skládají přes titulky → bez
     # vyříznutí prosvítaly přes závěrečnou kartu; od začátku karty pryč
     # 3. 12.: až po náběhu karty (\fad 500 ms) – dřív zmizely komentáře a profilovky hned na začátku prolínání
-    for layer in (ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
+    for layer in (ass.xm_l, ass.xm_r, ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start + 0.5, start + 10 ** 6)])
     fade = lambda d: rf"\fad({d},400)"
@@ -2667,8 +2742,28 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     cx = cw // 2
     ass.add(start, end, "Big", rf"{{\an5\pos({cx},120)\fs96\shad0\bord0\c&HFFFFFF&{fade(500)}}}GALERIE HANBY", 21)
     sub = " · ".join(x for x in ("Shopaholic Adel", live_label(ass) or "LIVE") if x)
+    if ass.xmas:                                         # 9. 12.: „Veselé Vánoce“ v podtitulku, nadpis výš (čepice)
+        sub = rf"{{\c{GOLD}\b1}}Veselé Vánoce{{\b0\c&HAAAAAA&}} · " + sub
     ass.add(start, end, "Text", rf"{{\an5\pos({cx},196)\fs34\c&HAAAAAA&{fade(600)}}}{sub}", 21)
-    ass.add(start, end, "Text", rf"{{\an5\pos({cx},282)\b1\fs30\c&HFFFFFF&{fade(700)}}}Top dárci vysílání", 21)
+    ass.add(start, end, "Text", rf"{{\an5\pos({cx},{250 if ass.xmas else 282})\b1\fs30\c&HFFFFFF&{fade(700)}}}Top dárci vysílání", 21)
+    if ass.xmas:                                         # 9. 12.: věnec nahoře, padající sníh, „Veselé Vánoce“
+        import random as _r
+        rnd = _r.Random(5)
+        for k in range(70):                              # vločky padají přes kartu (pod textem a fotkami)
+            x = rnd.uniform(0, cw)
+            t_off = rnd.uniform(0, OUTRO_LEN)
+            dur = rnd.uniform(6.0, 11.0)
+            r = rnd.uniform(2.0, 5.5)
+            a0 = rnd.choice(["&H30&", "&H60&", "&H90&"])
+            s_ = start + 0.3 + (t_off % 3.0)
+            y0 = -20 - (t_off // 3.0) * ch / 4
+            ass.add(s_, end, "Shape", rf"{{\an5\move({x:.0f},{y0:.0f},{x + rnd.uniform(-60, 60):.0f},{ch + 30},0,{round(dur * 1000)})"
+                                      rf"\p1\bord0\shad0\c&HFFFFFF&\1a{a0}\blur1\fad(300,400)}}{rrect(2 * r, 2 * r, r)}", 20)
+        try:
+            g = xmas.strip(cw, thick=22, sag=26, baubles=11, seed=31)
+            ass.fx.image(start + 0.5, end - 0.2, 0, -8, ("xout", 0), lambda: g, z=2)
+        except Exception as ex:
+            print(f"Vánoční závěr bez věnce ({type(ex).__name__}: {ex})")
     top = sorted(ass.totals_final.values(), key=lambda d: (-d["coins"], d["first"]))[:3]
     slots = {1: (cx, 330, 190), 2: (cx - 380, 380, 150), 3: (cx + 380, 380, 150)}   # (střed x, y fotky, velikost)
     for rank, d in enumerate(top, 1):
@@ -2684,6 +2779,14 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
         photo = ass.avatars.get(d["key"])
         if photo is not None:
             ass.fx.avatar(s0, end - 0.3, x - sz // 2, y, d["key"], photo, sz, z=3, pop=True)
+        if rank == 1 and ass.xmas:                       # čepice Santy na vítězi
+            try:
+                hw = round(sz * 0.7)                     # menší a níž – nad fotkou je nadpis
+                hat = xmas.santa_hat(hw)
+                ass.fx.image(s0 + 0.25, end - 0.3, x - xmas.HAT_DX * hw, y + round(sz * 0.06) - xmas.HAT_DY * hw,
+                             ("xhat", hw), lambda: hat, z=4)
+            except Exception as ex:
+                print(f"Čepice Santy nejde ({type(ex).__name__}: {ex})")
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 34})\b1\fs40\c{medal_bg}\fad(250,400)}}{rank}.", 23)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 80})\b1\fs34\c&HFFFFFF&\fad(250,400)}}{clean(d['who'], 22)}", 23)
         ass.add(s0, end, "Text", rf"{{\an5\pos({x},{y + sz + 120})\b1\fs30\c{GOLD}\fad(250,400)}}{num(d['coins'])} {coins_word(d['coins'])}", 23)
@@ -3677,6 +3780,9 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     ass = Ass(geo)
     ass.stats = stats or {}
     ass.stamp = datetime.fromtimestamp(t0)
+    ass.xmas = xmas.active(ass.stamp.date())
+    if ass.xmas:
+        print("Vánoční vzhled zapnutý")
     ass.new_ids = {str(x) for x in ass.stats.get("new") or []}
     gifts = [e for e in events if e.get("type") == "gift"]
     ts = [e["t"] for e in events if isinstance(e.get("t"), (int, float))]
@@ -3713,6 +3819,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, lag_battles(parse_battles(events), GIFT_LAG), our_side(events, streamer), vt, video_end)
     if not geo.short:
         build_scoreboard(ass, gifts, vt, video_end)
+        if ass.xmas:
+            build_xmas_decor(ass, panel_end - t0 + delay - offset + 60)
         n_del = mark_deleted(events)
         if n_del:
             print(f"Smazané komentáře: {n_del}")
@@ -3971,6 +4079,13 @@ def main() -> None:
         cmd += ["-reinit_filter", "0", "-i", str(video)]
         layers: list[dict] = []
         idx = 1
+        for xm in (ass.xm_l, ass.xm_r):                  # 9. 12.: vánoční výzdoba (pod profilovkami a ikonkami)
+            if xm and xm.items:
+                lst = xm.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
+                if lst:
+                    cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                    layers.append({"idx": idx, "x": xm.box[0], "y": xm.box[1], "enable": xm.spans(layer_end)})
+                    idx += 1
         if ass.pics:
             lst = ass.pics.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
             if lst:

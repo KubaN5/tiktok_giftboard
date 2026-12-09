@@ -26,6 +26,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+import xmas
+
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 COUNT = 4
@@ -183,6 +185,9 @@ def card_colors(names: list[str]) -> list[tuple]:
     return [AVATAR_COLORS[i] for i in used]
 
 
+XMAS = False                       # 9. 12.: vánoční miniatury (xmas.py) – nastaví make() podle dne vysílání
+
+
 def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.Image:
     """Karta „TOP 3 DÁRCI“: medaile, profilovka (nebo kolečko s iniciálou), jméno a částka v Kč.
     top = [{"who", "czk", "img" (PIL | None)}] – nejvýš 3. height = výška karty (řádky se rozprostřou)."""
@@ -206,6 +211,7 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
     av, medal = round(row_h * 0.72), round(row_h * 0.42)
     f_czk = ImageFont.truetype(str(FONT), round(row_h * 0.5))
     colors = card_colors([str(r.get("who") or "?") for r in top])
+    hat_at = None
     for i, row in enumerate(top):
         cy = pad + head_h + gap + (row_h + gap) * i + row_h // 2
         x = pad
@@ -218,6 +224,8 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
         ring = Image.new("RGBA", (av + 6, av + 6), (0, 0, 0, 0))
         ImageDraw.Draw(ring).ellipse([0, 0, av + 5, av + 5], fill=MEDALS[i][0])
         card.alpha_composite(ring, (x - 3, cy - av // 2 - 3))
+        if i == 0:
+            hat_at = (x + av // 2, cy - av // 2, av)
         if row.get("img") is not None:
             card.alpha_composite(_circle(row["img"], av), (x, cy - av // 2))
         else:                                            # bez fotky: barevné kolečko s iniciálou (jako v overlayi)
@@ -231,7 +239,29 @@ def top3_card(top: list[dict], width: int, height: int | None = None) -> Image.I
         name = str(row.get("who") or "")
         fn = _fit(d, name, NAME_FONT, round(row_h * 0.3), right - d.textlength(czk, font=f_czk) - x - round(width * 0.06))
         d.text((x, cy), name, font=fn, fill=CARD_NAME, anchor="lm")
+    if XMAS:
+        card = xmas_card(card, hat_at)
     return card
+
+
+def xmas_card(card: Image.Image, hat_at: tuple | None) -> Image.Image:
+    """Vánoční karta: sněhová čepice přes horní hranu a čepice Santy na 1. místě (okraj nahoře na přesah sněhu)."""
+    try:
+        w, h = card.size
+        m = round(w * 0.05)
+        out = Image.new("RGBA", (w, h + m), (0, 0, 0, 0))
+        out.alpha_composite(card, (0, m))
+        c = xmas.Canvas(w, m + round(w * 0.06), seed=4)
+        c.snow_cap(round(w * 0.04), w - round(w * 0.04), m + 3, max(6, round(w * 0.035)))
+        out.alpha_composite(c.image(shadow=0.25), (0, 0))
+        if hat_at:
+            cx, top, av = hat_at
+            hat = xmas.santa_hat(av)
+            out.alpha_composite(hat, (round(cx - xmas.HAT_DX * av), max(0, round(top + m - xmas.HAT_DY * av))))
+        return out
+    except Exception as ex:
+        print(f"Vánoční karta nejde ({type(ex).__name__}: {ex})")
+        return card
 
 
 # karta „ZTLUMENO“ (3. 12.): zrcadlo karty TOP 3 – vpravo přes panel komentářů, natočená na druhou stranu
@@ -405,6 +435,9 @@ def frame_live(img: Image.Image) -> Image.Image:
     out.paste(Image.new("RGBA", (w, h), FRAME_BG + (255,)), (0, 0), ring)
     d = ImageDraw.Draw(out)
     d.rectangle([t, t, w - 1 - t, h - 1 - t], outline=FRAME_RED, width=max(3, round(h * 0.006)))
+    if XMAS:                                             # věnec přes horní okraj, štítek LIVE nad ním
+        out = frame_xmas(out)
+        d = ImageDraw.Draw(out)
     font = ImageFont.truetype(str(BADGE_FONT), max(round(h * 0.045), 10))
     l, tp, r, b = d.textbbox((0, 0), "LIVE", font=font)
     dot, px, py = round(h * 0.022), round(h * 0.03), round(h * 0.022)
@@ -415,6 +448,19 @@ def frame_live(img: Image.Image) -> Image.Image:
     d.ellipse([x0 + px, cy - dot // 2, x0 + px + dot, cy + dot // 2], fill="white")
     d.text((x0 + px * 2 + dot - l, y0 + py - tp), "LIVE", font=font, fill="white")
     return out
+
+
+def frame_xmas(img: Image.Image) -> Image.Image:
+    """Vánoční rámeček: věnec s baňkami a mašlemi přes horní okraj (pod štítek LIVE se kreslí znovu)."""
+    try:
+        out = img.convert("RGBA")
+        w, h = out.size
+        g = xmas.strip(w, thick=max(8, round(h * 0.022)), baubles=9, seed=41)
+        out.alpha_composite(g, (0, max(0, round(h * 0.022) - round(g.height * 0.45))))
+        return out
+    except Exception as ex:
+        print(f"Vánoční rámeček nejde ({type(ex).__name__}: {ex})")
+        return img
 
 
 # rozvržení overlaye (overlay.py: MARGIN, BOARD_W, PANEL_W, PANEL_GAP na plátně 1920 široké) → sloupec s videem
@@ -517,6 +563,8 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
     top = top dárci vysílání [{"who", "czk", "img"}] → karta TOP 3 vlevo (bez dárců se karta nedělá).
     muted = ztlumení diváci [{"who", "text", "t", "img"}] → karta ZTLUMENO vpravo, nahoře zarovnaná s TOP 3.
     views = [[od, do, (x, y, w, h)]] kde je v overlayi obraz (na rozměru canvas) → na miniatuře se posune na střed."""
+    global XMAS
+    XMAS = xmas.active(xmas.day_from_name(video.name))
     if not PHOTOS:
         top = [{**r, "img": None} for r in top or []]
         muted = [{**r, "img": None} for r in muted or []]
