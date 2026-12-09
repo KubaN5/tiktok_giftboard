@@ -290,7 +290,7 @@ SEI_SYNC = os.getenv("OVERLAY_SEI_SYNC", "1") == "1"
 SYNC_OFFSET = float(os.getenv("OVERLAY_SYNC_OFFSET", "0.0"))       # s – posun událostí vůči času, kdy je Adél dostala (9. 12.: +1 s → flétna až po reakci, Jakub chce o 1 s dřív)
 SYNC_GIFT_LAG = float(os.getenv("OVERLAY_SYNC_GIFT_LAG", "0"))     # s – navíc pro dary (při synchronizaci podle SEI)
 SYNC_ANIM_LAG = float(os.getenv("OVERLAY_SYNC_ANIM_LAG", "0"))     # s – navíc pro dary s animací
-SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "0"))  # s – navíc pro komentáře
+SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "3"))  # s – navíc pro komentáře (9. 12.: s 0 Adél reagovala, až když komentář odjel nahoru – čte je chvíli)
 
 
 def sei_capture_zero(video: Path, scan: float = 240.0) -> float | None:
