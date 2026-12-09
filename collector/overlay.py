@@ -291,8 +291,8 @@ SEI_SYNC = os.getenv("OVERLAY_SEI_SYNC", "1") == "1"
 SYNC_OFFSET = float(os.getenv("OVERLAY_SYNC_OFFSET", "0.0"))       # s – posun událostí vůči času, kdy je Adél dostala (9. 12.: +1 s → flétna až po reakci, Jakub chce o 1 s dřív)
 SYNC_GIFT_LAG = float(os.getenv("OVERLAY_SYNC_GIFT_LAG", "0"))     # s – navíc pro dary (při synchronizaci podle SEI)
 SYNC_ANIM_LAG = float(os.getenv("OVERLAY_SYNC_ANIM_LAG", "0"))     # s – navíc pro dary s animací
-SYNC_BATTLE_LAG = float(os.getenv("OVERLAY_SYNC_BATTLE_LAG", "-1.5"))  # s – duel (odpočet, body, výsledek); 9. 12.: Adél
-                         # se radovala chvilku před koncem odpočtu u nás → duel o 1,5 s dřív než dary
+SYNC_BATTLE_LAG = float(os.getenv("OVERLAY_SYNC_BATTLE_LAG", "-3.5"))  # s – duel (odpočet, body, výsledek); 9. 12.: Adél
+                         # se radovala před koncem odpočtu u nás → −1,5 s; LOSE pak pořád ~2 s pozdě → −3,5 s
 SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "1"))  # s – navíc pro komentáře (9. 12.: 0 = reagovala, až když odjel nahoru; 3 = reagovala ~2 s předtím, než se objevil)
 
 
