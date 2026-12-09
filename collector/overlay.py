@@ -3667,9 +3667,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         fst = max(10, round(16 * k))
         T_BLACK, T_PURPLE = ("&H000000&", "&H66&"), ("&H5B2E99&", "&H33&")   # rgba(0,0,0,.6) / rgba(153,46,91,.8)
 
-        def tongue_at(s0: float, s1: float, w: float, col: tuple) -> float:
+        def tongue_at(s0: float, s1: float, w: float, col: tuple, r: float = 8) -> float:
             x0 = cx - w / 2
-            ass.shape(s0, s1, x0, panel_top, tongue(w, th, 8 * k), col[0], col[1], layer=3)
+            ass.shape(s0, s1, x0, panel_top, tongue(w, th, r * k), col[0], col[1], layer=3)
             return x0
 
         def gloves(s0: float, s1: float, x: float, y0: float | None = None) -> None:
@@ -3706,7 +3706,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             wid = sum(text_w(re.sub(r"\d", "0", t), fsz(sc), True) for t, _, sc in parts)
             iw = round(15 * k) if icon else 0
             w = 22 * k + iw + (6 * k if icon else 0) + wid
-            tongue_at(s0, s1, w, col)
+            tongue_at(s0, s1, w, col, r=12)                 # 9. 12. (Jakub): mise o trochu zaoblenější
             # ikonka jako kresba ve stejném řádku jako text → \an5 vycentruje celek přesně (3. 12.: „Cíl dárce“ ujížděl)
             ico = (rf"{{\p1\c&HFFFFFF&}}{person_icon(iw)}{{\p0}}\h\h" if icon else "")
             txt = "".join(rf"{{\c{c or '&HFFFFFF&'}\fs{fsz(sc)}}}{t}" for t, c, sc in parts)
