@@ -568,3 +568,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Přírůstek bodů: číslo hned skočí na novou hodnotu a blikne (slabá poloprůhledná záře, zvětšení 122 %), pruh se dosune
   plynule (12 kroků za 0,45 s). Rolování čísla Jakub nechtěl.
 - Bonusová mise v jazyku pod pruhem (zaoblení 12), během mise odpočet duelu v malé bublině pod ní.
+
+## Panely jako 3D bloky (9. 12. 2026, Jakub – 1. krok postupných úprav)
+- Žebříček i panel komentářů mají měkký stín a tmavší spodní hranu (vystupují z pozadí); vnitřek panelů beze změny.
+- `OVERLAY_PANEL_3D=0` vypne (výchozí zapnuto, jen světlé téma). Kód: `draw_panel()` v `overlay.py`.
+- Další kroky (3D kartičky řádků, barevné hlavičky, Inter, …) jen po schválení Jakubem – popis a rozpracovaná verze v projektu (`claude/aktualizace-2026-12-09.md`).
