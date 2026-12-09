@@ -2998,7 +2998,12 @@ def parse_battles(events: list[dict]) -> list[dict]:
                 m["target_dur"] = float(tc.get("duration") or 0)
                 m["goal"] = int(tc.get("progressTarget") or 0)
                 m["reward_dur"] = float(rc.get("duration") or 0)
-                m["multi"] = int(rc.get("rewardMultiple") or 2)
+                # 9. 12.: násobek, který TikTok divákům ukazuje („pošli dárky za ×3“), je v ohlášení
+                # (pm_mt_live_match_instructions_1 → multi) – rewardConfig ho nemusí mít (dřív pak vždy 2×)
+                pre = next((el.get("value") for x in cfg.get("previewConfig") or []
+                            if ((x.get("prompt") or {}).get("promptKey") or "").endswith("live_match_instructions_1")
+                            for el in (x.get("prompt") or {}).get("elems") or [] if el.get("promptField") == "multi"), None)
+                m["multi"] = int(pre or rc.get("rewardMultiple") or 2)
             elif d.get("taskMessageType") == "TASK_UPDATE":
                 m["updates"].append((e["t"], int((d.get("taskUpdate") or {}).get("progress") or 0)))
             elif d.get("taskMessageType") == "TASK_SETTLE" and (d.get("taskSettle") or {}).get("result"):
