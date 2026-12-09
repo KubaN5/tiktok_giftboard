@@ -3394,7 +3394,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                                        "cut": bool(b.get("cut"))})
             word = {"WIN": "výhra", "LOSE": "prohra", "DRAW": "remíza"}[labels[0]]
             ass.chapters.append({"t": vt(b["start"]), "title": f"Duel{' s @' + clean(opp, 30) if opp else ''} – {word}",
-                                 "prio": 3})
+                                 "prio": 3, "kind": "duel"})
             after = sides(b["combo_end"]) if b["combo_end"] else (
                 (streak[0] + 1 if labels[0] == "WIN" else 0), (streak[1] + 1 if labels[1] == "WIN" else 0))
             for side, lab in enumerate(labels):

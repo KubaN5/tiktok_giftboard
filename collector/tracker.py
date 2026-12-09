@@ -1669,14 +1669,18 @@ def _chapter_coins(c: dict) -> int:
     return int(re.sub(r"\D", "", m[1])) if m else 0
 
 
+def _is_duel(c: dict) -> bool:
+    return c.get("kind") == "duel" or str(c.get("title", "")).startswith("Duel")
+
+
 def youtube_chapters(chapters: list[dict], duration: float | None) -> list[str]:
     """Kapitoly pro popis videa podle pravidel YouTube: první 0:00, aspoň 3, každá aspoň 10 s dlouhá.
-    Z kandidátů (duely, velké dary, nové tituly, rekord, závěr) bere ty důležitější, nejvýš 25."""
+    Z kandidátů bere nejvýš 25: závěr, rekord, nové tituly a dary (větší napřed), duely jen do zbylých míst."""
     end = duration or float("inf")
-    # 9. 12.: při stejné důležitosti vyhrává větší dar (dřív rozhodovalo pořadí → Corgi za 299 coinů v 1:39:00
-    # vypadl, protože místo zabraly dřívější dary za 100 coinů)
+    # 9. 12. (Jakub): nejdřív závěr, rekord, tituly a VŠECHNY dary (větší napřed), duely až do zbylých míst.
+    # Dřív měly duely přednost a při stejné důležitosti rozhodovalo pořadí → Corgi za 299 coinů v 1:39:00 vypadl.
     cand = sorted((c for c in chapters if 10 <= float(c.get("t", 0)) <= end - 10),
-                  key=lambda c: (-int(c.get("prio", 1)), -_chapter_coins(c)))
+                  key=lambda c: (_is_duel(c), -int(c.get("prio", 1)), -_chapter_coins(c)))
     picked: list[dict] = []
     for c in cand:                                       # důležitější napřed; menší ustoupí, když je moc blízko
         if len(picked) >= 24:
