@@ -2370,11 +2370,11 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             continue
         if card:                                         # Inter: popisek, velká zlatá částka, mince, ≈ Kč
             kc_txt = "≈ " + kc(v).replace("≈", "").strip()
-            kc_w = inter_w(kc_txt, 17)
+            kc_w = inter_w(kc_txt, 19)
             ax_ = x1 - kc_w - 8 - 20 - 6
-            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs21\c&H906A6A&{SCORE_FN}}}Aktuálně vybráno", 2)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs31\c{P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs17\c&HA8938A&{SCORE_FN}}}{kc_txt}", 2)
+            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c&H906A6A&{SCORE_FN}}}Aktuálně vybráno", 2)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c&HA8938A&{SCORE_FN}}}{kc_txt}", 2)
             coin_at.append((s0, s1, x1 - kc_w - 8 - 20, y0 + 27 - 10))
             continue
         ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Aktuálně vybráno", 2)
@@ -2503,7 +2503,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if t1_ <= a or left < 60:
             continue
         ass.add(max(t0_, a), min(t1_, forever), "Text",
-                (rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs17\c&HA8938A&{SCORE_FN}}}" if card else
+                (rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c&HA8938A&{SCORE_FN}}}" if card else
                  rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}") + f"do konce zbývá {fmt_left(left)}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
@@ -2519,7 +2519,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                       if clean else f"duely {wins} : {losses}"))
     for i, (t, txt) in enumerate(marks):
         s1 = marks[i + 1][0] if i + 1 < len(marks) else forever
-        pos_ = rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs17\c&H503327&{SCORE_FN}" if card else \
+        pos_ = rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c&H503327&{SCORE_FN}" if card else \
             rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}"
         ass.add(t, s1, "Text", "{" + pos_ + "}" + txt, 2)
 
