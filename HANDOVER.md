@@ -540,4 +540,6 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Karty `WebcastLinkMicBattleItemCard` (`parse_battles` → `b["cards"]`, `build_battle_boosts`): štítek pod odznakem WIN na straně
   `toAnchorIdStr` (omráčení: `affectedAnchorPairs[0].targetAnchorId`), ikonka karty z TikToku (náhradou emoji), popisek a odpočet
   `effectLastDuration` od `effectTimeSec` (+ posun hodin): kritický zásah „×5“ (`multiple`), Top 2, Mlha, Omráčení, prodloužení „+10 s“ (3 s).
+- **Štítky karet vypnuté** (Jakub 9. 12.) – zapnout `OVERLAY_CARDS=1`; čekáme na záznam z aplikace TikToku, jak karty vypadají
+  (mlha = zamlžené body?, kladivo přes okno, +10 s u odpočtu). Parsování karet zůstává.
 - Opraveno: v `build_battles` přepisovala smyčka série výher proměnnou `k` (měřítko) → špatná šířka odznaků bez combo dat.

@@ -3807,7 +3807,8 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                     break
             streak = (won, 0)
         battle_end = b["finish"] or stop
-        build_battle_boosts(ass, b, ours, vt, battle_end, bx, bw, by2 + bdh + round(6 * k), k)
+        if os.getenv("OVERLAY_CARDS") == "1":           # 9. 12.: vypnuto, dokud nevíme, jak karty ukazuje aplikace TikToku
+            build_battle_boosts(ass, b, ours, vt, battle_end, bx, bw, by2 + bdh + round(6 * k), k)
         # 3. 12.: jako TikTok – odznak u obou stran i s nulou; soupeřovu sérii známe jen ze zprávy TikToku
         for side in (0, 1) if b["combo"] else (0,):
             badge(vt(b["start"]), vt(battle_end), side, "", GOLD, n=streak[side])
