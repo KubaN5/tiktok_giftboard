@@ -130,8 +130,64 @@ def _amount_layer(text: str, size: int, stroke: int) -> Image.Image:
     fill = Image.new("RGB", (w, h), GOLD_BOTTOM)
     fill.paste(Image.new("RGB", (w, pad), GOLD_TOP), (0, 0))
     fill.paste(_gradient(w, th, GOLD_TOP, GOLD_BOTTOM), (0, pad))
+    if XMAS and XMAS_AMOUNT == "candy":                  # lízátko: červeno-bílé šikmé pruhy
+        fill = Image.new("RGB", (w, h), (214, 28, 44))
+        dd = ImageDraw.Draw(fill)
+        st = max(6, round(size * 0.09))
+        for x in range(-h, w + h, st * 2):
+            dd.polygon([(x, h), (x + st, h), (x + st + h, 0), (x + h, 0)], fill=(255, 250, 245))
+    elif XMAS and XMAS_AMOUNT == "red":
+        fill = _gradient(w, h, (255, 90, 90), (176, 12, 28))
     layer.paste(fill.convert("RGBA"), (0, 0), fm)
+    if XMAS:
+        layer = _snow_on_text(layer, fm, size)
     return layer
+
+
+XMAS_AMOUNT = os.getenv("THUMB_XMAS_AMOUNT", "gold")   # vánoční částka: gold / candy / red (vždy se sněhem)
+
+
+def _snow_on_text(layer: Image.Image, fm: Image.Image, size: int) -> Image.Image:
+    """Sníh na horních hranách písmen: pro každý sloupec první pixel písma shora → bílá zvlněná čepice s kapkami."""
+    import random
+    try:
+        w, h = fm.size
+        px = fm.load()
+        rnd = random.Random(3)
+        th = max(4, round(size * 0.075))
+        snow = Image.new("L", (w, h), 0)
+        sd = ImageDraw.Draw(snow)
+        tops = []
+        for x in range(w):
+            y = next((y for y in range(h) if px[x, y] > 128), None)
+            tops.append(y)
+        ys = [y for y in tops if y is not None]
+        if ys:                                           # jen horní hrany (ne boky „4“, střed „K“, spodek „č“)
+            lim = min(ys) + (max(ys) - min(ys)) * 0.25 + th
+            tops = [y if y is not None and y <= lim else None for y in tops]
+        wob = 0.0
+        for x, y in enumerate(tops):
+            if y is None:
+                continue
+            wob = max(-0.35, min(0.35, wob + rnd.uniform(-0.08, 0.08)))
+            t = th * (1 + wob)
+            sd.line([x, y - t * 0.55, x, y + t * 0.6], fill=255, width=1)
+        for x in range(0, w, max(3, round(th * 1.6))):    # kapky/hroudy
+            y = tops[x] if x < len(tops) else None
+            if y is None:
+                continue
+            r = th * rnd.uniform(0.45, 0.8)
+            sd.ellipse([x - r, y - r * 0.6, x + r, y + r * rnd.uniform(0.9, 1.6)], fill=255)
+        snow = Image.composite(snow, Image.new("L", (w, h), 0), fm.filter(ImageFilter.MaxFilter(max(3, (th // 2) * 2 + 1))))
+        snow = snow.filter(ImageFilter.GaussianBlur(0.6))
+        out = layer.copy()
+        shade = Image.new("RGBA", (w, h), (150, 175, 205, 255))   # jemný modrý stín pod sněhem
+        out.paste(shade, (0, round(th * 0.18)), snow.point(lambda v: v * 0.7))
+        out.paste(Image.new("RGBA", (w, h), (255, 255, 255, 255)), (0, 0), snow)
+        return out
+    except Exception as ex:
+        print(f"Sníh na částce nejde ({type(ex).__name__}: {ex})")
+        return layer
 
 
 def draw_amount(frame: Image.Image, text: str) -> Image.Image:
