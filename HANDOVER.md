@@ -583,3 +583,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - `OVERLAY_SCORE_STYLE=card` (výchozí): vystouplá bílá kartička, popisek a spodní řádek písmem Inter (`collector/fonts/Inter-*.otf`, licence OFL), částka původním písmem (tučně, zlatě, menší) + zlatá mince + „≈ Kč“, pruh 12 px s přechodem #FF3969 → #FF7A59.
 - Osa pročištěná: nic se neukazuje dopředu (dřív šedé budoucí ikonky), výsledek duelu = tečka na ose (výhra zelená, prohra tmavě červená, remíza šedá), překrývající se dárky se slijí (zůstane větší), skóre duelů barevně.
 - Další volby: `clean` (jen uklizená osa ve starém vzhledu), `tiles` (bez osy – dlaždice do konce / duely / největší dar), `classic` (jako dřív).
+
+## Podhlavička „Celkově – top 3“ (10. 12. 2026, Jakub – 4. krok)
+- `OVERLAY_SUBHEAD=band` (výchozí): nižší pruh v barvě hlavičky žebříčku (zlatá), zlatý nadpis a datum „od …“, jemné linky nad a pod. Vypne se i s `OVERLAY_HEAD_TINT=off`.
+- Další volby: `pill` (zlatý štítek), `divider` (čára – nápis uprostřed – čára, datum pod ním), `classic` (jako dřív).

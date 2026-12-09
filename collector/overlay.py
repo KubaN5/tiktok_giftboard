@@ -124,6 +124,7 @@ HEAD_PALETTES = {
     "broskev": {"board": ("#FFF1E8", "#C95A22", "#FFD3BA", "#FF7A3D"), "panel": ("#EAF8F0", "#2B8A57", "#BFE8D0", "#2FBF71")},
     "seda": {"board": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F"), "panel": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F")},
 }
+SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "band").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: band): classic / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
 HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v)))
                for k, v in HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"]).items()}
@@ -1353,13 +1354,40 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     sec_y = top + live_n * live_h + 10                  # oddíl „Celkově“
     if before:
         ass.board_lines.append(sec_y)
-        ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
-        ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
+        hc = HEAD_COLORS["board"] if THEME == "light" and HEAD_TINT != "off" else None
+        sub = SUBHEAD if hc else "classic"
+        since_col, since_y, since_an = P_FAINT, sec_y + 31, 6
+        if sub == "band":                                # pruh jako hlavička, jen nižší
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 50), hc["fill"], layer=1)
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), hc["soft"], layer=1)
+            ass.shape(0, forever, px + 2, sec_y + 48, rect(pw - 4, 2), hc["soft"], layer=1)
+            ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 26})\b1\fs24\c{hc['title']}}}Celkově – top 3", 1)
+            since_col, since_y = hc["title"], sec_y + 27
+        elif sub == "pill":                              # zlatý štítek
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), hc["soft"], layer=1)
+            lab = "CELKOVĚ – TOP 3"
+            lw = text_w(lab, 19, True) + 26
+            ass.shape(0, forever, px + 18, sec_y + 15, rrect(lw, 32, 16), hc["soft"], layer=1)
+            ass.shape(0, forever, px + 18, sec_y + 13, rrect(lw, 32, 16), hc["fill"], layer=1)
+            ass.add(0, forever, "Text", rf"{{\an5\pos({round(px + 18 + lw / 2)},{sec_y + 29})\b1\fs19\c{hc['title']}}}{lab}", 1)
+        elif sub == "divider":                           # čára – nápis – čára, datum pod ním
+            lab = "Celkově – top 3"
+            lw = text_w(lab, 24, True)
+            cx_ = px + pw // 2
+            ass.shape(0, forever, px + 20, sec_y + 22, rect(cx_ - lw / 2 - 14 - px - 20, 2), hc["soft"], layer=1)
+            ass.shape(0, forever, cx_ + lw / 2 + 14, sec_y + 22, rect(px + pw - 20 - (cx_ + lw / 2 + 14), 2), hc["soft"], layer=1)
+            ass.add(0, forever, "Text", rf"{{\an5\pos({cx_},{sec_y + 22})\b1\fs24\c{hc['title']}}}{lab}", 1)
+            since_y, since_an = sec_y + 45, 5
+        else:
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
+            ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
         site = clean(WATERMARK, 60)
         if site:                                        # adresa webu úplně dole v panelu pod top 3
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{py + ph - 22})\b1\fs19\c{P_FAINT}}}{site}", 1)
         if SINCE:                                       # nenápadně: odkdy se dary počítají
-            ass.add(0, forever, "Text", rf"{{\an6\pos({px + pw - 22},{sec_y + 31})\fs19\c{P_FAINT}}}od {SINCE}", 1)
+            sx = px + pw // 2 if since_an == 5 else px + pw - 22
+            ass.add(0, forever, "Text", rf"{{\an{since_an}\pos({sx},{since_y})\fs{16 if since_an == 5 else 19}"
+                                        rf"\c{since_col}}}od {SINCE}", 1)
     totals: dict[str, dict] = {}
     states: list[tuple[float, list[dict], list[dict], str]] = []   # (čas, vysílání, celkově, kdo právě daroval)
 
