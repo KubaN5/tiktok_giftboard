@@ -556,7 +556,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   | `OVERLAY_SYNC_OFFSET` | `0` | všechno (dar těsně před reakcí Adél; +1 s bylo pozdě) |
   | `OVERLAY_SYNC_GIFT_LAG` | `0` | navíc dary (bublina, žebříček) |
   | `OVERLAY_SYNC_ANIM_LAG` | `0` | navíc dary s animací / efektem |
-  | `OVERLAY_SYNC_COMMENT_LAG` | `3` | navíc komentáře (Adél je chvíli čte) |
+  | `OVERLAY_SYNC_COMMENT_LAG` | `1` | navíc komentáře (Adél je chvíli čte; 3 bylo o ~2 s pozdě) |
   | `OVERLAY_SYNC_BATTLE_LAG` | `-1.5` | duel celý (odpočet, body, výsledek, mise) – radovala se před koncem odpočtu |
   | `OVERLAY_SEI_SYNC` | `1` | `0` = vypnout, starý pevný posun (`OVERLAY_DELAY`, `GIFT_LAG`, `ANIM_LAG`, `COMMENT_LAG`) |
   Bez SEI / PyAV / při rozdílu > 60 s starý pevný posun. Log: „Synchronizace podle SEI: obraz je … s za začátkem záznamu“.

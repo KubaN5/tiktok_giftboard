@@ -293,7 +293,7 @@ SYNC_GIFT_LAG = float(os.getenv("OVERLAY_SYNC_GIFT_LAG", "0"))     # s – naví
 SYNC_ANIM_LAG = float(os.getenv("OVERLAY_SYNC_ANIM_LAG", "0"))     # s – navíc pro dary s animací
 SYNC_BATTLE_LAG = float(os.getenv("OVERLAY_SYNC_BATTLE_LAG", "-1.5"))  # s – duel (odpočet, body, výsledek); 9. 12.: Adél
                          # se radovala chvilku před koncem odpočtu u nás → duel o 1,5 s dřív než dary
-SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "3"))  # s – navíc pro komentáře (9. 12.: s 0 Adél reagovala, až když komentář odjel nahoru – čte je chvíli)
+SYNC_COMMENT_LAG = float(os.getenv("OVERLAY_SYNC_COMMENT_LAG", "1"))  # s – navíc pro komentáře (9. 12.: 0 = reagovala, až když odjel nahoru; 3 = reagovala ~2 s předtím, než se objevil)
 
 
 def sei_capture_zero(video: Path, scan: float = 240.0) -> float | None:
