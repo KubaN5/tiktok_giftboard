@@ -190,6 +190,8 @@ TOAST_BOTTOM = 90        # px (při 1280) – odsazení bublin darů od spodku o
 INTRO_LEN = 4.5          # s – úvodní titulek (první díl)
 RESULT_PIC = 10.0        # s – obrázek Adél po konci duelu (video / GIF běží celou svou délku)
 SHORT_W, SHORT_H = 1080, 1920                # klip na výšku (Shorts)
+SHORT_CAP_Y = 250        # px – horní okraj popisku Shorts (nad ním ovládání aplikace YouTube na mobilu)
+SHORT_BG = os.getenv("OVERLAY_SHORT_BG", "blur").strip().lower()   # 10. 12.: blur (rozmazaný stream) / dark
 ASSET_NAMES = {"win": "vyhra", "lose": "prohra", "draw": "remiza", "off": "komenty"}   # off = klip při vypnutí komentářů
 ASSET_EXT = (".gif", ".png", ".jpg", ".jpeg", ".mp4", ".webm", ".mov")
 
@@ -4655,7 +4657,7 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
         else:                                            # okna nenalezena: pruh nahoře v obraze
             bx, bw, by = rx, rw, ry + round(rh * 0.035)
         if ass.geo.short:                                # klip na výšku: pod pruhem s popiskem nahoře
-            by = max(by, 226)
+            by = max(by, SHORT_CAP_Y + 210)               # 10. 12.: pod popiskem (posunutým do bezpečné zóny)
         if 0 <= s0 < video_end and (s1 - s0) > DUEL_INTRO:   # 9. 12.: úvodní animace (ne u duelu z předchozího dílu)
             build_duel_intro(ass, s0, (rx, ry, rw, rh), i, duel_sides(ass, b, ours))
         k = bw / 765                                     # px webu TikToku → px výstupu (lišta na webu 765 px)
@@ -4935,18 +4937,49 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
 
 
 def build_short_caption(ass: Ass, title: str, end: float) -> None:
-    """Klip na výšku: nahoře značka a popisek momentu, na konci odkaz na celý záznam."""
-    cw = ass.geo.cw
-    ass.shape(0, end + 1, 0, 0, rect(cw, 210), "&H000000&", "&H70&", layer=12)
-    ass.add(0, end + 1, "Text", rf"{{\an8\pos({cw // 2},34)\b1\fs44\c{GOLD}}}GALERIE HANBY", 13)
-    if title:
-        ass.add(0, end + 1, "Text", rf"{{\an8\pos({cw // 2},98)\b1\fs50}}{clean(title, 40)}", 13)
-    s0 = max(end - 3.5, 0.5)
-    ass.shape(s0, end + 1, 0, ass.geo.ch - 260, rect(cw, 260), "&H000000&", "&H50&", layer=12, extra=r"\fad(300,0)")
-    ass.add(s0, end + 1, "Text", rf"{{\an5\pos({cw // 2},{ass.geo.ch - 170})\b1\fs46\fad(300,0)}}Celý záznam na YouTube", 13)
+    """Klip na výšku: nahoře značka a popisek momentu, na konci odkaz na celý záznam – ve stylu úvodu a závěru
+    hlavního videa (10. 12.): GALERIE HANBY písmem Anton, zlatá linka, popisek ve skleněné pilulce.
+    Aplikace YouTube na mobilu přes horních ~230 px a spodních ~330 px kreslí své ovládání, vpravo dole tlačítka
+    a na užších displejích ořízne kraje → všechno v bezpečné zóně, šířka max. 860 px."""
+    cw, ch = ass.geo.cw, ass.geo.ch
+    cx = cw // 2
+    NAVY = "&H4A2A1B&"
+    top = SHORT_CAP_Y
+
+    def glass(t0: float, x: float, y: float, w: float, h: float, r: float, extra: str = "") -> None:
+        ass.shape(t0, end + 1, x + 4, y + 10, rrect(w - 8, h, r), "&H000000&", "&H90&", layer=12, extra=r"\blur10" + extra)
+        ass.shape(t0, end + 1, x, y, rrect(w, h, r), "&HFFFFFF&", "&H38&", layer=12, extra=extra)
+        ass.shape(t0, end + 1, x, y, rrect(w, h, r), "&HFFFFFF&", "&HFF&", layer=12,
+                  extra=r"\bord1.6\3c&HFFFFFF&\3a&H20&" + extra)
+
+    ass.add(0, end + 1, "Text", rf"{{\an8\pos({cx},{top})\fn{ALERT_FONT}\fs62\fsp5\c&HFFFFFF&\bord0\shad3"
+                                rf"\4c&H000000&\4a&H60&}}GALERIE HANBY", 13)
+    ly = top + 92
+    for side in (-1, 1):
+        an = 6 if side < 0 else 4
+        ass.add(0, end + 1, "Shape", rf"{{\an{an}\pos({cx + side * 14},{ly})\p1\bord0\shad0\c&H4AC8F2&}}"
+                                     rf"m 0 0 l 150 0 l 150 3 l 0 3", 13)
+    ass.add(0, end + 1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45}}m 0 0 l 8 0 l 8 8 l 0 8", 13)
+    t = clean(title, 44) if title else ""
+    if t:
+        fs = 48
+        while fs > 32 and inter_w(t, fs, "Inter-ExtraBold.otf") > 800:
+            fs -= 2
+        pw_ = inter_w(t, fs, "Inter-ExtraBold.otf") + 70
+        py_ = ly + 22
+        glass(0, cx - pw_ / 2, py_, pw_, fs + 34, (fs + 34) / 2)
+        ass.add(0, end + 1, "Text", rf"{{\an5\pos({cx},{py_ + (fs + 34) / 2:.0f})\fnInter\b800\fs{fs}\c{NAVY}"
+                                    rf"\bord0\shad0}}{t}", 13)
+    s0 = 0.3                                             # 10. 12. (Jakub): odkaz na celý záznam po celou dobu klipu
+    ey = ch - 462                                        # nad názvem a popisem videa v aplikaci (ten začíná ~1600)
     site = clean(WATERMARK, 60)
+    ew = max(inter_w("Celý záznam na YouTube", 38, "Inter-ExtraBold.otf"),
+             inter_w(site, 30, "Inter-Bold.otf") if site else 0) + 80
+    fd = r"\fad(300,0)"
+    glass(s0, cx - ew / 2, ey, ew, 126 if site else 74, 26, fd)
+    ass.add(s0, end + 1, "Text", rf"{{\an8\pos({cx},{ey + 16})\fnInter\b800\fs38\c{NAVY}\bord0\shad0{fd}}}Celý záznam na YouTube", 13)
     if site:
-        ass.add(s0, end + 1, "Text", rf"{{\an5\pos({cw // 2},{ass.geo.ch - 100})\fs38\c&HCCCCCC&\fad(300,0)}}{site}", 13)
+        ass.add(s0, end + 1, "Text", rf"{{\an8\pos({cx},{ey + 70})\fnInter\b700\fs30\c&H7A6A5E&\bord0\shad0{fd}}}{site}", 13)
 
 
 def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: float, offset: float = 0.0,
@@ -5097,12 +5130,14 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[s0]scale={vw}:{vh}[v0]")
     for i, (box, dest, _) in enumerate(groups, 1):
         parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
-    if GLASS == "video" and not geo.short:              # sklo: pod panely rozmazaný stream (čtvrtinové rozlišení)
+    if (GLASS == "video" and not geo.short) or (geo.short and SHORT_BG == "blur"):   # sklo / Shorts: rozmazaný stream
         parts[0] = parts[0].replace(f"split={n + 1}", f"split={n + 2}").replace("[s0]", "[s0][sbg]", 1) if n else \
             parts[0].replace("[s0]", ",split=2[s0][sbg]")
         qw, qh = geo.cw // 4, geo.ch // 4
-        parts.append(f"[sbg]scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
-                     f"eq=brightness=0.10:saturation=1.25,scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
+        eq_ = "eq=brightness=-0.16:saturation=1.2" if geo.short else "eq=brightness=0.10:saturation=1.25"   # Shorts tmavší
+        mid = "crop=iw:ih/2:0:ih/4," if geo.short else ""   # Shorts: jen prostředek (okna duelu), ne černé pruhy
+        parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
+                     f"{eq_},scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
     elif GLASS in ("blobs", "seda", "seda-vzor") and not geo.short:   # sklo: statický obrázek pozadí (jen jednou)
         bgp = glass_bg(geo.cw, geo.ch, GLASS)
         parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
