@@ -606,3 +606,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Když se dárce během vysílání posune do celkového top 3, místo obyčejného nápisu se přes video ukáže na 7 s slavnostní karta (`build_title_card`): ztmavení, točící se paprsky v barvě medaile, tmavá karta s kovovým okrajem (zlato / stříbro / bronz), korunka, velká profilovka s kroužkem, „NOVÝ“ + titul (Anton, zablýskne), jméno, celková částka, „sesadil(a) z trůnu: …“ a padající konfety. Jen v obraze videa (ne přes panely).
 - Snímek z karty jde mezi kandidáty na miniaturu; kapitola „@jméno je nový RICO“ zůstává.
 - `OVERLAY_TITLE_CARD=0` vrátí původní jednoduchý nápis.
+
+## Přehled smazaných / ztlumených komentářů (10. 12. 2026, Jakub)
+- Místo červeného pruhu „🔇 Ztlumeno · N“ v seznamu se na dobu přehledu zčervená hlavička panelu komentářů („Ztlumené komentáře · N“ / „Smazané komentáře · N“ / „Smazané a ztlumené · N“) a pak se vrátí do modré; do seznamu se vejde víc komentářů. `OVERLAY_DEL_HEAD=bar` = dřívější pruh.
+- Spodní hrana panelů zúžena na 3 px a stín pod hlavičkou na 3 px (šedé pruhy byly moc široké).

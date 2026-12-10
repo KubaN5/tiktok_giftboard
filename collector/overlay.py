@@ -2055,6 +2055,26 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
     f.draw(im, 7, round(h / 2 + f.ascent * 0.36), text, fg + (255,))
     return im
 
+DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()   # smazané/ztlumené: header (červená hlavička) / bar
+
+
+def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
+    """10. 12.: hlavička panelu komentářů na chvíli zčervená (stejný tvar a 3D jako modrá) s popisem, pak se vrátí."""
+    px, py, pw, _ = ass.geo.panel
+    x, y, w, h = px + 2, py + 2, pw - 4, 64
+    top, bot = (246, 104, 112), (224, 58, 74)
+    fade = r"\fad(220,260)"
+    n = 12
+    for i in range(n):
+        ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
+        ass.shape(t0, t1, x, y, rrect(w, h + 20, 14), _ass_col(_mix(top, bot, i / (n - 1))), layer=3,
+                  extra=rf"{fade}\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
+    ass.shape(t0, t1, x + 10, y + 1, rect(w - 20, 1), "&HFFFFFF&", "&H70&", layer=3, extra=fade)
+    ass.shape(t0, t1, x, y + h, rect(w, 2), "&H2C2CA8&", layer=3, extra=fade)                   # tmavší hrana
+    ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
+                            rf"{fade}}}{title}", 4)
+
+
 def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, top: int, bottom: int,
                         off: list[tuple[float, float]], seg_start) -> None:
     """Panel komentářů jako obrázky (vrstva ass.cm): přezdívky a text s emoji a ozdobnými písmy jako na TikToku,
@@ -2298,7 +2318,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     # a ukáže je (přeškrtnuté, SMAZÁNO / ZTLUMENO); další přepnutí nejdřív za DEL_GAP s. Ztlumení smaže všechny komentáře
     # diváka naráz → od ztlumeného jen jeho poslední komentář (nejspíš důvod ztlumení), každý divák jen jednou
     f_head = rich_font(26, True)
-    head_h = 52
+    red_head = DEL_HEAD == "header" and THEME == "light"   # 10. 12.: místo pruhu se zčervená hlavička panelu
+    head_h = 0 if red_head else 52
     room = box_h - head_h - gap
     last_of: dict[str, int] = {}
     dels = []
@@ -2350,11 +2371,17 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             f_head.draw(im, (pw - f_head.width(label)) / 2, head_h / 2 + f_head.ascent * 0.36, label, (255, 255, 255, 255))
             return im
         for w0, w1, fit in windows:
+            if red_head:                                   # červená hlavička panelu místo pruhu v seznamu
+                kinds = {comments[q].get("del_kind") == "user" for q in fit}
+                label = ("Ztlumené komentáře" if kinds == {True} else
+                         "Smazané komentáře" if kinds == {False} else "Smazané a ztlumené")
+                red_header(ass, w0, w1, f"{label} · {len(fit)}")
             fade = [(0.0, 0.4), (0.08, 0.8), (0.16, 1.0)]
             for k, (dt, al) in enumerate(fade):                # krátké rozsvícení na začátku
                 a0 = w0 + dt
                 a1 = w0 + fade[k + 1][0] if k + 1 < len(fade) else w1
-                ass.cm.image(a0, a1, px, top, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
+                if not red_head:
+                    ass.cm.image(a0, a1, px, top, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
                 yy = head_h + gap
                 for jj in fit:
                     r = rows[jj]
