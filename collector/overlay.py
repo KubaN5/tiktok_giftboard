@@ -121,12 +121,14 @@ HEAD_PALETTES = {
     "tiktok": {"board": ("#FFEFF3", "#D6335A", "#FFC9D5", "#FF3B6B"), "panel": ("#E9FAF9", "#138F8B", "#B5ECE9", "#1FC8C3")},
     "zlata": {"board": ("#FFF6DC", "#A86F00", "#F2DC9C", "#E9A800"), "panel": ("#F1EEFF", "#5B47D6", "#D6CFFF", "#7A5CFF")},
     "zlata-modra": {"board": ("#FFF9E9", "#A86F00", "#F3E2B3", "#E9A800"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
+    "jemna": {"board": ("#FFFCF4", "#A07A2E", "#F4E8C8", "#D9B04A"), "panel": ("#F6F9FF", "#4170B8", "#DCE6F7", "#6E93D0")},
+    "velmi-jemna": {"board": ("#FFFEFA", "#8E7A52", "#EFE7D4", "#C9B27A"), "panel": ("#FAFBFE", "#55708F", "#E3E8F1", "#8DA0BA")},
     "fialova": {"board": ("#F4EFFF", "#6A4BD8", "#DCD0FF", "#7A5CFF"), "panel": ("#EDF4FF", "#2F6FD6", "#C9DBFF", "#3B82F6")},
     "broskev": {"board": ("#FFF1E8", "#C95A22", "#FFD3BA", "#FF7A3D"), "panel": ("#EAF8F0", "#2B8A57", "#BFE8D0", "#2FBF71")},
     "seda": {"board": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F"), "panel": ("#EEF2F8", "#3B4A6B", "#D5DCE8", "#5B6B8F")},
 }
 FOOTER = os.getenv("OVERLAY_FOOTER", "line").strip().lower()   # adresa webu dole v žebříčku (Jakub 10. 12.: line): classic / line / strip
-SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "band").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: band): classic / band / pill / divider
+SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "lines").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: lines – bez podbarvení): classic / lines / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
 HEAD_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
@@ -1409,7 +1411,12 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
         hc = HEAD_COLORS["board"] if THEME == "light" and HEAD_TINT != "off" else None
         sub = SUBHEAD if hc else "classic"
         since_col, since_y, since_an = P_FAINT, sec_y + 31, 6
-        if sub == "band" and HEAD_3D:                    # pruh decentně 3D jako hlavička
+        if sub == "lines":                               # 10. 12.: bez podbarvení – jen zlatý text a dvě jemné zlaté čáry
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 3), hc["soft"], layer=1)              # čáry 3 px
+            ass.shape(0, forever, px + 2, sec_y + 47, rect(pw - 4, 3), hc["soft"], layer=1)
+            ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 26})\b1\fs24\c{hc['title']}}}Celkově – top 3", 1)
+            since_col, since_y = hc["title"], sec_y + 27
+        elif sub == "band" and HEAD_3D:                  # pruh decentně 3D jako hlavička
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), hc["soft"], layer=1)
             head_3d(ass, 0, forever, px + 2, sec_y + 2, pw - 4, 46, "board", False, layer=1)
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 26})\b1\fs24\c{hc['title']}"

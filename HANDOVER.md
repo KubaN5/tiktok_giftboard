@@ -612,3 +612,4 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Spodní hrana panelů zúžena na 3 px a stín pod hlavičkou na 3 px (šedé pruhy byly moc široké).
 - 10. 12.: originální animace darů TikToku se nepřekrývají – jdou po sobě jako v aplikaci (další počká na konec předchozí + 0,3 s). Zlatá kartička v chatu a bublina ve videu zůstávají v čase daru. `OVERLAY_ANIM_QUEUE=0` vypne.
 - 10. 12.: v přehledu smazaných / ztlumených se stejný text od více lidí (řetězovky „kopírujte“) sloučí do jednoho řádku „a, b a N další“ + text ×N; porovnává se bez diakritiky, velkých písmen a interpunkce. `OVERLAY_DEL_MERGE=0` vypne.
+- 10. 12.: „Celkově – top 3“ bez podbarvení – jen zlatý nápis a datum mezi dvěma zlatými čarami 3 px (`OVERLAY_SUBHEAD=lines`, výchozí; `band` = dřívější zlatý pruh). Hlavičky nahoře zůstávají zlatá + modrá; ztlumené palety `jemna` / `velmi-jemna` jsou k dispozici v `OVERLAY_HEAD_PALETTE`.
