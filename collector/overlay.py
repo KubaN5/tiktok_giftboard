@@ -2148,12 +2148,12 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             x0_, x1_, y0_, y1_ = 14, pw - 14, 3, h - 9
             big = Image.new("RGBA", (pw * S, h * S), (0, 0, 0, 0))
             shd = Image.new("L", big.size, 0)
-            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 6) * S, (x1_ - 4) * S, (y1_ + 3) * S),
-                                                  radius=15 * S, fill=70)
-            big.paste((60, 30, 110, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(3 * S)))
+            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 4) * S, (x1_ - 4) * S, (y1_ + 2) * S),
+                                                  radius=15 * S, fill=50)   # 10. 12.: jemnější stín
+            big.paste((60, 30, 110, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
             ImageDraw.Draw(big).rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S,
                                                   fill=(201, 186, 243, 255))   # spodní hrana
-            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 3) * S, (248, 245, 255), (236, 229, 255))
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, (248, 245, 255), (236, 229, 255))
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
@@ -2177,12 +2177,12 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             x0_, x1_, y0_, y1_ = 14, pw - 14, 3, h - 9
             big = Image.new("RGBA", (pw * S, h * S), (0, 0, 0, 0))
             shd = Image.new("L", big.size, 0)
-            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 6) * S, (x1_ - 4) * S, (y1_ + 3) * S), radius=15 * S,
-                                                  fill=80)
-            big.paste((120, 88, 10, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(3 * S)))
+            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 4) * S, (x1_ - 4) * S, (y1_ + 2) * S), radius=15 * S,
+                                                  fill=55)   # 10. 12.: jemnější stín
+            big.paste((120, 88, 10, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
             dr = ImageDraw.Draw(big)
             dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=(226, 185, 58, 255))  # hrana
-            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 3) * S, (255, 246, 207), (255, 226, 138))
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, (255, 246, 207), (255, 226, 138))
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
@@ -2565,8 +2565,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        ass.shape(-1, forever, cxp + 2, cyp + 5, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HC0&", layer=1, extra=r"\blur7")
-        ass.shape(-1, forever, cxp, cyp + 3, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
+        ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
+        ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
         ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", layer=1)
     else:
         ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
