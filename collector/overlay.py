@@ -4704,20 +4704,34 @@ def asset_input(path: Path, start: float, length: float) -> list[str]:
     return ["-stream_loop", "-1", *win, "-i", str(path)]
 
 
-def glass_bg(w: int, h: int) -> str:
-    """Pozadí pro vzhled skla: světlé s měkkými pastelovými skvrnami (zlatá vlevo, modrá vpravo, růžová a tyrkys)."""
+def glass_bg(w: int, h: int, kind: str = "blobs") -> str:
+    """Pozadí pro vzhled skla. blobs: světlé s měkkými pastelovými skvrnami; seda: šedé s jemnými světlejšími
+    a tmavšími skvrnami a přechodem; seda-vzor: šedé s přechodem a jemným úhlopříčným vzorem."""
     from PIL import Image, ImageDraw, ImageFilter
     import tempfile
     q = 4
-    im = Image.new("RGB", (w // q, h // q), (238, 240, 246))
+    if kind == "blobs":
+        im = Image.new("RGB", (w // q, h // q), (238, 240, 246))
+        blobs = ((0.10, 0.20, 0.30, (255, 214, 140)), (0.18, 0.85, 0.28, (255, 190, 205)),
+                 (0.90, 0.18, 0.30, (170, 205, 255)), (0.85, 0.88, 0.30, (150, 232, 226)),
+                 (0.50, 0.05, 0.22, (230, 205, 255)), (0.50, 0.98, 0.22, (255, 220, 190)))
+    else:
+        im = Image.new("RGB", (w // q, h // q), (214, 218, 225))
+        blobs = ((0.08, 0.15, 0.28, (240, 242, 246)), (0.20, 0.88, 0.26, (178, 184, 196)),
+                 (0.92, 0.20, 0.28, (186, 192, 204)), (0.86, 0.90, 0.30, (238, 240, 245)),
+                 (0.50, 0.02, 0.22, (232, 234, 240)), (0.50, 1.00, 0.22, (190, 196, 207)))
     d = ImageDraw.Draw(im)
-    for cx, cy, r, col in ((0.10, 0.20, 0.30, (255, 214, 140)), (0.18, 0.85, 0.28, (255, 190, 205)),
-                           (0.90, 0.18, 0.30, (170, 205, 255)), (0.85, 0.88, 0.30, (150, 232, 226)),
-                           (0.50, 0.05, 0.22, (230, 205, 255)), (0.50, 0.98, 0.22, (255, 220, 190))):
+    for cx, cy, r, col in blobs:
         R = r * w / q
         d.ellipse((cx * w / q - R, cy * h / q - R, cx * w / q + R, cy * h / q + R), fill=col)
-    im = im.filter(ImageFilter.GaussianBlur(60 // q * 4 / 2)).resize((w, h), Image.BICUBIC)
-    p = Path(tempfile.gettempdir()) / "overlay_glass_bg.png"
+    im = im.filter(ImageFilter.GaussianBlur(30)).resize((w, h), Image.BICUBIC)
+    if kind == "seda-vzor":                              # jemný úhlopříčný vzor (světlé linky po 28 px)
+        ov = Image.new("L", (w, h), 0)
+        do = ImageDraw.Draw(ov)
+        for k in range(-h, w, 28):
+            do.line((k, h, k + h, 0), fill=34, width=9)
+        im = Image.composite(Image.new("RGB", (w, h), (250, 251, 253)), im, ov.filter(ImageFilter.GaussianBlur(2)))
+    p = Path(tempfile.gettempdir()) / f"overlay_glass_bg_{kind}.png"
     im.save(p)
     return str(p)
 
@@ -4748,8 +4762,8 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         qw, qh = geo.cw // 4, geo.ch // 4
         parts.append(f"[sbg]scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
                      f"eq=brightness=0.10:saturation=1.25,scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
-    elif GLASS == "blobs" and not geo.short:            # sklo: statický obrázek s pastelovými skvrnami (jen jednou)
-        bgp = glass_bg(geo.cw, geo.ch)
+    elif GLASS in ("blobs", "seda", "seda-vzor") and not geo.short:   # sklo: statický obrázek pozadí (jen jednou)
+        bgp = glass_bg(geo.cw, geo.ch, GLASS)
         parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
     else:
         parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
