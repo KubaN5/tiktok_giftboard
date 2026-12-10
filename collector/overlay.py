@@ -3580,7 +3580,7 @@ def build_outro_glass(ass: Ass, start: float, end: float) -> None:
     cw, ch = ass.geo.cw, ass.geo.ch
     cx = cw // 2
     NAVY, GREYT = "&H4A2A1B&", "&H7A6A5E&"
-    ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw, ch, 0, start, end + 1, True)]   # přes panely
+    ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw, ch, 0, start, None, True)]   # přes panely, do konce
     for layer in (ass.xm_l, ass.xm_r, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start + 0.15, start + 10 ** 6)])
@@ -5110,6 +5110,41 @@ def glass_bg(w: int, h: int, kind: str = "blobs") -> str:
     return str(p)
 
 
+BAKE_STATIC = os.getenv("OVERLAY_BAKE", "1").strip().lower() not in ("0", "off", "no")
+
+
+def bake_static(ass: "Ass", geo: Geo, vis_end: float) -> list[str]:
+    """11. 12.: neměnné prvky (panely, stíny, hlavičky, podhlavička, patička, kartička Aktuálně vybráno …) se kreslí
+    jednou do obrázku pozadí místo titulků. libass je jinak skládá do každého snímku znovu – u 80min vysílání to byla
+    většina času renderu (měřeno: 40 s obrazu 23,5 s → 2,8 s). Vybírá titulky, které platí od začátku do konce,
+    nemají animaci a neleží nad sloupcem s videem (ty musí zůstat nad videem). Vrátí je a z ass.lines odebere."""
+    if geo.short or GLASS:
+        return []
+    def secs(x: str) -> float:
+        h_, m_, s_ = x.split(":")
+        return int(h_) * 3600 + int(m_) * 60 + float(s_)
+    c0, c1 = geo.col
+    keep, base = [], []
+    for item in ass.lines:
+        line = item[1]
+        try:
+            f_ = line.split(",", 9)
+            st, en = secs(f_[1]), secs(f_[2])
+            body = f_[9]
+        except Exception:
+            keep.append(item)
+            continue
+        m = re.search(r"\\pos\(([-\d.]+),([-\d.]+)\)", body)
+        layer_ = int(f_[0].split(":")[1])
+        # jen spodní vrstvy (≤ 2): co je výš (tečky duelů na ose apod.), musí zůstat nad pohyblivými prvky
+        static = (layer_ <= 2 and st <= 0.05 and en >= vis_end - 0.5 and m is not None
+                  and not re.search(r"\\(t\(|move|fad|fade|k\d|kf|ko)", body)
+                  and not (c0 - 2 <= float(m.group(1)) <= c1 + 2))
+        (base if static else keep).append(item)
+    ass.lines = keep
+    return [l for _, l in sorted(base, key=lambda x: x[0])]
+
+
 def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False, lead: float = 0.0) -> str:
     """filter_complex: pozadí, na něm video (mimo co-host) a výřezy s okny (během co-hostu), titulky a nakonec
     obrazové vrstvy (profilovky, oznámení, obrázky po duelu). layers: [{idx, x, y, enable, scale}]."""
@@ -5142,7 +5177,10 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         bgp = glass_bg(geo.cw, geo.ch, GLASS)
         parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
     else:
-        parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
+        if getattr(geo, "base_png", None):              # 11. 12.: neměnné prvky předkreslené do pozadí
+            parts.append(f"movie='{geo.base_png}',format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/30/TB[bg]")
+        else:
+            parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
     spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
     every = [se for g in groups for se in g[2]]
     hide = f":enable='not({spans(every)})'" if every else ""
@@ -5151,34 +5189,66 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         parts.append(f"[o{i - 1}][c{i}]overlay=x={dest[0]}:y={dest[1]}:enable='{spans(lst)}'[o{i}]")
     layers = layers or []
     fd = ":fontsdir=fonts" if (Path(__file__).with_name("fonts")).is_dir() else ""
-    def blur_chain(src: str, boxes: list, tag: str) -> str:
-        """Matné sklo: v daných oknech pod kartou rozmazaný obraz (čtvrtinové rozlišení, maska se zaoblenými rohy)."""
-        parts.append(f"{src}split={len(boxes) + 1}[{tag}m]" + "".join(f"[{tag}s{j}]" for j in range(len(boxes))))
-        cur = f"[{tag}m]"
-        for j, ib in enumerate(boxes):
-            bx_, by_, bw_, bh_, br_ = (round(v) for v in ib[:5])
-            b0, b1 = ib[5], ib[6]
-            mask = intro_mask(bw_, bh_, br_)
-            en_ = f"between(t,{b0:.2f},{b1:.2f})"
+    def blur_chain(src: str, boxes: list, tag: str, post_ass: bool = False) -> str:
+        """Matné sklo (úvod / závěr): v daných oknech rozmazaný obraz (čtvrtinové rozlišení). 10. 12.: video se
+        rozdělí na úseky (trim + concat) a rozmazání se počítá jen v oknech – dřív běželo zmenšení, zvětšení,
+        maska a prolínání pro každý snímek celého videa a render se tím výrazně prodloužil.
+        post_ass: v okně navíc druhé titulky outro.ass (karta nad rozmazáním)."""
+        wins = sorted(boxes, key=lambda b: b[5])
+        segs: list[tuple[float, float | None, tuple | None]] = []
+        prev = 0.0
+        for b in wins:
+            b0, b1 = max(float(b[5]), 0.0), (None if b[6] is None else float(b[6]))
+            if b0 > prev + 1e-3:
+                segs.append((prev, b0, None))
+            segs.append((b0, b1, b))
+            if b1 is None:
+                prev = None
+                break
+            prev = b1
+        if prev is not None:
+            segs.append((prev, None, None))
+        k = len(segs)
+        parts.append(f"{src}split={k}" + "".join(f"[{tag}s{j}]" for j in range(k)))
+        outs = []
+        for j, (a0, a1, b) in enumerate(segs):
+            tr = f"trim=start={a0:.4f}" + (f":end={a1:.4f}" if a1 is not None else "")
+            if b is None:                                # úsek beze změny
+                parts.append(f"[{tag}s{j}]{tr},setpts=PTS-STARTPTS[{tag}p{j}]")
+                outs.append(f"[{tag}p{j}]")
+                continue
+            bx_, by_, bw_, bh_, br_ = (round(v) for v in b[:5])
             qw, qh = max(16, bw_ // 4 // 2 * 2), max(16, bh_ // 4 // 2 * 2)
-            parts.append(f"[{tag}s{j}]crop={bw_}:{bh_}:{bx_}:{by_},scale={qw}:{qh},boxblur=8:2:enable='{en_}',"
-                         f"scale={bw_}:{bh_},format=yuva420p[{tag}c{j}]")
-            parts.append(f"movie='{mask}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=gray[{tag}k{j}]")
-            parts.append(f"[{tag}c{j}][{tag}k{j}]alphamerge,fade=in:st={b0:.2f}:d=0.45:alpha=1,"
-                         f"fade=out:st={b1 - 0.55:.2f}:d=0.55:alpha=1[{tag}b{j}]")
-            parts.append(f"{cur}[{tag}b{j}]overlay=x={bx_}:y={by_}:shortest=1:enable='{en_}'[{tag}o{j}]")
-            cur = f"[{tag}o{j}]"
-        return cur
+            # časy uvnitř úseku zůstávají absolutní (prolínání, titulky), na konci se úsek posune na nulu pro concat
+            parts.append(f"[{tag}s{j}]{tr},setpts=PTS-STARTPTS+{a0:.4f}/TB,split[{tag}m{j}][{tag}x{j}]")
+            fade_ = f"fade=in:st={a0:.3f}:d=0.45:alpha=1" + (f",fade=out:st={a1 - 0.55:.3f}:d=0.55:alpha=1" if a1 else "")
+            parts.append(f"[{tag}x{j}]crop={bw_}:{bh_}:{bx_}:{by_},scale={qw}:{qh},boxblur=8:2,scale={bw_}:{bh_},"
+                         f"format=yuva420p,{fade_}[{tag}c{j}]")
+            src2 = f"[{tag}c{j}]"
+            if br_ > 0:                                  # zaoblené rohy (maska jen po dobu úseku)
+                mask = intro_mask(bw_, bh_, br_)
+                dur_ = f",trim=duration={a1 - a0:.3f}" if a1 else ""
+                parts.append(f"movie='{mask}',loop=loop=-1:size=1:start=0,setpts=N/30/TB+{a0:.4f}/TB{dur_},"
+                             f"format=gray[{tag}k{j}]")
+                parts.append(f"[{tag}c{j}][{tag}k{j}]alphamerge[{tag}a{j}]")
+                src2 = f"[{tag}a{j}]"
+            extra_ass = f",ass=outro.ass{fd}" if post_ass else ""
+            parts.append(f"[{tag}m{j}]{src2}overlay=x={bx_}:y={by_}:eof_action=pass{extra_ass},setpts=PTS-STARTPTS[{tag}b{j}]")
+            outs.append(f"[{tag}b{j}]")
+        if k == 1:
+            return outs[0]
+        parts.append("".join(outs) + f"concat=n={k}:v=1:a=0[{tag}o]")
+        return f"[{tag}o]"
 
     blurs = getattr(geo, "blurs", None) or []
     pre = [b for b in blurs if not (len(b) > 7 and b[7])]   # pod titulky (úvod)
-    post = [b for b in blurs if len(b) > 7 and b[7]]        # přes titulky (závěr: rozmazané i panely), pak outro.ass
+    post = [b for b in blurs if len(b) > 7 and b[7]]        # přes titulky (závěr: rozmazané i panely) + outro.ass
     base = blur_chain(f"[o{n}]", pre, "ib") if pre else f"[o{n}]"
     tail = "[out]" if not layers else "[t0]"
     if post:
         parts.append(f"{base}ass=overlay.ass{fd}[ass0]")
-        pb = blur_chain("[ass0]", post, "pb")
-        parts.append(f"{pb}ass=outro.ass{fd}" + tail)
+        pb = blur_chain("[ass0]", post, "pb", post_ass=True)
+        parts.append(f"{pb}null" + tail)
     else:
         parts.append(f"{base}ass=overlay.ass{fd}" + tail)
     for j, L in enumerate(layers):
@@ -5341,6 +5411,9 @@ def main() -> None:
     ass = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime, avatars=not a.ass_only,
                     stats=stats, intro=a.intro and not a.short, outro=outro, short_title=a.short_title,
                     out_len=out_len if a.frame is None else max(duration - offset, 0.0))
+    all_lines = list(ass.lines)
+    base_lines = bake_static(ass, geo, out_len if a.frame is None else max(duration - offset, 0.0)) \
+        if BAKE_STATIC and not a.ass_only else []
     ass_text = ass.dump()
     counts = {k: sum(1 for e in events if e.get("type") == k) for k in ("gift", "comment", "battle", "score")}
     crop_s = sum(e - s for s, e, _, _ in geo.crops)
@@ -5360,6 +5433,21 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
+        if base_lines:                                   # 11. 12.: pozadí s neměnnými prvky jednou do PNG
+            (Path(tmp) / "base.ass").write_text(ass.header + "\n".join(base_lines) + "\n", encoding="utf-8")
+            fdir = ":fontsdir=fonts" if (Path(tmp) / "fonts").is_dir() else ""
+            r_ = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i",
+                                 f"color=c={BG_COLOR}:s={geo.cw}x{geo.ch}:r=30:d=2,format=rgb24",
+                                 "-vf", f"setpts=PTS+1/TB,ass=base.ass{fdir}", "-frames:v", "1", "base.png"],
+                                cwd=tmp, capture_output=True, text=True)
+            if r_.returncode == 0 and (Path(tmp) / "base.png").exists():
+                geo.base_png = str(Path(tmp) / "base.png")
+                print(f"Pozadí: {len(base_lines)} neměnných prvků předkresleno")
+            else:                                        # nepovedlo se → neměnné prvky zpátky do titulků
+                print("Pozadí se nepodařilo předkreslit:", (r_.stderr or "")[-300:])
+                ass.lines = all_lines
+                ass_text = ass.dump()
+                ass_file.write_text(ass_text, encoding="utf-8")
         if getattr(ass, "post_lines", None):            # 10. 12.: závěr jako sklo – vlastní titulky nad rozmazáním
             (Path(tmp) / "outro.ass").write_text(
                 ass.header + "\n".join(l for _, l in sorted(ass.post_lines, key=lambda x: x[0])) + "\n", encoding="utf-8")
