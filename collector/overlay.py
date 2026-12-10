@@ -3324,8 +3324,217 @@ def build_xmas_decor(ass: Ass, until: float) -> None:
         ass.xm_l = ass.xm_r = None
 
 
+INTRO_STYLE = os.getenv("OVERLAY_INTRO", "sklo").strip().lower()   # 10. 12.: card (tmavá karta) / sklo (matné sklo) / classic (pruh)
+
+
+def build_intro_card(ass: Ass) -> None:
+    """10. 12.: úvod jako slavnostní karta přes střed obrazu – ztmavení celého snímku, tmavě modrá karta se zlatým
+    okrajem a stínem, světelný odlesk přes kartu, štítek LIVE s blikající tečkou, nadpis GALERIE HANBY (Anton),
+    zlatá linka, Shopaholic Adel, datum a odkaz na web; kolem stoupají zlaté jiskry."""
+    import random as _r
+    (rx, ry, rw, rh), _ = ass.geo.at(0.5)
+    cw_, ch_ = ass.geo.cw, ass.geo.ch
+    k = ch_ / 1080                                       # návrh pro výstup 1920×1080
+    cx, cy = rx + rw // 2, ry + round(rh * 0.46)
+    W, H, R = round(760 * k), round(430 * k), round(30 * k)
+    x0, y0 = cx - W // 2, cy - H // 2
+    s0, s1 = 0.3, 0.3 + INTRO_LEN
+    fad = r"\fad(350,550)"
+    ms = lambda t: round(t * 1000)
+    # ztmavení celého snímku (panely na začátku stejně prázdné)
+    ass.shape(s0, s1, 0, 0, rect(cw_, ch_), "&H1A0E0A&", "&H60&", layer=12, extra=r"\fad(300,600)")
+    # stín a karta: svislý přechod #23345A → #0F1728 (pruhy s \clip jako u hlaviček)
+    ass.shape(s0, s1, x0 + 6 * k, y0 + 22 * k, rrect(W - 12 * k, H, R), "&H000000&", "&H70&", layer=12,
+              extra=r"\blur20" + fad)
+    glass = INTRO_STYLE == "sklo"
+    if glass:                                            # matné sklo: pod kartou rozmazané video (ffmpeg, viz
+        ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(x0, y0, W, H, R, s0, s1)]   # compose_graph), přes něj bílá
+        ass.shape(s0, s1, x0, y0, rrect(W, H, R), "&HFFFFFF&", "&H6C&", layer=12, extra=fad)
+        ass.shape(s0, s1, x0, y0, rrect(W, H, R), "&HFFFFFF&", "&HFF&", layer=13,
+                  extra=rf"\bord{2 * k:.1f}\3c&HFFFFFF&\3a&H30&{fad}")
+    else:
+        top, bot = (0x23, 0x34, 0x5A), (0x0F, 0x17, 0x28)
+        n = 14
+        for i in range(n):
+            ya, yb = y0 + H * i / n, y0 + H * (i + 1) / n + 1
+            ass.shape(s0, s1, x0, y0, rrect(W, H, R), _ass_col(_mix(top, bot, i / (n - 1))), layer=12,
+                      extra=rf"{fad}\clip({x0},{ya:.1f},{x0 + W},{yb:.1f})")
+        # zlatý okraj (obrys)
+        ass.shape(s0, s1, x0, y0, rrect(W, H, R), "&HFFFFFF&", "&HFF&", layer=13,
+                  extra=rf"\bord{2.2 * k:.1f}\3c&H4AC8F2&\3a&H10&{fad}")
+    c_title = "&H4A2A1B&" if glass else "&HFFFFFF&"     # sklo: tmavě modrý text, tmavší zlatá
+    c_gold = "&H4A2A1B&" if glass else GOLD             # sklo: Shopaholic Adel a web tmavě modře (zlatá nebyla čitelná)
+    c_date = "&H6B5A4A&" if glass else "&HE6DCD2&"
+    # jemná světlá linka nahoře uvnitř
+    ass.shape(s0, s1, x0 + R, y0 + 3 * k, rect(W - 2 * R, max(1, round(1.5 * k))), "&HFFFFFF&", "&HC8&", layer=13,
+              extra=fad)
+    # světelný odlesk přejede kartou (šikmý pruh, jen uvnitř karty)
+    sw, t_sw = round(120 * k), 0.75
+    ass.add(s0 + t_sw, s0 + t_sw + 1.0, "Shape",
+            rf"{{\an7\move({x0 - sw * 2},{y0},{x0 + W + sw},{y0},0,1000)\p1\bord0\shad0\c&HFFFFFF&\1a&HC8&"
+            rf"\blur{10 * k:.0f}\clip({x0},{y0},{x0 + W},{y0 + H})}}m {sw * 0.6:.0f} 0 l {sw * 1.6:.0f} 0 "
+            rf"l {sw:.0f} {H} l 0 {H}", 14)
+    # štítek LIVE (červená pilulka, blikající bílá tečka) + datum / kolikáté vysílání
+    lab = live_label(ass)
+    parts_ = [x.strip() for x in lab.split("·")] if lab else []
+    when = next((x for x in parts_ if not x.upper().startswith("LIVE")), "")
+    num = next((x[4:].strip() for x in parts_ if x.upper().startswith("LIVE")), "")
+    pill_t = "LIVE" + (f"  {num}" if num else "")
+    pf = round(22 * k)
+    pw_ = inter_w(pill_t, pf, "Inter-ExtraBold.otf") + round(52 * k)
+    ph_ = round(38 * k)
+    py_ = y0 + round(42 * k)
+    ass.shape(s0 + 0.15, s1, cx - pw_ / 2, py_, rrect(pw_, ph_, ph_ / 2), "&H5539FF&", layer=13, extra=fad)
+    dot = round(5 * k)
+    ass.add(s0 + 0.15, s1, "Shape", rf"{{\an7\pos({cx - pw_ / 2 + 15 * k:.0f},{py_ + ph_ / 2 - dot:.0f})\p1\bord0\shad0"
+                                    rf"\c&HFFFFFF&{fad}"
+                                    + "".join(rf"\t({q * 700},{q * 700 + 350},\1a&HB0&)\t({q * 700 + 350},{q * 700 + 700},\1a&H00&)"
+                                              for q in range(7))
+                                    + rf"}}{rrect(2 * dot, 2 * dot, dot)}", 14)
+    ass.add(s0 + 0.15, s1, "Text", rf"{{\an4\pos({cx - pw_ / 2 + 30 * k:.0f},{py_ + ph_ / 2:.0f})\fnInter\b800\fs{pf}"
+                                   rf"\fsp1\c&HFFFFFF&\bord0\shad0{fad}}}{pill_t}", 14)
+    # nadpis: najede zespodu a zaostří
+    ty = y0 + round(160 * k)
+    ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\move({cx},{ty + 26 * k:.0f},{cx},{ty},0,450)\fn{ALERT_FONT}\fs{round(96 * k)}"
+                                  rf"\fsp{4 * k:.0f}\c{c_title}\bord0\shad{0 if glass else 3 * k:.0f}\4c&H000000&\4a&H70&"
+                                  rf"\blur3\t(0,450,\blur0){fad}}}GALERIE HANBY", 14)
+    # zlatá linka roste od středu, uprostřed kosočtverec
+    ly = y0 + round(232 * k)
+    lw_ = round(300 * k)
+    for side in (-1, 1):
+        an = 6 if side < 0 else 4
+        ass.add(s0 + 0.55, s1, "Shape", rf"{{\an{an}\pos({cx + side * 14 * k:.0f},{ly})\p1\bord0\shad0\c&H4AC8F2&"
+                                        rf"\fscx0\t(0,500,\fscx100){fad}}}m 0 0 l {lw_ // 2} 0 l {lw_ // 2} {max(2, round(2 * k))} "
+                                        rf"l 0 {max(2, round(2 * k))}", 14)
+    d_ = round(7 * k)
+    ass.add(s0 + 0.55, s1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45{fad}}}"
+                                    rf"m 0 0 l {d_} 0 l {d_} {d_} l 0 {d_}", 14)
+    # Shopaholic Adel, datum, web
+    ass.add(s0 + 0.7, s1, "Text", rf"{{\an5\pos({cx},{ly + round(44 * k)})\fnInter\b700\fs{round(38 * k)}"
+                                  rf"\c{c_gold}\bord0\shad0{fad}}}Shopaholic Adel", 14)
+    if when:
+        ass.add(s0 + 0.85, s1, "Text", rf"{{\an5\pos({cx},{ly + round(88 * k)})\fnInter\fs{round(25 * k)}"
+                                       rf"\c{c_date}\bord0\shad0{fad}}}{when}", 14)
+    site = clean(WATERMARK, 60)
+    if site:
+        sf = round(22 * k)
+        sw2 = inter_w(site, sf, "Inter-SemiBold.otf") + round(40 * k)
+        sy = y0 + H - round(46 * k)
+        ass.shape(s0 + 1.0, s1, cx - sw2 / 2, sy - round(18 * k), rrect(sw2, round(36 * k), round(18 * k)),
+                  "&H4AC8F2&", "&HD8&", layer=13, extra=rf"\bord{1.2 * k:.1f}\3c&H4AC8F2&\3a&H60&{fad}")
+        ass.add(s0 + 1.0, s1, "Text", rf"{{\an5\pos({cx},{sy})\fnInter\b600\fs{sf}\c{c_gold}\bord0\shad0{fad}}}{site}", 14)
+    # zlaté jiskry stoupají kolem karty
+    rnd = _r.Random(11)
+    for _ in range(34):
+        t0_ = s0 + rnd.uniform(0.2, INTRO_LEN - 1.4)
+        dur = rnd.uniform(1.2, 2.2)
+        side = rnd.choice((-1, 1))
+        x = cx + side * rnd.uniform(W * 0.30, W * 0.62)
+        y = cy + rnd.uniform(-H * 0.35, H * 0.55)
+        r_ = rnd.uniform(2.0, 4.5) * k
+        a_ = rnd.choice(("&H20&", "&H40&", "&H60&"))
+        ass.add(t0_, t0_ + dur, "Shape", rf"{{\an5\move({x:.0f},{y:.0f},{x + rnd.uniform(-20, 20) * k:.0f},"
+                                         rf"{y - rnd.uniform(90, 170) * k:.0f})\p1\bord0\shad0\c&H7AE0FF&\1a{a_}"
+                                         rf"\blur{r_ * 0.6:.1f}\fad(250,500)}}{rrect(2 * r_, 2 * r_, r_)}", 13)
+    if ass.xmas:                                         # vánočně: nápis nad kartou, výzdoba panelů až po úvodu
+        for xm in (ass.xm_l, ass.xm_r):
+            if xm:
+                xm.cut([(-10.0, s1 - 0.25)])
+        ass.add(s0 + 0.2, s1, "Shadowed", rf"{{\an5\pos({cx},{y0 - round(34 * k)})\fn{ALERT_FONT}\fs{round(40 * k)}\fsp3"
+                                          rf"\c&H3C3CE6&\fad(400,500)}}VESELÉ VÁNOCE", 14)
+
+
+def build_intro_glass(ass: Ass) -> None:
+    """10. 12.: úvod ve stejném stylu jako skleněný závěr – celý snímek rozmazaný s tmavým nádechem, uprostřed štítek
+    LIVE, velký nadpis GALERIE HANBY (Anton), zlatá linka, Shopaholic Adel, skleněná pilulka s datem, odkaz na web
+    zlatě; kolem stoupají zlaté jiskry. Karta je ve zvláštních titulcích nad rozmazáním (outro.ass)."""
+    import random as _r
+    cw_, ch_ = ass.geo.cw, ass.geo.ch
+    cx, cy = cw_ // 2, ch_ // 2
+    s0, s1 = 0.3, 0.3 + INTRO_LEN
+    NAVY = "&H4A2A1B&"
+    ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw_, ch_, 0, s0, s1 + 0.3, True)]
+    for layer in (ass.xm_l, ass.xm_r, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
+        if layer is not None and hasattr(layer, "cut"):
+            layer.cut([(-10.0, s1 - 0.2)])
+    main_lines, ass.lines = ass.lines, []
+    try:
+        fad = r"\fad(350,550)"
+        ass.shape(s0, s1, 0, 0, rect(cw_, ch_), "&H2A1A10&", "&H58&", layer=20, extra=r"\fad(400,600)")
+        # štítek LIVE (červená pilulka, blikající tečka)
+        lab = live_label(ass)
+        parts_ = [x.strip() for x in lab.split("·")] if lab else []
+        when = next((x for x in parts_ if not x.upper().startswith("LIVE")), "")
+        num_ = next((x[4:].strip() for x in parts_ if x.upper().startswith("LIVE")), "")
+        pill_t = "LIVE" + (f"  {num_}" if num_ else "")
+        pf, ph_ = 24, 44
+        pw_ = inter_w(pill_t, pf, "Inter-ExtraBold.otf") + 3 * len(pill_t) + 60
+        py_ = cy - 190
+        ass.shape(s0 + 0.1, s1, cx - pw_ / 2, py_, rrect(pw_, ph_, ph_ / 2), "&H5539FF&", layer=21, extra=fad)
+        dot = 6
+        ass.add(s0 + 0.1, s1, "Shape", rf"{{\an7\pos({cx - pw_ / 2 + 18:.0f},{py_ + ph_ / 2 - dot:.0f})\p1\bord0\shad0"
+                                       rf"\c&HFFFFFF&{fad}"
+                                       + "".join(rf"\t({q * 700},{q * 700 + 350},\1a&HB0&)\t({q * 700 + 350},{q * 700 + 700},\1a&H00&)"
+                                                 for q in range(7))
+                                       + rf"}}{rrect(2 * dot, 2 * dot, dot)}", 22)
+        ass.add(s0 + 0.1, s1, "Text", rf"{{\an4\pos({cx - pw_ / 2 + 36:.0f},{py_ + ph_ / 2:.0f})\fnInter\b800\fs{pf}"
+                                      rf"\fsp3\c&HFFFFFF&\bord0\shad0{fad}}}{pill_t}", 22)
+        # nadpis
+        ty = cy - 70
+        ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\move({cx},{ty + 30},{cx},{ty},0,500)\fn{ALERT_FONT}\fs140\fsp6"
+                                      rf"\c&HFFFFFF&\bord0\shad4\4c&H000000&\4a&H80&\blur4\t(0,500,\blur0){fad}}}GALERIE HANBY", 22)
+        # zlatá linka s kosočtvercem
+        ly = cy + 22
+        for side in (-1, 1):
+            an = 6 if side < 0 else 4
+            ass.add(s0 + 0.55, s1, "Shape", rf"{{\an{an}\pos({cx + side * 16},{ly})\p1\bord0\shad0\c&H4AC8F2&"
+                                            rf"\fscx0\t(0,500,\fscx100){fad}}}m 0 0 l 200 0 l 200 3 l 0 3", 22)
+        ass.add(s0 + 0.55, s1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45{fad}}}"
+                                        rf"m 0 0 l 9 0 l 9 9 l 0 9", 22)
+        ass.add(s0 + 0.7, s1, "Text", rf"{{\an5\pos({cx},{ly + 56})\fnInter\b700\fs46\c&HFFFFFF&\bord0\shad1\4a&HA0&"
+                                      rf"{fad}}}Shopaholic Adel", 22)
+        # skleněná pilulka s datem
+        if when:
+            df = 28
+            dw = inter_w(when, df, "Inter-Bold.otf") + 64
+            dy = ly + 104
+            ass.shape(s0 + 0.85, s1, cx - dw / 2 + 3, dy + 8, rrect(dw - 6, 52, 26), "&H000000&", "&HA0&", layer=21,
+                      extra=r"\blur10" + fad)
+            ass.shape(s0 + 0.85, s1, cx - dw / 2, dy, rrect(dw, 52, 26), "&HFFFFFF&", "&H50&", layer=21, extra=fad)
+            ass.shape(s0 + 0.85, s1, cx - dw / 2, dy, rrect(dw, 52, 26), "&HFFFFFF&", "&HFF&", layer=21,
+                      extra=r"\bord1.6\3c&HFFFFFF&\3a&H20&" + fad)
+            ass.add(s0 + 0.85, s1, "Text", rf"{{\an5\pos({cx},{dy + 26})\fnInter\b700\fs{df}\c{NAVY}\bord0\shad0{fad}}}{when}", 22)
+        site = clean(WATERMARK, 60)
+        if site:
+            ass.add(s0 + 1.0, s1, "Text", rf"{{\an5\pos({cx},{ly + 222})\fnInter\b800\fs34\c&H6BD6FF&\bord0\shad1"
+                                          rf"\4a&HA0&{fad}}}{site}", 22)
+        # zlaté jiskry
+        rnd = _r.Random(11)
+        for _ in range(40):
+            t0_ = s0 + rnd.uniform(0.2, INTRO_LEN - 1.4)
+            dur = rnd.uniform(1.3, 2.3)
+            x = cx + rnd.choice((-1, 1)) * rnd.uniform(260, 620)
+            y = cy + rnd.uniform(-220, 260)
+            r_ = rnd.uniform(2.0, 4.5)
+            a_ = rnd.choice(("&H20&", "&H40&", "&H60&"))
+            ass.add(t0_, t0_ + dur, "Shape", rf"{{\an5\move({x:.0f},{y:.0f},{x + rnd.uniform(-20, 20):.0f},"
+                                             rf"{y - rnd.uniform(90, 170):.0f})\p1\bord0\shad0\c&H7AE0FF&\1a{a_}"
+                                             rf"\blur{r_ * 0.6:.1f}\fad(250,500)}}{rrect(2 * r_, 2 * r_, r_)}", 21)
+        if ass.xmas:
+            ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\pos({cx},{py_ - 48})\fn{ALERT_FONT}\fs44\fsp4\c&H5050F0&\bord0"
+                                          rf"\shad2\4a&H80&{fad}}}VESELÉ VÁNOCE", 22)
+    finally:
+        ass.post_lines, ass.lines = getattr(ass, "post_lines", []) + ass.lines, main_lines
+
+
 def build_intro(ass: Ass, stamp: datetime | None) -> None:
     """První díl: na začátku titulek přes video (název, Adél, datum)."""
+    if INTRO_STYLE == "sklo":
+        build_intro_glass(ass)
+        return
+    if INTRO_STYLE == "card":
+        build_intro_card(ass)
+        return
     (rx, ry, rw, rh), _ = ass.geo.at(0.5)
     u = ass.u
     cx, cy = rx + rw // 2, ry + round(rh * 0.42)
@@ -3359,6 +3568,124 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
             print(f"Vánoční úvod bez věnců ({type(ex).__name__}: {ex})")
 
 
+OUTRO_STYLE = os.getenv("OVERLAY_OUTRO", "sklo").strip().lower()   # 10. 12.: classic (tmavá) / sklo (matné sklo)
+
+
+def build_outro_glass(ass: Ass, start: float, end: float) -> None:
+    """10. 12.: závěrečná karta jako matné sklo – rozmazaný poslední snímek (celý obraz) s tmavým nádechem, přes něj
+    nadpis, tři skleněné karty top dárců (1. vyšší uprostřed, barevný pruh medaile nahoře), skleněné dlaždice
+    se součty, rekord, odkaz na web a YouTube. Text na skle tmavě modrý (zlatá na skle není čitelná)."""
+    cw, ch = ass.geo.cw, ass.geo.ch
+    cx = cw // 2
+    NAVY, GREYT = "&H4A2A1B&", "&H7A6A5E&"
+    ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw, ch, 0, start, end + 1, True)]   # přes panely
+    for layer in (ass.xm_l, ass.xm_r, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
+        if layer is not None and hasattr(layer, "cut"):
+            layer.cut([(start + 0.15, start + 10 ** 6)])
+    main_lines, ass.lines = ass.lines, []                # karta do zvláštních titulků (outro.ass) nad rozmazáním
+    try:
+        _outro_glass_body(ass, start, end, cw, ch, cx, NAVY, GREYT)
+    finally:
+        ass.post_lines, ass.lines = getattr(ass, "post_lines", []) + ass.lines, main_lines
+
+
+def _outro_glass_body(ass: Ass, start: float, end: float, cw: int, ch: int, cx: int, NAVY: str, GREYT: str) -> None:
+    fade = lambda d: rf"\fad({d},400)"
+    ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H2A1A10&", "&H58&", layer=20, extra=r"\fad(500,0)")   # nádech
+    ass.add(start, end, "Text", rf"{{\an5\move({cx},120,{cx},100,0,500)\fn{ALERT_FONT}\fs100\fsp5\c&HFFFFFF&\bord0"
+                                rf"\shad3\4c&H000000&\4a&H80&{fade(500)}}}GALERIE HANBY", 21)
+    sub = " · ".join(x for x in ("Shopaholic Adel", live_label(ass) or "LIVE") if x)
+    if ass.xmas:
+        sub = r"{\c&H6B6BFF&\b700}Veselé Vánoce{\b400\c&HF0E6DC&} · " + sub
+    ass.add(start + 0.15, end, "Text", rf"{{\an5\pos({cx},172)\fnInter\fs30\c&HF0E6DC&\bord0\shad1\4a&HA0&{fade(600)}}}{sub}", 21)
+
+    def glass(t0: float, x: float, y: float, w: float, h: float, r: float, layer: int = 21) -> None:
+        ass.shape(t0, end, x + 4, y + 14, rrect(w - 8, h, r), "&H000000&", "&HA0&", layer=layer, extra=r"\blur14" + fade(300))
+        ass.shape(t0, end, x, y, rrect(w, h, r), "&HFFFFFF&", "&H50&", layer=layer, extra=fade(300))
+        ass.shape(t0, end, x, y, rrect(w, h, r), "&HFFFFFF&", "&HFF&", layer=layer,
+                  extra=r"\bord1.6\3c&HFFFFFF&\3a&H20&" + fade(300))
+
+    # štítek sekce
+    lab = "TOP DÁRCI VYSÍLÁNÍ"
+    lw_ = inter_w(lab, 20, "Inter-ExtraBold.otf") + 3 * len(lab) + 56   # + mezery mezi písmeny (\fsp3)
+    ass.shape(start + 0.3, end, cx - lw_ / 2, 218, rrect(lw_, 40, 20), "&HFFFFFF&", "&H30&", layer=21, extra=fade(300))
+    ass.add(start + 0.3, end, "Text", rf"{{\an5\pos({cx},238)\fnInter\b800\fs20\fsp3\c{NAVY}\bord0\shad0{fade(300)}}}{lab}", 22)
+    top = sorted(ass.totals_final.values(), key=lambda d: (-d["coins"], d["first"]))[:3]
+    cwid = 330
+    slots = {1: (cx, 282, 394, 170), 2: (cx - 370, 322, 354, 140), 3: (cx + 370, 322, 354, 140)}   # střed x, y, výška, fotka
+    for rank, d in enumerate(top, 1):
+        x, y, h, sz = slots[rank]
+        s0 = start + 0.45 + 0.22 * (3 - rank)
+        medal_bg, medal_fg = MEDALS[rank]
+        glass(s0, x - cwid / 2, y, cwid, h, 26)
+        ass.shape(s0, end, x - cwid / 2 + 26, y + 8, rect(cwid - 52, 5), medal_bg, layer=22, extra=fade(300))   # pruh medaile
+        ay = y + 34
+        ass.shape(s0, end, x - sz / 2 - 6, ay - 6, rrect(sz + 12, sz + 12, (sz + 12) / 2), medal_bg, layer=22, extra=fade(250))
+        col = AVATAR_COLORS[sum(map(ord, d["key"])) % len(AVATAR_COLORS)]
+        ass.shape(s0, end, x - sz / 2, ay, rrect(sz, sz, sz / 2), col, layer=23, extra=fade(250))
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{ay + sz // 2})\b1\fs{round(sz * 0.42)}\c&HFFFFFF&{fade(250)}}}{initial(d['who'])}", 24)
+        photo = ass.avatars.get(d["key"])
+        if photo is not None:
+            ass.fx.avatar(s0, end - 0.3, x - sz // 2, ay, d["key"], photo, sz, z=3, pop=True)
+        if rank == 1 and ass.xmas:
+            try:
+                hw = round(sz * 0.7)
+                hat = xmas.santa_hat(hw)
+                ass.fx.image(s0 + 0.25, end - 0.3, x - xmas.HAT_DX * hw, ay + round(sz * 0.06) - xmas.HAT_DY * hw,
+                             ("xhat", hw), lambda: hat, z=4)
+            except Exception as ex:
+                print(f"Čepice Santy nejde ({type(ex).__name__}: {ex})")
+        bdg = 46                                          # odznak s pořadím vpravo dole u fotky
+        bx_, by_ = x + sz * 0.33, ay + sz * 0.80
+        ass.shape(s0 + 0.2, end, bx_ - bdg / 2, by_ - bdg / 2, rrect(bdg, bdg, bdg / 2), medal_bg, layer=25,
+                  extra=r"\bord3\3c&HFFFFFF&" + fade(250))
+        ass.add(s0 + 0.2, end, "Text", rf"{{\an5\pos({bx_:.0f},{by_:.0f})\fnInter\b800\fs26\c{medal_fg}\bord0\shad0{fade(250)}}}{rank}", 26)
+        ny = ay + sz + 44
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{ny})\fnInter\b700\fs32\c{NAVY}\bord0\shad0{fade(250)}}}{clean(d['who'], 18)}", 24)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{ny + 44})\fnInter\b800\fs34\c{NAVY}\bord0\shad0{fade(250)}}}"
+                                 rf"{num(d['coins'])} {{\b500\fs24\c{GREYT}}}{coins_word(d['coins'])}", 24)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x},{ny + 82})\fnInter\fs23\c{GREYT}\bord0\shad0{fade(250)}}}{kc(d['coins'])}", 24)
+    total = sum(d["coins"] for d in ass.totals_final.values())
+    donors = len(ass.totals_final)
+    tiles = [(num(total), coins_word(total) + f" · {kc(total)}"), (num(donors), cz(donors, "dárce", "dárci", "dárců"))]
+    if ass.new_ids:
+        nn = len(ass.new_ids)
+        tiles.append((num(nn), cz(nn, "nováček", "nováčci", "nováčků")))
+    w = sum(1 for b in ass.battle_results if b["won"] is True)
+    l = sum(1 for b in ass.battle_results if b["won"] is False)
+    if w or l:
+        tiles.append((f"{w} : {l}", "duely"))
+    tw, gap, ty, th = 260, 26, 740, 112
+    x0 = cx - (len(tiles) * tw + (len(tiles) - 1) * gap) // 2
+    for i, (val, lab) in enumerate(tiles):
+        s0 = start + 1.2 + 0.15 * i
+        x = x0 + i * (tw + gap)
+        glass(s0, x, ty, tw, th, 18)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x + tw // 2},{ty + 44})\fnInter\b800\fs42\c{NAVY}\bord0\shad0{fade(250)}}}{val}", 23)
+        ass.add(s0, end, "Text", rf"{{\an5\pos({x + tw // 2},{ty + 86})\fnInter\fs22\c{GREYT}\bord0\shad0{fade(250)}}}{lab}", 23)
+    rec = int(((ass.stats or {}).get("record") or {}).get("diamonds") or 0)
+    if rec and total > rec:
+        line = rf"{{\c&H6BD6FF&\b700}}Nový rekord vysílání!{{\b400\c&HF0E6DC&}} (dřív {num(rec)} {coins_word(rec)})"
+    elif rec:
+        line = f"Rekord vysílání zůstává {num(rec)} {coins_word(rec)}"
+    else:
+        line = ""
+    if line:
+        ass.add(start + 1.8, end, "Text", rf"{{\an5\pos({cx},{ty + th + 34})\fnInter\fs26\c&HF0E6DC&\bord0\shad1\4a&HA0&{fade(250)}}}{line}", 22)
+    site = clean(WATERMARK, 60)
+    if site:
+        ass.add(start + 2.2, end, "Text", rf"{{\an5\pos({cx},{ch - 150})\fnInter\fs28\c&HF0E6DC&\bord0\shad1\4a&HA0&{fade(300)}}}"
+                                          rf"Celý žebříček dárců: {{\b800\fs34\c&H6BD6FF&}}{site}", 22)
+    if ass.xmas:
+        try:
+            g = xmas.strip(cw, thick=22, sag=26, baubles=11, seed=31)
+            ass.fx.image(start + 0.5, end - 0.2, 0, -8, ("xout", 0), lambda: g, z=2)
+        except Exception as ex:
+            print(f"Vánoční závěr bez věnce ({type(ex).__name__}: {ex})")
+    if YT_NAME:
+        subscribe_anim(ass, start + 2.4, end, cx, ch - 82)
+
+
 def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     """Poslední díl (vždy tmavá karta, i u světlého vzhledu): za koncem videa OUTRO_LEN s závěrečná karta – top 3 vysílání s fotkami, souhrn, odkaz na web."""
     cw, ch = ass.geo.cw, ass.geo.ch
@@ -3370,6 +3697,9 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     for layer in (ass.xm_l, ass.xm_r, ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start + 0.5, start + 10 ** 6)])
+    if OUTRO_STYLE == "sklo":
+        build_outro_glass(ass, start, end)
+        return
     fade = lambda d: rf"\fad({d},400)"
     ass.shape(start, end + 1, 0, 0, rect(cw, ch), "&H120F0F&", "&H00&", layer=20, extra=r"\fad(500,0)")
     cx = cw // 2
@@ -4704,6 +5034,17 @@ def asset_input(path: Path, start: float, length: float) -> list[str]:
     return ["-stream_loop", "-1", *win, "-i", str(path)]
 
 
+def intro_mask(w: int, h: int, r: int) -> str:
+    """Maska se zaoblenými rohy (šedotónový PNG) pro rozmazané video pod skleněnou kartou úvodu."""
+    from PIL import Image, ImageDraw
+    import tempfile
+    im = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), radius=r * 2, fill=255)
+    p = Path(tempfile.gettempdir()) / f"overlay_intro_mask_{w}x{h}.png"
+    im.resize((w, h), Image.LANCZOS).save(p)
+    return str(p)
+
+
 def glass_bg(w: int, h: int, kind: str = "blobs") -> str:
     """Pozadí pro vzhled skla. blobs: světlé s měkkými pastelovými skvrnami; seda: šedé s jemnými světlejšími
     a tmavšími skvrnami a přechodem; seda-vzor: šedé s přechodem a jemným úhlopříčným vzorem."""
@@ -4775,7 +5116,36 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         parts.append(f"[o{i - 1}][c{i}]overlay=x={dest[0]}:y={dest[1]}:enable='{spans(lst)}'[o{i}]")
     layers = layers or []
     fd = ":fontsdir=fonts" if (Path(__file__).with_name("fonts")).is_dir() else ""
-    parts.append(f"[o{n}]ass=overlay.ass{fd}" + ("[out]" if not layers else "[t0]"))
+    def blur_chain(src: str, boxes: list, tag: str) -> str:
+        """Matné sklo: v daných oknech pod kartou rozmazaný obraz (čtvrtinové rozlišení, maska se zaoblenými rohy)."""
+        parts.append(f"{src}split={len(boxes) + 1}[{tag}m]" + "".join(f"[{tag}s{j}]" for j in range(len(boxes))))
+        cur = f"[{tag}m]"
+        for j, ib in enumerate(boxes):
+            bx_, by_, bw_, bh_, br_ = (round(v) for v in ib[:5])
+            b0, b1 = ib[5], ib[6]
+            mask = intro_mask(bw_, bh_, br_)
+            en_ = f"between(t,{b0:.2f},{b1:.2f})"
+            qw, qh = max(16, bw_ // 4 // 2 * 2), max(16, bh_ // 4 // 2 * 2)
+            parts.append(f"[{tag}s{j}]crop={bw_}:{bh_}:{bx_}:{by_},scale={qw}:{qh},boxblur=8:2:enable='{en_}',"
+                         f"scale={bw_}:{bh_},format=yuva420p[{tag}c{j}]")
+            parts.append(f"movie='{mask}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=gray[{tag}k{j}]")
+            parts.append(f"[{tag}c{j}][{tag}k{j}]alphamerge,fade=in:st={b0:.2f}:d=0.45:alpha=1,"
+                         f"fade=out:st={b1 - 0.55:.2f}:d=0.55:alpha=1[{tag}b{j}]")
+            parts.append(f"{cur}[{tag}b{j}]overlay=x={bx_}:y={by_}:shortest=1:enable='{en_}'[{tag}o{j}]")
+            cur = f"[{tag}o{j}]"
+        return cur
+
+    blurs = getattr(geo, "blurs", None) or []
+    pre = [b for b in blurs if not (len(b) > 7 and b[7])]   # pod titulky (úvod)
+    post = [b for b in blurs if len(b) > 7 and b[7]]        # přes titulky (závěr: rozmazané i panely), pak outro.ass
+    base = blur_chain(f"[o{n}]", pre, "ib") if pre else f"[o{n}]"
+    tail = "[out]" if not layers else "[t0]"
+    if post:
+        parts.append(f"{base}ass=overlay.ass{fd}[ass0]")
+        pb = blur_chain("[ass0]", post, "pb")
+        parts.append(f"{pb}ass=outro.ass{fd}" + tail)
+    else:
+        parts.append(f"{base}ass=overlay.ass{fd}" + tail)
     for j, L in enumerate(layers):
         src = f"[{L['idx']}:v]"
         if L.get("alpha"):                               # MP4 s barvou a maskou vedle sebe (animace darů TikToku)
@@ -4955,6 +5325,9 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
+        if getattr(ass, "post_lines", None):            # 10. 12.: závěr jako sklo – vlastní titulky nad rozmazáním
+            (Path(tmp) / "outro.ass").write_text(
+                ass.header + "\n".join(l for _, l in sorted(ass.post_lines, key=lambda x: x[0])) + "\n", encoding="utf-8")
         if a.ass_only:
             target = out.with_suffix(".ass")
             shutil.copyfile(ass_file, target)
