@@ -1596,7 +1596,7 @@ def sys_strings(e: dict) -> list[str]:
 
 def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = None) -> list[dict]:
     """Události TikToku, které se v panelu komentářů ukážou jako zvýrazněný řádek: efekt/filtr, pauza,
-    boost karty v duelu, Spark Box. Opakování stejné události do 2 min se vynechá."""
+    připnutý komentář, Galerie darů, příchod top dárce. Opakování stejné události do 2 min se vynechá."""
     out: list[dict] = []
     seen: dict[str, float] = {}
     host = "Adél"
@@ -1656,9 +1656,8 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
                 i = strs.index(key)
                 who = next((x for x in strs[i + 1:] if not x.startswith(("http", "pm_", "#")) and len(x) <= 40), "")
                 who = re.sub(r"\s*\(.*$", "", who).strip() or "Někdo"
-                add(t, "🃏", f"{who} použil(a) {card}", f"card:{key}:{who}")
-            elif any("gotPowerUps" in x for x in strs):
-                add(t, "⚡", "Podporovatelé získali boost karty", "powerups")
+                # 10. 12.: boost karty (kdo použil / podporovatelé získali) se v chatu neukazují – Jakub nechce
+                pass
         elif m == "WebcastRoomPinMessage":               # připnutý komentář (rozložená pole od sběrače)
             d = e.get("data") or {}
             chat = d.get("chatMessage") or d.get("chat_message") or {}
@@ -1673,8 +1672,7 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
                      and "{" not in x and len(x) <= 40 and not re.fullmatch(r"[\W\d_]*", x)]
             who = names[0] if names else "Někdo"
             add(t, "✨", f"{who} rozsvítil(a) dar v Galerii darů", "gallery:" + who)
-        elif m == "WebcastEnvelopeMessage" and any("Spark Box" in x or "envelope" in x.lower() for x in strs):
-            add(t, "🎁", "TikTok poslal Spark Box", "spark")
+        # Spark Box (TikTok sám rozdá v duelu krabičku s bonusy) se neukazuje – Jakub 10. 12.: divákům nic neříká
     return out
 
 
@@ -2008,7 +2006,6 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
     f.draw(im, 7, round(h / 2 + f.ascent * 0.36), text, fg + (255,))
     return im
 
-
 def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, top: int, bottom: int,
                         off: list[tuple[float, float]], seg_start) -> None:
     """Panel komentářů jako obrázky (vrstva ass.cm): přezdívky a text s emoji a ozdobnými písmy jako na TikToku,
@@ -2046,10 +2043,14 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     gift_card = GIFT_NOTE == "card" and THEME == "light"   # 10. 12.: zlaté oznámení daru jako vystouplá kartička
     f_gn_b, f_gn_r, f_gn_s = rich_font(22, True), rich_font(22), rich_font(18, True)
+    f_ev = rich_font(21, True)
 
     def row(c: dict) -> dict:
         if gift_card and c.get("type") == "notice" and c.get("hl") == "gold" and c.get("who"):
             return {"c": c, "notice": True, "gcard": True, "h": 74}
+        if gift_card and c.get("type") == "notice" and not c.get("hl"):   # ostatní události: fialová kartička
+            lines = f_ev.wrap(c["text"], pw - 28 - 12 - 40 - 12 - 14, 2)
+            return {"c": c, "notice": True, "ecard": True, "lines": lines, "h": 30 + 26 * len(lines) + 12}
         if c.get("type") == "notice":
             lines = f_note.wrap(f"{c['icon']} {c['text']}", pw - 64, 2)
             return {"c": c, "notice": True, "lines": lines, "h": 16 + round(24 * 1.15) * len(lines) + 4}
@@ -2071,6 +2072,34 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     def render(r: dict, gone: bool = False):
         im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
+        if r.get("ecard"):                               # událost (efekt, pauza, karta, příchod…): fialová kartička
+            from PIL import ImageDraw, ImageFilter
+            c, S, h = r["c"], 2, r["h"]
+            x0_, x1_, y0_, y1_ = 14, pw - 14, 3, h - 9
+            big = Image.new("RGBA", (pw * S, h * S), (0, 0, 0, 0))
+            shd = Image.new("L", big.size, 0)
+            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 6) * S, (x1_ - 4) * S, (y1_ + 3) * S),
+                                                  radius=15 * S, fill=70)
+            big.paste((60, 30, 110, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(3 * S)))
+            ImageDraw.Draw(big).rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S,
+                                                  fill=(201, 186, 243, 255))   # spodní hrana
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 3) * S, (248, 245, 255), (236, 229, 255))
+            m = Image.new("L", face.size, 0)
+            ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
+            big.paste(face, (x0_ * S, y0_ * S), m)
+            hl = Image.new("RGBA", big.size, (0, 0, 0, 0))
+            ImageDraw.Draw(hl).rounded_rectangle(((x0_ + 1) * S, (y0_ + 1) * S, (x1_ - 1) * S, (y0_ + 14) * S),
+                                                 radius=14 * S, fill=(255, 255, 255, 90))
+            big.alpha_composite(hl)
+            im.alpha_composite(big.resize((pw, h), Image.LANCZOS))
+            ic_y = y0_ + (y1_ - y0_ - 3) / 2
+            rich_font(30).draw(im, x0_ + 14, ic_y + 11, c["icon"], (0, 0, 0, 255))
+            tx_ = x0_ + 14 + 40 + 10
+            y_ = y0_ + (y1_ - y0_ - 3 - 26 * len(r["lines"])) / 2 + 20
+            for line in r["lines"]:
+                f_ev.draw(im, tx_, y_, line, (107, 47, 176, 255))
+                y_ += 26
+            return im
         if r.get("gcard"):                               # dar s animací: zlatá vystouplá kartička (ikona + 2 řádky)
             from PIL import ImageDraw, ImageFilter
             c = r["c"]

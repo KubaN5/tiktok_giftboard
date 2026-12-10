@@ -594,3 +594,5 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 ## Zlaté oznámení daru v komentářích (10. 12. 2026, Jakub – 6. krok)
 - Dar s originální animací TikToku / obličejový dar se v chatu ukáže jako vystouplá zlatá kartička (`OVERLAY_GIFT_NOTE=card`, výchozí): přechod #FFF6CF → #FFE28A, spodní hrana, lesk, stín; vlevo obrázek dárku (jinak 🎁), řádek 1 „**jméno** poslal(a) **dárek ×N**“, řádek 2 „N coinů ≈ Kč“. Dlouhé názvy se zkracují (nejdřív dárek, pak jméno).
 - `classic` = původní zlatý pruh s textem.
+- 10. 12.: ostatní události v chatu (efekt, pauza, připnutý komentář, Galerie darů, příchod top dárce) jako fialové vystouplé kartičky (velká ikona + text), řídí se stejnou proměnnou `OVERLAY_GIFT_NOTE` (`classic` = staré růžové pruhy).
+- 10. 12.: v chatu se už **neukazuje** Spark Box ani boost karty (kdo použil kartu / podporovatelé získali karty) – Jakub nechce.
