@@ -4970,7 +4970,7 @@ def build_short_caption(ass: Ass, title: str, end: float) -> None:
         glass(0, cx - pw_ / 2, py_, pw_, fs + 34, (fs + 34) / 2)
         ass.add(0, end + 1, "Text", rf"{{\an5\pos({cx},{py_ + (fs + 34) / 2:.0f})\fnInter\b800\fs{fs}\c{NAVY}"
                                     rf"\bord0\shad0}}{t}", 13)
-    s0 = 0.3                                             # 10. 12. (Jakub): odkaz na celý záznam po celou dobu klipu
+    s0 = max(end - 3.5, 0.5)                             # až na konci – během klipu by překážel animaci dárku
     ey = ch - 462                                        # nad názvem a popisem videa v aplikaci (ten začíná ~1600)
     site = clean(WATERMARK, 60)
     ew = max(inter_w("Celý záznam na YouTube", 38, "Inter-ExtraBold.otf"),
