@@ -1325,9 +1325,18 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
     if PANEL_3D and THEME == "light":                    # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
-        ass.shape(0, until, px + 6, py + 16, rrect(pw - 12, ph - 6, 16), PANEL_SHADOW, "&H98&", layer=0,
-                  extra=r"\blur18")
-        ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0)   # 10. 12.: užší hrana (dřív 6 px)
+        # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
+        # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
+        # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
+        M, R = 60, 16
+        for c in ((px - M, py - M, px + pw + M, py + R),            # nahoře (+ horní rohy)
+                  (px - M, py + R, px + R, py + ph - R),            # vlevo
+                  (px + pw - R, py + R, px + pw + M, py + ph - R),  # vpravo
+                  (px - M, py + ph - R, px + pw + M, py + ph + M)):  # dole (+ spodní rohy)
+            ass.shape(0, until, px + 6, py + 16, rrect(pw - 12, ph - 6, 16), PANEL_SHADOW, "&H98&", layer=0,
+                      extra=rf"\blur18\clip({c[0]},{c[1]},{c[2]},{c[3]})")
+        ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0,   # 10. 12.: užší hrana (dřív 6 px)
+                  extra=rf"\clip({px},{py + ph - R},{px + pw},{py + ph + 3})")
     ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
     ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
