@@ -89,7 +89,10 @@ jobs:
       - name: Verze obrazu runneru
         id: img
         if: steps.cfg.outputs.skip != '1'
-        run: echo "ver=${ImageOS:-ubuntu}-${ImageVersion:-0}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "ver=${ImageOS:-ubuntu}-${ImageVersion:-0}" >> "$GITHUB_OUTPUT"
+          # 10. 12.: jaký procesor runner dostal – render byl jednou o 50 % pomalejší bez změny kódu, kterou by šlo změřit
+          echo "CPU: $(lscpu | sed -n 's/^Model name: *//p' | head -1) | jader: $(nproc)"
 
       - name: Cache balíčků (apt)
         id: aptcache
