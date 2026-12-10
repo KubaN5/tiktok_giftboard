@@ -1273,6 +1273,15 @@ def initial(name: str) -> str:
     return next((ch for ch in name if ch.isalnum()), "?").upper()
 
 
+def _vgrad(w: int, h: int, top: tuple, bottom: tuple):
+    """Svislý přechod barev (Pillow RGBA)."""
+    from PIL import Image
+    col = Image.new("RGBA", (1, 2))
+    col.putpixel((0, 0), top + (255,))
+    col.putpixel((0, 1), bottom + (255,))
+    return col.resize((w, h), Image.BILINEAR)
+
+
 def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
@@ -1592,11 +1601,11 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
     seen: dict[str, float] = {}
     host = "Adél"
 
-    def add(t: float, icon: str, text: str, key: str, hl: str = "") -> None:
+    def add(t: float, icon: str, text: str, key: str, hl: str = "", **kw) -> None:
         if t - seen.get(key, -1e9) < 120:
             return
         seen[key] = t
-        out.append({"t": t, "type": "notice", "icon": icon, "text": text, **({"hl": hl} if hl else {})})
+        out.append({"t": t, "type": "notice", "icon": icon, "text": text, **({"hl": hl} if hl else {}), **kw})
 
     for e in events:
         # 3. 12.: dar s originální animací TikToku → místo oznámení uprostřed zlatý řádek v chatu (kdo poslal)
@@ -1607,7 +1616,8 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
             cnt = max(int(e.get("count") or 1), 1)
             total = cnt * int(e.get("unit") or 0)
             add(e["t"], "🎁", f"{who} poslal(a) {e.get('gift') or 'dar'}{' ×' + str(cnt) if cnt > 1 else ''}"
-                              f" · {num(total)} {coins_word(total)} {kc(total)}", f"anim:{e['t']}", hl="gold")
+                              f" · {num(total)} {coins_word(total)} {kc(total)}", f"anim:{e['t']}", hl="gold",
+                who=who, gift=e.get("gift") or "dar", cnt=cnt, total=total, gift_id=str(e.get("gift_id") or ""))
             out[-1]["t"] = e["t"] - COMMENT_LAG + ANIM_LAG + 0.3     # řádek naskočí s animací (komentáře mají vlastní zpoždění)
             continue
         if e.get("type") == "join" and ass is not None:  # příchod dárce: jen celkové top 10 (top 3 s titulem)
@@ -2034,7 +2044,12 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     gold_fg = (146, 92, 0, 255) if THEME == "light" else (255, 214, 64, 255)
     gold_edge = (232, 178, 36, 255)
 
+    gift_card = GIFT_NOTE == "card" and THEME == "light"   # 10. 12.: zlaté oznámení daru jako vystouplá kartička
+    f_gn_b, f_gn_r, f_gn_s = rich_font(22, True), rich_font(22), rich_font(18, True)
+
     def row(c: dict) -> dict:
+        if gift_card and c.get("type") == "notice" and c.get("hl") == "gold" and c.get("who"):
+            return {"c": c, "notice": True, "gcard": True, "h": 74}
         if c.get("type") == "notice":
             lines = f_note.wrap(f"{c['icon']} {c['text']}", pw - 64, 2)
             return {"c": c, "notice": True, "lines": lines, "h": 16 + round(24 * 1.15) * len(lines) + 4}
@@ -2056,6 +2071,50 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     def render(r: dict, gone: bool = False):
         im = Image.new("RGBA", (pw, r["h"]), (0, 0, 0, 0))
+        if r.get("gcard"):                               # dar s animací: zlatá vystouplá kartička (ikona + 2 řádky)
+            from PIL import ImageDraw, ImageFilter
+            c = r["c"]
+            S, h = 2, r["h"]
+            x0_, x1_, y0_, y1_ = 14, pw - 14, 3, h - 9
+            big = Image.new("RGBA", (pw * S, h * S), (0, 0, 0, 0))
+            shd = Image.new("L", big.size, 0)
+            ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 6) * S, (x1_ - 4) * S, (y1_ + 3) * S), radius=15 * S,
+                                                  fill=80)
+            big.paste((120, 88, 10, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(3 * S)))
+            dr = ImageDraw.Draw(big)
+            dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=(226, 185, 58, 255))  # hrana
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 3) * S, (255, 246, 207), (255, 226, 138))
+            m = Image.new("L", face.size, 0)
+            ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
+            big.paste(face, (x0_ * S, y0_ * S), m)
+            hl = Image.new("RGBA", big.size, (0, 0, 0, 0))   # jemný lesk na horní hraně
+            ImageDraw.Draw(hl).rounded_rectangle(((x0_ + 1) * S, (y0_ + 1) * S, (x1_ - 1) * S, (y0_ + 16) * S),
+                                                 radius=14 * S, fill=(255, 255, 255, 70))
+            big.alpha_composite(hl)
+            im.alpha_composite(big.resize((pw, h), Image.LANCZOS))
+            isz, ix = 44, x0_ + 12                       # obrázek daru (jinak 🎁)
+            iy = y0_ + (y1_ - y0_ - 3 - isz) // 2
+            gimg = getattr(ass, "gift_imgs", {}).get(c.get("gift_id") or "")
+            if gimg is not None:
+                im.alpha_composite(fit_image(gimg, isz), (ix, iy))
+            else:
+                rich_font(34).draw(im, ix + 2, iy + isz * 0.8, "🎁", (0, 0, 0, 255))
+            tx_, tmax = ix + isz + 12, x1_ - 12
+            col, col2 = (94, 65, 0, 255), (122, 88, 10, 255)
+            gift_txt = c["gift"] + (f" ×{c['cnt']}" if c.get("cnt", 1) > 1 else "")
+            who_ = c["who"]
+            mid = " poslal(a) "
+            room = tmax - tx_ - f_gn_r.width(mid)
+            while f_gn_b.width(who_) + f_gn_b.width(gift_txt) > room and len(gift_txt) > 6:   # nejdřív zkrátit dar
+                gift_txt = gift_txt[:-2].rstrip() + "…"
+            while f_gn_b.width(who_) + f_gn_b.width(gift_txt) > room and len(who_) > 4:
+                who_ = who_[:-2].rstrip() + "…"
+            b1 = y0_ + 27
+            x_ = tx_ + f_gn_b.draw(im, tx_, b1, who_, col)
+            x_ += f_gn_r.draw(im, x_, b1, mid, col)
+            f_gn_b.draw(im, x_, b1, gift_txt, col)
+            f_gn_s.draw(im, tx_, b1 + 24, f"{num(c['total'])} {coins_word(c['total'])} {kc(c['total'])}", col2)
+            return im
         if r.get("notice"):                              # událost TikToku: zvýrazněný pruh přes šířku panelu
             from PIL import ImageDraw
             big = Image.new("RGBA", (pw * 2, r["h"] * 2), (0, 0, 0, 0))
@@ -2274,6 +2333,7 @@ SCORE_STYLE = os.getenv("OVERLAY_SCORE_STYLE", "card").strip().lower()   # 9. 12
 C_WIN, C_LOSS, C_DRAW = "&H5EC522&", "&H4444EF&", "&HAFA59C&"   # #22C55E, #EF4444, #9CA5AF
 
 
+GIFT_NOTE = os.getenv("OVERLAY_GIFT_NOTE", "card").strip().lower()   # zlaté oznámení daru v chatu (Jakub 10. 12.: card): classic / card
 SCORE_FN = r"\fnInter"                                   # písmo bloku „card“ (collector/fonts, OFL)
 
 
