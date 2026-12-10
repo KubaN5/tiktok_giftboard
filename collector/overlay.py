@@ -1648,7 +1648,7 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
     připnutý komentář, Galerie darů, příchod top dárce. Opakování stejné události do 2 min se vynechá."""
     out: list[dict] = []
     seen: dict[str, float] = {}
-    host = "Adél"
+    host = "Adéla"                                       # 10. 12.: Jakub chce „Adéla“, ne „Adél“
 
     def add(t: float, icon: str, text: str, key: str, hl: str = "", **kw) -> None:
         if t - seen.get(key, -1e9) < 120:
