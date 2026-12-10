@@ -133,6 +133,7 @@ HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower() 
 # 10. 12. (Jakub): nižší hlavičky panelů – výška v px (dřív 64); obsah pod nimi se posune o rozdíl nahoru
 HEAD_H = int(os.getenv("OVERLAY_HEAD_H", "56"))
 HEAD_D = 64 - HEAD_H
+HEAD_FS = int(os.getenv("OVERLAY_HEAD_FS", str(int(28 * HEAD_H / 64 + 0.5))))   # písmo nadpisu poměrně k výšce (64 px → 28)
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
 HEAD_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
 
@@ -1354,7 +1355,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
         t_col, line_col, line_h = hc["title"], hc["strong"], 3
     emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None else ""   # 3D: jemný světlý „ražený“ okraj písma
-    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs28\c{t_col}{emb}}}{title}", 2)
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c{t_col}{emb}}}{title}", 2)
     if line_col is not None:
         ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
 
@@ -2091,7 +2092,7 @@ def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
                   extra=rf"{fade}\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
     ass.shape(t0, t1, x + 10, y + 1, rect(w - 20, 1), "&HFFFFFF&", "&H70&", layer=3, extra=fade)
     ass.shape(t0, t1, x, y + h, rect(w, 2), "&H2C2CA8&", layer=3, extra=fade)                   # tmavší hrana
-    ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs28\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
+    ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
                             rf"{fade}}}{title}", 4)
 
 
