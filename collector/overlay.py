@@ -2979,11 +2979,16 @@ def build_title_card(ass: Ass, m: dict, start: float, end: float) -> None:
                 L + 5)
 
 
+ANIM_QUEUE = os.getenv("OVERLAY_ANIM_QUEUE", "1").strip().lower() not in ("0", "off", "no")
+ANIM_GAP = 0.3                                             # s – pauza mezi dvěma animacemi darů ve frontě
+
+
 def build_center(ass: Ass, video_end: float) -> None:
     """Oznámení uprostřed videa: velký dar (fotka dárce + obrázek daru), nový RICO / PONGO / CHARLEY, nový rekord.
     Nepřekrývají se – co se nevejde, počká (tituly a rekord až 30 s, dary 10 s)."""
     u = ass.u
     order = {"gift": 0, "title": 1, "record": 2}           # dar napřed, titul (který způsobil) až po něm
+    anim_free = -1e9                                       # kdy skončí právě hrající animace daru (fronta)
     for m in sorted(ass.moments, key=lambda m: (round(m["t"], 1), order[m["kind"]])):
         anim = ass.anims.get(str(m.get("gift_id") or "")) if m["kind"] == "gift" else None
         # 4. 12.: při vypnutých komentářích zlatý řádek v chatu není vidět → kdo poslal a za kolik ukáže oznámení
@@ -2997,8 +3002,11 @@ def build_center(ass: Ass, video_end: float) -> None:
             continue
         if anim is not None:                             # 3. 12.: originální animace TikToku v Adélině okně, bez
             s0 = m["t"]                                  # oznámení uprostřed (kdo poslal = zlatý řádek v chatu)
+            if ANIM_QUEUE:                               # 10. 12.: jako TikTok – animace jdou po sobě, ne přes sebe
+                s0 = max(s0, anim_free + ANIM_GAP)
             if s0 > video_end:
                 continue
+            anim_free = s0 + anim["dur"]
             x, y, dw, dh, vis = anim_place(ass, s0, anim["cfg"])
             ass.anim_spans.append((anim["mp4"], {**anim["cfg"], "vis": vis}, s0, s0 + anim["dur"], x, y, dw, dh))
             ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
