@@ -2055,7 +2055,8 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
     f.draw(im, 7, round(h / 2 + f.ascent * 0.36), text, fg + (255,))
     return im
 
-DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()   # smazané/ztlumené: header (červená hlavička) / bar
+DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
+DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
 
 
 def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
@@ -2333,6 +2334,27 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         else:
             dels.append((c["del"], j))
     dels = sorted(dels + [(comments[j]["del"], j) for j in last_of.values()])
+    # 10. 12.: stejný text od více lidí (řetězovka „kopírujte“) → jeden řádek: „a, b a N další“ + text ×N
+    merged: dict[int, dict] = {}
+    if DEL_MERGE:
+        groups: dict[str, list[int]] = {}
+        for _, j in dels:
+            key = re.sub(r"\W+", "", "".join(ch for ch in unicodedata.normalize("NFKD", (comments[j].get("text") or "").lower())
+                                              if not unicodedata.combining(ch)))   # bez diakritiky: kopirujte = kopírujte
+            if len(key) >= 3:
+                groups.setdefault(key, []).append(j)
+        drop = set()
+        for js in groups.values():
+            if len(js) < 2:
+                continue
+            js = sorted(js, key=lambda q: comments[q]["t"])
+            names = [rows[q]["who"] for q in js]
+            who = ", ".join(names[:2]) + (f" a {len(names) - 2} další" if len(names) > 2 else "")
+            c2 = {**comments[js[0]], "nick": who, "text": f"{(comments[js[0]].get('text') or '').strip()}  ×{len(js)}"}
+            merged[js[0]] = row(c2)
+            drop.update(js[1:])
+        dels = [(td, j) for td, j in dels if j not in drop]
+    rw = lambda q: merged.get(q) or rows[q]                # řádek pro přehled (sloučený nebo původní)
     ass.muted = [{"who": rows[j]["who"], "text": (comments[j].get("text") or "").strip(), "t": comments[j]["t"],
                   "img": photos.get(rows[j]["uid"]) if rows[j].get("uid") else None}
                  for j in sorted(last_of.values(), key=lambda q: comments[q]["t"])]   # karta na miniatuře
@@ -2344,9 +2366,9 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         while True:
             used, fit = 0, []
             for jj in sorted(pending, key=lambda q: comments[q]["t"]):
-                if used + rows[jj]["h"] + gap > room:
+                if used + rw(jj)["h"] + gap > room:
                     break
-                used += rows[jj]["h"] + gap
+                used += rw(jj)["h"] + gap
                 fit.append(jj)
             full = len(fit) < len(pending) or used + 60 > room       # obrazovka plná (další by se nevešel)
             if not (full and fit):
@@ -2384,8 +2406,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                     ass.cm.image(a0, a1, px, top, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
                 yy = head_h + gap
                 for jj in fit:
-                    r = rows[jj]
-                    ass.cm.image(a0, a1, px, top + yy, ("cm", jj, al, True),
+                    r = rw(jj)
+                    ass.cm.image(a0, a1, px, top + yy, ("cmd" if jj in merged else "cm", jj, al, True),
                                  lambda r=r, al=al: _faded(render_cached(r, True), al))
                     yy += r["h"] + gap
         print(f"Ztlumeno / smazáno: {len(dels)} komentářů (od ztlumených jen poslední), přepnutí panelu {len(windows)}× "
