@@ -159,7 +159,7 @@ def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: f
                   extra=rf"\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
     ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", "&H60&",
               layer=layer)                                # lesk
-    ass.shape(t0, t1, x, y + h + 2, rect(w, 7), PANEL_SHADOW, "&HE4&", layer=layer, extra=r"\blur4")   # stín pod
+    ass.shape(t0, t1, x, y + h + 2, rect(w, 3), PANEL_SHADOW, "&HEC&", layer=layer, extra=r"\blur2")   # jemný stín pod
     ass.shape(t0, t1, x, y + h, rect(w, 2), _ass_col(_mix(soft, (90, 70, 20) if key == "board" else (30, 60, 140), 0.18)),
               layer=layer + 1)                            # spodní hrana
 
@@ -1325,7 +1325,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     if PANEL_3D and THEME == "light":                    # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         ass.shape(0, until, px + 6, py + 16, rrect(pw - 12, ph - 6, 16), PANEL_SHADOW, "&H98&", layer=0,
                   extra=r"\blur18")
-        ass.shape(0, until, px, py + 6, rrect(pw, ph, 16), PANEL_EDGE, layer=0)
+        ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0)   # 10. 12.: užší hrana (dřív 6 px)
     ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
     ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
