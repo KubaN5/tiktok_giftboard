@@ -130,6 +130,9 @@ HEAD_PALETTES = {
 FOOTER = os.getenv("OVERLAY_FOOTER", "line").strip().lower()   # adresa webu dole v žebříčku (Jakub 10. 12.: line): classic / line / strip
 SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "lines").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: lines – bez podbarvení): classic / lines / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
+# 10. 12. (Jakub): nižší hlavičky panelů – výška v px (dřív 64); obsah pod nimi se posune o rozdíl nahoru
+HEAD_H = int(os.getenv("OVERLAY_HEAD_H", "56"))
+HEAD_D = 64 - HEAD_H
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
 HEAD_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
 
@@ -1342,18 +1345,18 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
-        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, 64, "board" if box == ass.geo.board else "panel", True)
+        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
         t_col, line_col = hc["title"], None
     elif hc and HEAD_TINT == "pastel":                   # podbarvená hlavička (zaoblená jen nahoře)
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, 40, 14), hc["fill"], layer=0)
-        ass.shape(0, until, px + 2, py + 22, rect(pw - 4, 44), hc["fill"], layer=0)
+        ass.shape(0, until, px + 2, py + 22, rect(pw - 4, HEAD_H - 20), hc["fill"], layer=0)
         t_col, line_col = hc["title"], hc["soft"]
     elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
         t_col, line_col, line_h = hc["title"], hc["strong"], 3
     emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None else ""   # 3D: jemný světlý „ražený“ okraj písma
-    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{t_col}{emb}}}{title}", 2)
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs28\c{t_col}{emb}}}{title}", 2)
     if line_col is not None:
-        ass.shape(0, until, px + 2, py + 66, rect(pw - 4, line_h), line_col, layer=1)
+        ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
 
 
 def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,
@@ -1405,7 +1408,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     px, py, pw, ph = ass.geo.board
     forever = video_end + 60
     draw_panel(ass, ass.geo.board, "Top dárci vysílání", forever)
-    top = py + 76
+    top = py + 76 - HEAD_D
     before: dict[str, dict] = {}                        # celkem před vysíláním (z databáze)
     for r in alltime or []:
         key = str(r.get("user_id") or "")
@@ -1856,7 +1859,7 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     px, py, pw, ph = ass.geo.panel
     forever = video_end + 60
     draw_panel(ass, ass.geo.panel, "Komentáře", forever)
-    top, bottom = py + 70 + header, py + ph - 16         # oblast seznamu (header = místo pro lištu k rekordu)
+    top, bottom = py + 70 - HEAD_D + header, py + ph - 16         # oblast seznamu (header = místo pro lištu k rekordu)
     clip = rf"\clip({px},{top},{px + pw},{py + ph - 4})"
 
     off = off or []
@@ -2078,7 +2081,7 @@ DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "of
 def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
     """10. 12.: hlavička panelu komentářů na chvíli zčervená (stejný tvar a 3D jako modrá) s popisem, pak se vrátí."""
     px, py, pw, _ = ass.geo.panel
-    x, y, w, h = px + 2, py + 2, pw - 4, 64
+    x, y, w, h = px + 2, py + 2, pw - 4, HEAD_H
     top, bot = (246, 104, 112), (224, 58, 74)
     fade = r"\fad(220,260)"
     n = 12
@@ -2088,7 +2091,7 @@ def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
                   extra=rf"{fade}\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
     ass.shape(t0, t1, x + 10, y + 1, rect(w - 20, 1), "&HFFFFFF&", "&H70&", layer=3, extra=fade)
     ass.shape(t0, t1, x, y + h, rect(w, 2), "&H2C2CA8&", layer=3, extra=fade)                   # tmavší hrana
-    ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
+    ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs28\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
                             rf"{fade}}}{title}", 4)
 
 
@@ -2572,7 +2575,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     forever = vt(video_end) + OUTRO_LEN + 60
     rec = (ass.stats.get("record") or {}) if ass.stats else {}
     record = int(rec.get("diamonds") or 0)
-    y0 = py + 70
+    y0 = py + 70 - HEAD_D
     card = SCORE_STYLE == "card"
     x0, x1 = (px + 30, px + pw - 30) if card else (px + 24, px + pw - 24)
     bar_y, bar_h, bar_w = y0 + 58, 10, x1 - x0         # níž pod součtem – ikonky nad osou nesmí sahat k textu
@@ -3277,7 +3280,7 @@ def build_xmas_decor(ass: Ass, until: float) -> None:
         bx, by, bw, bh = geo.board
         ass.xm_l.image(-1, until, bx - margin, by - margin, ("xfr", 0),
                        lambda: xmas.panel_frame(geo.board, margin, seed=7), z=1)
-        board_caps = [by + 68] + ass.board_lines
+        board_caps = [by + 68 - HEAD_D] + ass.board_lines
         for y in board_caps:                             # sněhové čepice zvlášť (pod kartou duelu se schovají)
             c = xmas.Canvas(bw - 8, 30, seed=5 + y)
             c.snow_cap(0, bw - 8, 18, 8)
@@ -3289,7 +3292,7 @@ def build_xmas_decor(ass: Ass, until: float) -> None:
         c = xmas.Canvas(pw - 8, 30, seed=9)
         c.snow_cap(0, pw - 8, 18, 8)
         cap_r = c.image(shadow=0.25)
-        ass.xm_r.image(-1, until, px + 4, py + 68 - 18, ("xcapr", 0), lambda: cap_r, z=2)
+        ass.xm_r.image(-1, until, px + 4, py + 68 - HEAD_D - 18, ("xcapr", 0), lambda: cap_r, z=2)
         if ass.bar_rect:                                 # lízátko: bílé šikmé pruhy přes celou osu (na šedé skoro
             x0, y0, w, h = ass.bar_rect                  # nevidět, na červené výplni červeno-bílé); ikonky nad tím
             from PIL import Image, ImageDraw
@@ -3982,7 +3985,7 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
 # TikTok je kreslí jen v aplikaci (ve zprávách ani na webu nejsou – ověřeno 9. 12.), proto vlastní verze ve stejném
 # duchu: začátek = růžové a tyrkysové paprsky, dva rozzlobení smajlíci s rukavicemi do sebe narazí, záblesk;
 # konec = velké WIN / LOSE / DRAW (Anton) a pod ním smajlík. Emoji z barevného písma (Noto Color Emoji / Segoe).
-DUEL_BAR_H = float(os.getenv("OVERLAY_DUEL_BAR_H", "26"))   # výška pruhu se skóre v px webu TikToku (lišta 765 px); web 20, aplikace ~30, Jakub 9. 12.: 26
+DUEL_BAR_H = float(os.getenv("OVERLAY_DUEL_BAR_H", "23"))   # výška pruhu se skóre v px webu TikToku (lišta 765 px); web 20, aplikace ~30, Jakub 9. 12.: 26, 10. 12.: 23
 DUEL_PINK, DUEL_TEAL = "&H693AFF&", "&HCED300&"            # #FF3A69 / #00D3CE – jako rukavice v odpočtu
 DUEL_INTRO, DUEL_OUTRO = 2.0, 3.0                          # s
 DUEL_FPS = 25                                              # snímků za s u pohybu smajlíků (obrázková vrstva)
