@@ -127,6 +127,42 @@ HEAD_PALETTES = {
 FOOTER = os.getenv("OVERLAY_FOOTER", "line").strip().lower()   # adresa webu dole v žebříčku (Jakub 10. 12.: line): classic / line / strip
 SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "band").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: band): classic / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
+HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
+HEAD_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
+
+
+def _hex_rgb(h: str) -> tuple:
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _mix(a: tuple, b: tuple, k: float) -> tuple:
+    return tuple(round(x + (y - x) * k) for x, y in zip(a, b))
+
+
+def _ass_col(rgb: tuple) -> str:
+    return "&H%02X%02X%02X&" % (rgb[2], rgb[1], rgb[0])
+
+
+def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: float, key: str, rounded: bool,
+            layer: int = 0) -> None:
+    """Decentně vystouplá podbarvená plocha (hlavička / pruh): svislý přechod od světlejšího nahoře k sytějšímu dole
+    (vodorovné pruhy s \\clip), tenký lesk nahoře, tmavší spodní hrana a měkký stín pod ní."""
+    fill, _, soft, _ = (_hex_rgb(c) for c in HEAD_RAW[key])
+    top, bot = _mix(fill, (255, 255, 255), 0.75), _mix(fill, soft, 0.38)
+    n = 12
+    shape = rrect(w, h + 20, 14) if rounded else rect(w, h)
+    for i in range(n):
+        ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
+        ass.shape(t0, t1, x, y, shape, _ass_col(_mix(top, bot, i / (n - 1))), layer=layer,
+                  extra=rf"\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
+    ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", "&H60&",
+              layer=layer)                                # lesk
+    ass.shape(t0, t1, x, y + h + 2, rect(w, 7), PANEL_SHADOW, "&HE4&", layer=layer, extra=r"\blur4")   # stín pod
+    ass.shape(t0, t1, x, y + h, rect(w, 2), _ass_col(_mix(soft, (90, 70, 20) if key == "board" else (30, 60, 140), 0.18)),
+              layer=layer + 1)                            # spodní hrana
+
+
 HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v)))
                for k, v in HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"]).items()}
 
@@ -1293,14 +1329,19 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
-    if hc and HEAD_TINT == "pastel":                     # podbarvená hlavička (zaoblená jen nahoře)
+    if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
+        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, 64, "board" if box == ass.geo.board else "panel", True)
+        t_col, line_col = hc["title"], None
+    elif hc and HEAD_TINT == "pastel":                   # podbarvená hlavička (zaoblená jen nahoře)
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, 40, 14), hc["fill"], layer=0)
         ass.shape(0, until, px + 2, py + 22, rect(pw - 4, 44), hc["fill"], layer=0)
         t_col, line_col = hc["title"], hc["soft"]
     elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
         t_col, line_col, line_h = hc["title"], hc["strong"], 3
-    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{t_col}}}{title}", 1)
-    ass.shape(0, until, px + 2, py + 66, rect(pw - 4, line_h), line_col, layer=1)
+    emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None else ""   # 3D: jemný světlý „ražený“ okraj písma
+    ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 34})\b1\fs28\c{t_col}{emb}}}{title}", 2)
+    if line_col is not None:
+        ass.shape(0, until, px + 2, py + 66, rect(pw - 4, line_h), line_col, layer=1)
 
 
 def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,
@@ -1367,7 +1408,13 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
         hc = HEAD_COLORS["board"] if THEME == "light" and HEAD_TINT != "off" else None
         sub = SUBHEAD if hc else "classic"
         since_col, since_y, since_an = P_FAINT, sec_y + 31, 6
-        if sub == "band":                                # pruh jako hlavička, jen nižší
+        if sub == "band" and HEAD_3D:                    # pruh decentně 3D jako hlavička
+            ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), hc["soft"], layer=1)
+            head_3d(ass, 0, forever, px + 2, sec_y + 2, pw - 4, 46, "board", False, layer=1)
+            ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 26})\b1\fs24\c{hc['title']}"
+                                        rf"\shad1\4c&HFFFFFF&\4a&H30&}}Celkově – top 3", 3)
+            since_col, since_y = hc["title"], sec_y + 27
+        elif sub == "band":                              # pruh jako hlavička, jen nižší
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 50), hc["fill"], layer=1)
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), hc["soft"], layer=1)
             ass.shape(0, forever, px + 2, sec_y + 48, rect(pw - 4, 2), hc["soft"], layer=1)

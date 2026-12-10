@@ -596,3 +596,4 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - `classic` = původní zlatý pruh s textem.
 - 10. 12.: ostatní události v chatu (efekt, pauza, připnutý komentář, Galerie darů, příchod top dárce) jako fialové vystouplé kartičky (velká ikona + text), řídí se stejnou proměnnou `OVERLAY_GIFT_NOTE` (`classic` = staré růžové pruhy).
 - 10. 12.: v chatu se už **neukazuje** Spark Box ani boost karty (kdo použil kartu / podporovatelé získali karty) – Jakub nechce.
+- 10. 12.: hlavičky panelů i pruh „Celkově – top 3“ decentně 3D (`OVERLAY_HEAD_3D=1`, výchozí): svislý přechod světlejší → sytější, tenký lesk nahoře, tmavší spodní hrana s jemným stínem, nadpis s jemným světlým „raženým“ okrajem. `0` = ploché podbarvení.
