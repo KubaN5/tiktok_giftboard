@@ -1491,8 +1491,9 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             was = next((i for i, b in enumerate(prev_best, 1) if b["key"] == key), 99)
             now = next((i for i, b in enumerate(best, 1) if b["key"] == key), 99)
             if now < was and now <= 3:
+                prev = prev_best[now - 1]["who"] if len(prev_best) >= now and prev_best[now - 1]["key"] != key else ""
                 ass.moments.append({"kind": "title", "t": vt(e["t"]), "uid": key, "who": d["who"], "rank": now,
-                                    "coins": best[now - 1]["coins"], "prio": 3 if now == 1 else 2})
+                                    "coins": best[now - 1]["coins"], "prio": 3 if now == 1 else 2, "prev": prev})
             prev_best = best
             ass.title_steps.append((e["t"], [b["key"] for b in best]))
         states.append((e["t"], [dict(d) for d in order], best, key))
@@ -2844,6 +2845,113 @@ def epic_text(ass: Ass, m: dict, start: float, end: float, cx: int, ty: int, pho
                                           rf"{{\b0\c&HCCCCCC&}}  {kc(m['total'])}", 9)
 
 
+TITLE_CARD = os.getenv("OVERLAY_TITLE_CARD", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: slavnostní karta (Jakub schválil)
+TITLE_HOLD = 7.0                                           # s – nový RICO / PONGO / CHARLEY
+TITLE_RGB = {1: (255, 205, 60), 2: (214, 222, 232), 3: (226, 150, 92)}   # zlato / stříbro / bronz
+
+
+def build_title_card(ass: Ass, m: dict, start: float, end: float) -> None:
+    """10. 12.: velká slavnostní karta, když se někdo stane novým RICO / PONGO / CHARLEY (celkové top 3):
+    ztmavené video, otáčející se paprsky v barvě medaile, tmavá karta s kovovým okrajem „naskočí“, nahoře korunka,
+    velká profilovka se zlatým kroužkem, „NOVÝ“ + titul písmem Anton, jméno, celková částka, koho sesadil(a);
+    přes to padají konfety. Všechno jen v obraze videa (panely s obrázky by konfety překryly)."""
+    import math
+    import random
+    u = ass.u
+    rank = m["rank"]
+    rgb = TITLE_RGB[rank]
+    col = _ass_col(rgb)
+    light = _ass_col(_mix(rgb, (255, 255, 255), 0.55))
+    dark = _ass_col(_mix(rgb, (0, 0, 0), 0.55))
+    (rx, ry, rw, rh), _ = ass.geo.at(start)
+    cx, cy = rx + rw // 2, ry + round(rh * 0.5)
+    clip = rf"\clip({rx},{ry},{rx + rw},{ry + rh})"
+    total = round((end - start) * 1000)
+    fade = r"\fad(300,500)"
+    cw, ch = round(min(rw * 0.86, 660 * u)), round(min(rh * 0.86, 640 * u))
+    pop = r"\fscx40\fscy40\t(300,620,0.6,\fscx106\fscy106)\t(620,800,\fscx100\fscy100)"
+    L = 10                                                # základní vrstva (nad vším ostatním v titulcích)
+    # 1) závoj přes video
+    ass.shape(start, end, rx, ry, rect(rw, rh), "&H000000&", "&H58&", layer=L, extra=fade)
+    # 2) paprsky v barvě medaile, pomalu se točí (dvě vrstvy proti sobě)
+    R = round(max(rw, rh) * 0.75)
+
+    def rays(n: int, wid: float, phase: float) -> str:
+        out = [f"m 0 0 l 1 0 l 0 1 m {2 * R} {2 * R} l {2 * R - 1} {2 * R} l {2 * R} {2 * R - 1}"]
+        for i in range(n):
+            a = 2 * math.pi * i / n + phase
+            a1, a2 = a - wid, a + wid
+            out.append(f"m {R} {R} l {R + R * math.cos(a1):.0f} {R + R * math.sin(a1):.0f} "
+                       f"l {R + R * math.cos(a2):.0f} {R + R * math.sin(a2):.0f}")
+        return " ".join(out)
+
+    for drw, alpha, turn in ((rays(16, 0.07, 0.0), "&HC8&", 25), (rays(10, 0.05, 0.2), "&HB8&", -18)):
+        ass.add(start, end, "Shape", rf"{{\an5\pos({cx},{cy})\org({cx},{cy})\p1\bord0\shad0\c{light}\1a{alpha}"
+                                     rf"\blur{round(14 * u)}{fade}{clip}\fscx0\fscy0\t(150,700,0.5,\fscx100\fscy100)"
+                                     rf"\t(0,{total},\frz{turn})}}{drw}", L)
+    # 3) karta: záře, kovový okraj, tmavá výplň, světlo nahoře
+    def card(dx: float, dy: float, w: float, h: float, r: float, c: str, a: str = "&H00&", extra: str = "", lay: int = L + 1):
+        ass.add(start, end, "Shape", rf"{{\an5\pos({cx + dx:.0f},{cy + dy:.0f})\p1\bord0\shad0\c{c}\1a{a}{fade}{pop}"
+                                     rf"{extra}}}{rrect(w, h, r)}", lay)
+    card(0, round(10 * u), cw + 30 * u, ch + 30 * u, 44 * u, col, "&H70&", rf"\blur{round(22 * u)}")   # záře
+    card(0, 0, cw + 8 * u, ch + 8 * u, 38 * u, light)                                              # okraj světlý
+    card(0, round(3 * u), cw + 6 * u, ch + 4 * u, 37 * u, dark)                                    # okraj dole tmavý
+    card(0, 0, cw, ch, 34 * u, "&H2E1218&")                                                        # výplň #18122E
+    card(0, round(-ch * 0.22), cw * 0.9, ch * 0.45, 30 * u, "&H6B2F45&", "&H70&", rf"\blur{round(40 * u)}")  # světlo
+    # 4) obsah (pozice relativně ke středu karty)
+    top = cy - ch // 2
+    av = round(ch * 0.30)
+    av_y = top + round(ch * 0.15)
+    crown = emoji_img("👑", round(av * 0.62))
+    if crown is not None:
+        ass.fx.image(start + 0.55, end - 0.4, cx - crown.width // 2, av_y - round(av * 0.48), ("emo", "👑", crown.width),
+                     lambda c=crown: c, z=3)
+    photo = ass.avatars.get(str(m.get("uid") or ""))
+    acol = AVATAR_COLORS[sum(map(ord, str(m.get("uid") or m["who"]))) % len(AVATAR_COLORS)]
+    ass.add(start + 0.55, end, "Shape", rf"{{\an7\pos({cx - av // 2 - round(5 * u)},{av_y - round(5 * u)})\p1\bord0\shad0"
+                                        rf"\c{col}\fad(200,500)}}{rrect(av + 10 * u, av + 10 * u, av / 2 + 5 * u)}", L + 2)
+    ass.add(start + 0.55, end, "Shape", rf"{{\an7\pos({cx - av // 2},{av_y})\p1\bord0\shad0\c{acol}\fad(200,500)}}"
+                                        rf"{rrect(av, av, av / 2)}", L + 2)
+    ass.add(start + 0.55, end, "Text", rf"{{\an5\pos({cx},{av_y + av // 2})\b1\fs{round(av * 0.45)}\fad(200,500)}}"
+                                       rf"{initial(m['who'])}", L + 3)
+    if photo is not None:
+        ass.fx.avatar(start + 0.6, end - 0.4, cx - av // 2, av_y, str(m["uid"]), photo, av, z=2,
+                      ring=(rgb, max(4, round(av * 0.045))), pop=True)
+    ty = av_y + av + round(ch * 0.05)
+    t_in = r"\fad(250,500)\fscx70\fscy70\t(0,250,\fscx104\fscy104)\t(250,400,\fscx100\fscy100)"
+    ass.add(start + 0.9, end, "Text", rf"{{\an8\pos({cx},{ty})\b1\fs{round(26 * u)}\fsp{round(8 * u)}\c&HFFFFFF&\1a&H30&"
+                                      rf"{t_in}}}NOVÝ", L + 3)
+    tfs = round(ch * 0.24)
+    ass.add(start + 1.0, end, "Text", rf"{{\an8\pos({cx},{ty + round(30 * u)})\fn{ALERT_FONT}\fs{tfs}\fsp{round(6 * u)}"
+                                      rf"\c{col}\1a&H40&\bord0\blur{round(10 * u)}{t_in}}}{TITLES[rank]}", L + 3)   # záře titulu
+    ass.add(start + 1.0, end, "Text", rf"{{\an8\pos({cx},{ty + round(30 * u)})\fn{ALERT_FONT}\fs{tfs}\fsp{round(6 * u)}"
+                                      rf"\c{light}\3c{dark}\bord{max(2, round(3 * u))}\shad0{t_in}"
+                                      rf"\t(1200,1500,\c&HFFFFFF&)\t(1500,1900,\c{light})}}{TITLES[rank]}", L + 4)
+    ny = ty + round(30 * u) + round(tfs * 1.12)
+    who = clean(m["who"], 26)
+    ass.add(start + 1.3, end, "Text", rf"{{\an8\pos({cx},{ny})\b1\fs{round(40 * u)}\c&HFFFFFF&{t_in}}}{who}", L + 3)
+    sub = f"celkem {num(m['coins'])} {coins_word(m['coins'])} {kc(m['coins'])}"
+    ass.add(start + 1.5, end, "Text", rf"{{\an8\pos({cx},{ny + round(52 * u)})\fs{round(24 * u)}\c{light}\fad(250,500)}}{sub}",
+            L + 3)
+    if m.get("prev"):
+        ass.add(start + 1.8, end, "Text", rf"{{\an8\pos({cx},{ny + round(86 * u)})\fs{round(20 * u)}\c&HC8B8B4&"
+                                          rf"\fad(250,500)}}sesadil(a) z trůnu: {clean(m['prev'], 24)}", L + 3)
+    # 5) konfety padají přes celé video
+    rnd = random.Random(f"{m['uid']}{start}")
+    cols = [col, light, "&H6B3BFF&", "&HC3C81F&", "&HFFFFFF&", "&H4AD5FF&"]
+    for i in range(70):
+        x0 = rx + rnd.uniform(0.02, 0.98) * rw
+        drift = rnd.uniform(-60, 60) * u
+        t0 = round(rnd.uniform(400, 2200))
+        dur = round(rnd.uniform(2600, 4600))
+        w_, h_ = rnd.uniform(7, 12) * u, rnd.uniform(12, 20) * u
+        shp = rect(w_, h_) if i % 3 else rrect(w_, w_, w_ / 2)
+        ass.add(start, end, "Shape", rf"{{\an5\move({x0:.0f},{ry - 30 * u:.0f},{x0 + drift:.0f},{ry + rh + 30 * u:.0f},{t0},{t0 + dur})"
+                                     rf"\p1\bord0\shad0\c{rnd.choice(cols)}{clip}\fad(0,400)\frz{rnd.randint(0, 360)}"
+                                     rf"\t({t0},{t0 + dur},\frz{rnd.choice([-1, 1]) * rnd.randint(360, 900)}\fry{rnd.randint(200, 700)})}}{shp}",
+                L + 5)
+
+
 def build_center(ass: Ass, video_end: float) -> None:
     """Oznámení uprostřed videa: velký dar (fotka dárce + obrázek daru), nový RICO / PONGO / CHARLEY, nový rekord.
     Nepřekrývají se – co se nevejde, počká (tituly a rekord až 30 s, dary 10 s)."""
@@ -2874,7 +2982,8 @@ def build_center(ass: Ass, video_end: float) -> None:
                 continue
         epic = m["kind"] == "gift" and anim is None and m.get("total", 0) >= EPIC_GIFT \
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
-        dur = EPIC_HOLD if epic else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0)
+        dur = EPIC_HOLD if epic else (TITLE_HOLD if m["kind"] == "title" and TITLE_CARD
+                                      else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0))
         start = take_slot(ass, m["t"], dur, 10.0 if m["kind"] == "gift" else 30.0)
         if start is None or start > video_end:
             continue
@@ -2882,6 +2991,11 @@ def build_center(ass: Ass, video_end: float) -> None:
         if m["kind"] in ("gift", "record") and anim is None:   # snímek pro miniaturu: oznámení už je celé vidět
             ass.thumbs.append({"t": round(start + (EPIC_THUMB if epic else 1.2), 2), "kind": m["kind"],
                                "score": m.get("total") or m.get("record") or 0})
+        if m["kind"] == "title" and TITLE_CARD:
+            build_title_card(ass, m, start, end)
+            ass.thumbs.append({"t": round(start + 2.6, 2), "kind": "title", "score": m.get("coins") or 0})
+            ass.chapters.append({"t": start, "title": f"@{m['who']} je nový {TITLES[m['rank']]}", "prio": m["prio"]})
+            continue
         if epic:
             build_epic_gift(ass, m, start, end, ass.gift_imgs[str(m["gift_id"])], ass.avatars.get(str(m.get("uid") or "")))
             ass.chapters.append({"t": start, "title": f"{m['gift']} x{m['count']} od @{m['who']}"

@@ -601,3 +601,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 ## Pruh skóre duelu – živé čáry a zářící konec (10. 12. 2026, Jakub)
 - Bílé „rychlostní“ čáry za koncem růžové kmitají (každá jiným tempem, perioda 0,48–0,71 s, délka 50–100 %), render to nezpomaluje. `OVERLAY_SPEED_ANIM=0` vypne.
 - Konec růžové bez šipky: zářící okraj + světlé jádro, čáry do něj vbíhají až na konec (jako v aplikaci TikToku). `OVERLAY_BAR_TIP`: `glow` (výchozí), `arrow` (dřívější šipka), `spark` (jiskra), `none`.
+
+## Slavnostní karta – nový RICO / PONGO / CHARLEY (10. 12. 2026, Jakub)
+- Když se dárce během vysílání posune do celkového top 3, místo obyčejného nápisu se přes video ukáže na 7 s slavnostní karta (`build_title_card`): ztmavení, točící se paprsky v barvě medaile, tmavá karta s kovovým okrajem (zlato / stříbro / bronz), korunka, velká profilovka s kroužkem, „NOVÝ“ + titul (Anton, zablýskne), jméno, celková částka, „sesadil(a) z trůnu: …“ a padající konfety. Jen v obraze videa (ne přes panely).
+- Snímek z karty jde mezi kandidáty na miniaturu; kapitola „@jméno je nový RICO“ zůstává.
+- `OVERLAY_TITLE_CARD=0` vrátí původní jednoduchý nápis.
