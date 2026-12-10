@@ -104,6 +104,10 @@ P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na svě
 
 
 # 9. 12.: panely kolem videa jako vystouplé 3D bloky – měkký stín pod panelem a tmavší spodní hrana; uvnitř beze změny
+# 10. 12. (návrh): vzhled „skla“ – pod panely barevné pozadí (blobs = pastelové skvrny, video = rozmazaný stream),
+# panely průsvitně bílé se světlým okrajem; prázdné = dosavadní plné panely
+GLASS = os.getenv("OVERLAY_GLASS", "").strip().lower()
+GLASS_A = os.getenv("OVERLAY_GLASS_A", "&H70&")          # průsvitnost výplně panelu (00 plná … FF neviditelná)
 PANEL_3D = os.getenv("OVERLAY_PANEL_3D", "1").strip().lower() not in ("0", "off", "no", "ne")
 PANEL_EDGE = "&HDBCFC9&"                                 # spodní hrana panelu (#C9CFDB)
 PANEL_SHADOW = "&H4A2A1B&"                               # stín (#1B2A4A)
@@ -161,7 +165,7 @@ def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: f
     shape = rrect(w, h + 20, 14) if rounded else rect(w, h)
     for i in range(n):
         ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
-        ass.shape(t0, t1, x, y, shape, _ass_col(_mix(top, bot, i / (n - 1))), layer=layer,
+        ass.shape(t0, t1, x, y, shape, _ass_col(_mix(top, bot, i / (n - 1))), "&H50&" if GLASS else "&H00&", layer=layer,
                   extra=rf"\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
     ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", "&H60&",
               layer=layer)                                # lesk
@@ -1328,7 +1332,7 @@ def _vgrad(w: int, h: int, top: tuple, bottom: tuple):
 def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
-    if PANEL_3D and THEME == "light":                    # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+    if PANEL_3D and THEME == "light" and not GLASS:     # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
         # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
         # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
@@ -1341,8 +1345,13 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                       extra=rf"\blur18\clip({c[0]},{c[1]},{c[2]},{c[3]})")
         ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0,   # 10. 12.: užší hrana (dřív 6 px)
                   extra=rf"\clip({px},{py + ph - R},{px + pw},{py + ph + 3})")
-    ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
-    ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
+    if GLASS:                                            # sklo: průsvitná výplň + světlý okraj (jen obrys)
+        ass.shape(0, until, px, py, rrect(pw, ph, 16), P_FILL, GLASS_A, layer=0)
+        ass.shape(0, until, px, py, rrect(pw, ph, 16), "&HFFFFFF&", "&HFF&", layer=0,
+                  extra=r"\bord1.5\3c&HFFFFFF&\3a&H20&")
+    else:
+        ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
+        ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
@@ -2585,9 +2594,14 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
-        ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
-        ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", layer=1)
+        if GLASS:                                        # sklo: světlejší průsvitná kartička se světlým okrajem
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&H60&", layer=1)
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&HFF&", layer=1,
+                      extra=r"\bord1.2\3c&HFFFFFF&\3a&H10&")
+        else:
+            ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
+            ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", layer=1)
     else:
         ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
@@ -4690,6 +4704,24 @@ def asset_input(path: Path, start: float, length: float) -> list[str]:
     return ["-stream_loop", "-1", *win, "-i", str(path)]
 
 
+def glass_bg(w: int, h: int) -> str:
+    """Pozadí pro vzhled skla: světlé s měkkými pastelovými skvrnami (zlatá vlevo, modrá vpravo, růžová a tyrkys)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    import tempfile
+    q = 4
+    im = Image.new("RGB", (w // q, h // q), (238, 240, 246))
+    d = ImageDraw.Draw(im)
+    for cx, cy, r, col in ((0.10, 0.20, 0.30, (255, 214, 140)), (0.18, 0.85, 0.28, (255, 190, 205)),
+                           (0.90, 0.18, 0.30, (170, 205, 255)), (0.85, 0.88, 0.30, (150, 232, 226)),
+                           (0.50, 0.05, 0.22, (230, 205, 255)), (0.50, 0.98, 0.22, (255, 220, 190))):
+        R = r * w / q
+        d.ellipse((cx * w / q - R, cy * h / q - R, cx * w / q + R, cy * h / q + R), fill=col)
+    im = im.filter(ImageFilter.GaussianBlur(60 // q * 4 / 2)).resize((w, h), Image.BICUBIC)
+    p = Path(tempfile.gettempdir()) / "overlay_glass_bg.png"
+    im.save(p)
+    return str(p)
+
+
 def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False, lead: float = 0.0) -> str:
     """filter_complex: pozadí, na něm video (mimo co-host) a výřezy s okny (během co-hostu), titulky a nakonec
     obrazové vrstvy (profilovky, oznámení, obrázky po duelu). layers: [{idx, x, y, enable, scale}]."""
@@ -4710,7 +4742,17 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[s0]scale={vw}:{vh}[v0]")
     for i, (box, dest, _) in enumerate(groups, 1):
         parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
-    parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
+    if GLASS == "video" and not geo.short:              # sklo: pod panely rozmazaný stream (čtvrtinové rozlišení)
+        parts[0] = parts[0].replace(f"split={n + 1}", f"split={n + 2}").replace("[s0]", "[s0][sbg]", 1) if n else \
+            parts[0].replace("[s0]", ",split=2[s0][sbg]")
+        qw, qh = geo.cw // 4, geo.ch // 4
+        parts.append(f"[sbg]scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
+                     f"eq=brightness=0.10:saturation=1.25,scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
+    elif GLASS == "blobs" and not geo.short:            # sklo: statický obrázek s pastelovými skvrnami (jen jednou)
+        bgp = glass_bg(geo.cw, geo.ch)
+        parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
+    else:
+        parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
     spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
     every = [se for g in groups for se in g[2]]
     hide = f":enable='not({spans(every)})'" if every else ""
