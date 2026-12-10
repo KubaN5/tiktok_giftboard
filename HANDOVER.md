@@ -597,3 +597,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - 10. 12.: ostatní události v chatu (efekt, pauza, připnutý komentář, Galerie darů, příchod top dárce) jako fialové vystouplé kartičky (velká ikona + text), řídí se stejnou proměnnou `OVERLAY_GIFT_NOTE` (`classic` = staré růžové pruhy).
 - 10. 12.: v chatu se už **neukazuje** Spark Box ani boost karty (kdo použil kartu / podporovatelé získali karty) – Jakub nechce.
 - 10. 12.: hlavičky panelů i pruh „Celkově – top 3“ decentně 3D (`OVERLAY_HEAD_3D=1`, výchozí): svislý přechod světlejší → sytější, tenký lesk nahoře, tmavší spodní hrana s jemným stínem, nadpis s jemným světlým „raženým“ okrajem. `0` = ploché podbarvení.
+
+## Pruh skóre duelu – živé čáry a zářící konec (10. 12. 2026, Jakub)
+- Bílé „rychlostní“ čáry za koncem růžové kmitají (každá jiným tempem, perioda 0,48–0,71 s, délka 50–100 %), render to nezpomaluje. `OVERLAY_SPEED_ANIM=0` vypne.
+- Konec růžové bez šipky: zářící okraj + světlé jádro, čáry do něj vbíhají až na konec (jako v aplikaci TikToku). `OVERLAY_BAR_TIP`: `glow` (výchozí), `arrow` (dřívější šipka), `spark` (jiskra), `none`.

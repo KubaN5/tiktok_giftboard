@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -3694,6 +3695,12 @@ def clock_hands(d: float) -> str:
             f"l {f(r * 1.55)} {f(r + w/2)} l {f(r * 1.55)} {f(r - w/2)} l {f(r - w/2)} {f(r - w/2)}")
 
 
+SPEED_ANIM = os.getenv("OVERLAY_SPEED_ANIM", "1").strip().lower() not in ("0", "off", "no")   # 10. 12.: čáry v pruhu kmitají
+BAR_TIP = os.getenv("OVERLAY_BAR_TIP", "glow").strip().lower()   # konec růžové (Jakub 10. 12.: glow): arrow (šipka) / glow / spark / none
+SPEED_PERIODS = (0.62, 0.48, 0.71)                         # s – perioda kmitu horní / prostřední / spodní čáry
+SPEED_MIN = (55, 68, 50)                                    # % – nejkratší délka čáry
+
+
 def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh: float, lw: float) -> None:
     """Lišta skóre duelu přesně podle webu TikToku (3. 12., naměřeno v prohlížeči): vlevo přechod purpurová #FD43B0 →
     červeno-růžová #FF3969 u rozhraní, vpravo tyrkysová #00D3CE u rozhraní → modrá #22A9F2; na rozhraní bílá jiskra."""
@@ -3716,21 +3723,72 @@ def bar_tiktok(ass: Ass, s: float, e: float, bx: float, by: float, bw: float, bh
               layer=1)
     room = max(lw - bh * 0.6, 0)
     th = max(1.5, bh * 0.14)
-    for dy, ln, a in ((-0.27, 1.55, "&H40&"), (0.0, 2.4, "&H18&"), (0.27, 1.15, "&H50&")):
+    for li, (dy, ln, a) in enumerate(((-0.27, 1.55, "&H40&"), (0.0, 2.4, "&H18&"), (0.27, 1.15, "&H50&"))):
         L = min(bh * ln, room)
         if L < bh * 0.4:
             continue
-        x1 = x - bh * 0.18
+        x1 = x + tip * 0.7 if BAR_TIP == "glow" else x - bh * 0.18   # glow: čáry vběhnou až do zářícího konce (jako TikTok)
         y = cy + dy * bh
         # klín: vlevo tenký hrot, vpravo zaoblená plná tloušťka
-        ass.shape(s, e, x1 - L, y - th / 2, f"m 0 {th / 2:.1f} l {L - th / 2:.1f} 0 b {L + th * 0.15:.1f} 0 {L + th * 0.15:.1f} {th:.1f} "
-                                            f"{L - th / 2:.1f} {th:.1f} l 0 {th / 2:.1f}", "&HFFFFFF&", a, layer=2,
-                  extra=r"\blur0.6")
-    cw = bh * 0.22                                       # šipka „>“ na špičce
-    ax = x + tip * 0.15
-    ass.shape(s, e, ax - cw, by + bh * 0.22,
-              f"m 0 0 l {cw * 0.55:.1f} 0 l {cw * 1.35:.1f} {bh * 0.28:.1f} l {cw * 0.55:.1f} {bh * 0.56:.1f} "
-              f"l 0 {bh * 0.56:.1f} l {cw * 0.8:.1f} {bh * 0.28:.1f}", "&HFFFFFF&", "&H10&", layer=2, extra=r"\blur0.5")
+        drw = (f"m 0 {th / 2:.1f} l {L - th / 2:.1f} 0 b {L + th * 0.15:.1f} 0 {L + th * 0.15:.1f} {th:.1f} "
+               f"{L - th / 2:.1f} {th:.1f} l 0 {th / 2:.1f}")
+        if not SPEED_ANIM:
+            ass.shape(s, e, x1 - L, y - th / 2, drw, "&HFFFFFF&", a, layer=2, extra=r"\blur0.6")
+            continue
+        # 10. 12.: čáry „pracují“ – délka kmitá (každá jiným tempem), ukotvené vpravo u hrotu (\an9 + \fscx)
+        per, lo = SPEED_PERIODS[li], SPEED_MIN[li]
+        ph0 = li * 0.37
+
+        def val(t: float) -> float:                      # trojúhelníková vlna 100 % ↔ lo %
+            u = ((t + ph0) / per) % 1.0
+            k = 1 - abs(2 * u - 1)                       # 0 → 1 → 0
+            return 100 - (100 - lo) * k
+
+        c0 = s
+        while c0 < e - 0.005:                            # po kusech ≤ 8 s, ať řádky nejsou dlouhé
+            c1 = min(e, c0 + 8.0)
+            tags, tt = [], c0
+            kb = math.floor((c0 + ph0) / (per / 2) + 1e-6) + 1   # hranice půlperiod (vrchol / dno vlny)
+            while True:
+                nb = kb * (per / 2) - ph0
+                kb += 1
+                if nb >= c1:
+                    break
+                if nb - tt < 0.005:
+                    continue
+                tags.append(rf"\t({round((tt - c0) * 1000)},{round((nb - c0) * 1000)},\fscx{val(nb):.0f})")
+                tt = nb
+            if c1 - tt > 0.01:
+                tags.append(rf"\t({round((tt - c0) * 1000)},{round((c1 - c0) * 1000)},\fscx{val(c1):.0f})")
+            ass.add(c0, c1, "Shape", rf"{{\an9\pos({x1 + th * 0.15:.1f},{y - th / 2:.1f})\p1\bord0\shad0\c&HFFFFFF&"
+                                     rf"\1a{a}\blur0.6\fscx{val(c0):.0f}{''.join(tags)}}}{drw}", 2)
+            c0 = c1
+    if BAR_TIP == "arrow":                               # šipka „>“ na špičce (původní)
+        cw = bh * 0.22
+        ax = x + tip * 0.15
+        ass.shape(s, e, ax - cw, by + bh * 0.22,
+                  f"m 0 0 l {cw * 0.55:.1f} 0 l {cw * 1.35:.1f} {bh * 0.28:.1f} l {cw * 0.55:.1f} {bh * 0.56:.1f} "
+                  f"l 0 {bh * 0.56:.1f} l {cw * 0.8:.1f} {bh * 0.28:.1f}", "&HFFFFFF&", "&H10&", layer=2, extra=r"\blur0.5")
+    elif BAR_TIP == "glow":                              # 10. 12.: zářící okraj zaobleného konce (světlý srpek + záře)
+        ass.shape(s, e, x - 1, by, f"m 0 0 b {tip * 1.6:.1f} 0 {tip * 1.6:.1f} {bh:.1f} 0 {bh:.1f}", "&HFFFFFF&", "&H70&",
+                  layer=1, extra=r"\blur5")
+        ass.shape(s, e, x - 1 + tip * 0.55, by + bh * 0.12,
+                  f"m 0 0 b {tip * 0.75:.1f} {bh * 0.05:.1f} {tip * 0.75:.1f} {bh * 0.71:.1f} 0 {bh * 0.76:.1f} "
+                  f"b {tip * 0.45:.1f} {bh * 0.6:.1f} {tip * 0.45:.1f} {bh * 0.16:.1f} 0 0", "&HFFFFFF&", "&H30&",
+                  layer=2, extra=r"\blur1")
+        rb = bh * 0.3                                    # světlé „jádro“, do kterého se čáry sbíhají
+        ass.shape(s, e, x + tip * 0.45 - rb, cy - rb, rrect(2 * rb, 2 * rb, rb), "&HFFFFFF&", "&H58&", layer=2,
+                  extra=r"\blur3")
+    elif BAR_TIP == "spark":                             # 10. 12.: bílá jiskra na rozhraní, jemně pulzuje
+        r = bh * 0.42
+        sp = (f"m {r:.1f} 0 b {r * 1.12:.1f} {r * 0.88:.1f} {r * 1.12:.1f} {r * 0.88:.1f} {r * 2:.1f} {r:.1f} "
+              f"b {r * 1.12:.1f} {r * 1.12:.1f} {r * 1.12:.1f} {r * 1.12:.1f} {r:.1f} {r * 2:.1f} "
+              f"b {r * 0.88:.1f} {r * 1.12:.1f} {r * 0.88:.1f} {r * 1.12:.1f} 0 {r:.1f} "
+              f"b {r * 0.88:.1f} {r * 0.88:.1f} {r * 0.88:.1f} {r * 0.88:.1f} {r:.1f} 0")
+        cxs = x + tip * 0.9
+        ass.shape(s, e, cxs - r * 1.6, cy - r * 1.6, rrect(r * 3.2, r * 3.2, r * 1.6), "&HFFFFFF&", "&H90&", layer=2,
+                  extra=r"\blur6")
+        ass.shape(s, e, cxs - r, cy - r, sp, "&HFFFFFF&", "&H00&", layer=2, extra=r"\blur0.6")
 
 
 # ---------------------------------------------------------------- animace začátku a konce duelu (9. 12. 2026)
