@@ -3223,7 +3223,7 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         # skóre: Adél | VS | soupeř
         mine, other = b["final"]
         y0 = py + hb
-        cols = ((px + round(pw * 0.26), "ADÉL", mine, "&H552CFE&"),
+        cols = ((px + round(pw * 0.26), "ADÉLA", mine, "&H552CFE&"),
                 (px + round(pw * 0.74), "@" + clean(b.get("opp") or "soupeř", 28), other, "&HF6B34F&"))
         best = max(mine, other)
         for x, label, val, col in cols:
