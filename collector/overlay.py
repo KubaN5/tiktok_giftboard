@@ -135,7 +135,7 @@ FOOTER = os.getenv("OVERLAY_FOOTER", "line").strip().lower()   # adresa webu dol
 SUBHEAD = os.getenv("OVERLAY_SUBHEAD", "lines").strip().lower()   # podhlavička „Celkově – top 3“ (Jakub 10. 12.: lines – bez podbarvení): classic / lines / band / pill / divider
 HEAD_PALETTE = os.getenv("OVERLAY_HEAD_PALETTE", "zlata-modra").strip().lower()   # 9. 12.: Jakub vybral zlatá + modrá
 # 10. 12. (Jakub): nižší hlavičky panelů – výška v px (dřív 64); obsah pod nimi se posune o rozdíl nahoru
-HEAD_H = int(os.getenv("OVERLAY_HEAD_H", "56"))
+HEAD_H = int(os.getenv("OVERLAY_HEAD_H", "60"))   # 11. 12.: o kousek vyšší (56 → 60)
 HEAD_D = 64 - HEAD_H
 HEAD_FS = int(os.getenv("OVERLAY_HEAD_FS", str(int(28 * HEAD_H / 64 + 0.5))))   # písmo nadpisu poměrně k výšce (64 px → 28)
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
@@ -2580,6 +2580,13 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
                                               + (rf"{num(v)}{{\b0\fs15\c{P_MUTED}}} coinů" if v else "–"), 3)
 
 
+SCORE_PLATE = os.getenv("OVERLAY_SCORE_PLATE", "stribro").strip().lower()   # 11. 12.: stribro (výchozí) / zlato / off
+PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod středem)
+    "stribro": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),   # 11. 12.: decentnější
+    "zlato": ("#C29235", [(0.0, "#FFF6DA"), (0.40, "#F8E3A6"), (0.56, "#EDCD7C"), (1.0, "#FAEBC0")]),
+}
+
+
 def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     """Pod hlavičkou panelu komentářů: kolik se zatím vybralo, časová osa vysílání (postupně se plní, objevují
     se na ní duely a velké dary) a skóre duelů. Překonaný rekord vysílání → „NOVÝ REKORD“ uprostřed videa."""
@@ -2600,6 +2607,22 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&H60&", layer=1)
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&HFF&", layer=1,
                       extra=r"\bord1.2\3c&HFFFFFF&\3a&H10&")
+        elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
+            rim, stops = PLATE_STOPS[SCORE_PLATE]
+            ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 16), _ass_col(_hex_rgb(rim)), layer=1)        # kovový okraj
+            fx_, fy_, fw_, fh_ = cxp + 1.5, cyp + 1.5, cw - 3, ch - 4
+            n_ = 26
+            for i in range(n_):
+                f = (i + 0.5) / n_
+                for (a_, ca), (b_, cb) in zip(stops, stops[1:]):
+                    if f <= b_:
+                        col = _mix(_hex_rgb(ca), _hex_rgb(cb), (f - a_) / (b_ - a_))
+                        break
+                ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
+                ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 14.5), _ass_col(col), layer=1,
+                          extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
+            ass.shape(-1, forever, fx_ + 12, fy_ + 1, rect(fw_ - 24, 1.5), "&HFFFFFF&", "&H10&", layer=1)   # lesk
         else:
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
             ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
@@ -2634,7 +2657,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             kc_w = inter_w(kc_txt, 19)
             ax_ = x1 - kc_w - 8 - 20 - 6
             ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c&H906A6A&{SCORE_FN}}}Aktuálně vybráno", 2)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{'&H004C7A&' if SCORE_PLATE == 'zlato' else P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
             ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c&HA8938A&{SCORE_FN}}}{kc_txt}", 2)
             coin_at.append((s0, s1, x1 - kc_w - 8 - 20, y0 + 27 - 10))
             continue
@@ -2656,7 +2679,11 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
         bar_y, bar_h = bar_y - 2, 12
         ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&HF2EAE7&" if card else P_TRACK, layer=2)
+    track = {"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if card else P_TRACK
+    ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), track, layer=2)
+    if card and SCORE_PLATE in PLATE_STOPS:              # štítek: dráha mírně zapuštěná (stín nahoře)
+        ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&H000000&", "&HF0&", layer=2,
+                  extra=rf"\clip({x0},{bar_y},{x0 + bar_w},{bar_y + 2})")
     # výplň podle času ve vysílání: po 2 px (animovaný \clip libass kreslí chybně); nejvýš ~šířka/2 řádků
     c0 = xt(s_start + (a - out0))
     c1 = xt(s_start + (b - out0))
