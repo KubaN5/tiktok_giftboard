@@ -25,6 +25,10 @@ CH = re.compile(r"^((?:\d+:)?\d{1,2}:\d{2})\s+(.+)$")
 OUTRO = "Závěr"
 
 
+
+# 11. 12.: barevný prostor jako v overlay.py (obraz BT.601, omezený rozsah) – bez značky video na mobilu vybledlo
+COLOR_TAGS = ["-colorspace", "smpte170m", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+
 def ts(s: str) -> float:
     v = 0.0
     for p in s.split(":"):
@@ -79,7 +83,7 @@ def render_outro(remote: str, account: str, stems: list[str], work: Path, day_na
         clip = work / "outro_spolecny.mp4"
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "3.6", "-i", str(full),
                         "-vf", "fade=t=in:d=0.4", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-bf", "0",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ac", "2", str(clip)], check=True)
+                        "-pix_fmt", "yuv420p", *COLOR_TAGS, "-c:a", "aac", "-b:a", "160k", "-ac", "2", str(clip)], check=True)
         print(f"Společná závěrečná karta: {fmt(duration(clip))}", flush=True)
         return clip
     except Exception as ex:                              # noqa: BLE001
@@ -142,7 +146,7 @@ def main() -> int:
     graph = "".join(f"[{k}:v][{k}:a]" for k in pieces) + f"concat=n={len(pieces)}:v=1:a=1[v][a]"
     out = work / f"{a.out}.mp4"
     cmd += ["-filter_complex", graph, "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p", *COLOR_TAGS,
             "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart", str(out)]
     print(" ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)

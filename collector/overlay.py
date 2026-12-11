@@ -5137,6 +5137,9 @@ def glass_bg(w: int, h: int, kind: str = "blobs") -> str:
     return str(p)
 
 
+# 11. 12.: barevný prostor do souboru – obraz je v BT.601 (titulky libass, pozadí ze swscale i záznam TikToku
+# jsou 601, omezený rozsah). Bez značky si ho YouTube a přehrávače domýšlely a na mobilu vyšlo video vybledlé.
+COLOR_TAGS = ["-colorspace", "smpte170m", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 BAKE_STATIC = os.getenv("OVERLAY_BAKE", "1").strip().lower() not in ("0", "off", "no")
 
 
@@ -5562,6 +5565,7 @@ def main() -> None:
             # -bf 0: bez B-snímků je pts == dts. Záznam z TikToku má občas skok v časových značkách; s B-snímky pak
             # rozdíl pts/dts přeteče a muxer MP4 skončí chybou „pts/dts pair unsupported“ → „Not yet implemented“.
             cmd += ["-map", "0:a?", "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-bf", "0", "-pix_fmt", "yuv420p",
+                    *COLOR_TAGS,
                     # zvuk přesně na délku obrazu (apad + -shortest): díly se pak spojí bez posunu zvuku
                     # (29. 11.: díl 1 měl zvuk jinak dlouhý než obraz → od napojení dílu 2 byl zvuk posunutý)
                     # a_lead: zvuk začíná v souboru později než obraz → ticho na začátek
