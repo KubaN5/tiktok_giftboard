@@ -274,6 +274,18 @@
   .dd-gi small { display:block; color:var(--muted); font-size:11.5px; }
   .dd-gi b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dd-gi span { display:block; color:var(--muted); font-size:12px; }
+  /* 14. 12.: momenty dárce na YouTube – odkaz přímo na okamžik daru ve videu */
+  .dd-mo { display:grid; gap:6px; margin-bottom:16px; }
+  .dd-mi { display:flex; align-items:center; gap:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px;
+           padding:7px 10px; color:var(--fg); text-decoration:none; min-width:0; }
+  .dd-mi:hover { border-color:#ff0033; }
+  .dd-mi .im { width:36px; height:36px; flex:none; display:grid; place-items:center; font-size:22px; }
+  .dd-mi .im img { width:100%; height:100%; object-fit:contain; }
+  .dd-mi .tx { flex:1; min-width:0; }
+  .dd-mi b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dd-mi .tx span { display:block; color:var(--muted); font-size:12px; }
+  .dd-mi .pl { flex:none; display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:999px;
+               background:#ff0033; color:#fff; font-size:12.5px; font-weight:800; }
   .dd h3 { margin:0 0 8px; font-size:14px; color:var(--muted); font-weight:600; }
   .dd-ch svg { display:block; width:100%; height:auto; overflow:visible; }
   .dd-ch .b { fill:url(#ddg); } .dd-ch .b.z { fill:var(--line); } .dd-ch .b.lv { fill:var(--acc); }
@@ -838,7 +850,9 @@ async function openDonor(uid) {
   body.innerHTML = '<div class="dd-load">Načítám…</div>';
   if (!dlg.open) dlg.showModal();
   try {
-    const [d, hidTot] = await Promise.all([rpc("donor_detail", { p_streamer: s, p_user_id: uid }), hiddenTotals(s)]);
+    const [d, hidTot, moments] = await Promise.all([rpc("donor_detail", { p_streamer: s, p_user_id: uid }), hiddenTotals(s),
+      rpc("donor_moments", { p_streamer: s, p_user_id: uid, p_limit: 6 }).catch(() => [])]);   // 14. 12.: ▶️ na YouTube
+    if (d) d.moments = Array.isArray(moments) ? moments : [];
     if (my !== ddSeq) return;
     if (d && hidTot.length) {                           // pořadí bez schovaných „Nedohledaných darů“ (3. 12.)
       d.rank = Number(d.rank) - hidTot.filter(v => v > Number(d.diamonds)).length;
@@ -868,8 +882,18 @@ function donorHtml(d) {
       ${gi("První dar", d.first, d.first ? dayTime(d.first.ts) : "")}
       ${gi("Poslední dar", d.last, d.last ? `před ${ago(d.last.ts)} · ${dayTime(d.last.ts)}` : "")}
     </div>
+    ${momentsHtml(d.moments)}
     ${d.comments ? `<button type="button" class="dd-cbtn" data-cuid="${esc(d.user_id)}">💬 Komentáře z vysílání (${fmt(d.comments)})</button>` : ""}
     <h3>Coiny po vysíláních</h3><div class="dd-ch">${chartSvg(d.per_stream || [])}</div>`;
+}
+// 14. 12.: největší dary dárce, které jsou ve zveřejněném záznamu – odkaz na YouTube rovnou na chvíli před darem
+function momentsHtml(list) {
+  if (!list || !list.length) return "";
+  const row = m => `<a class="dd-mi" href="https://www.youtube.com/watch?v=${encodeURIComponent(m.video_id)}&t=${Math.max(0, Number(m.t) || 0)}s"
+      target="_blank" rel="noopener noreferrer" title="Přehrát na YouTube od chvíle daru"><span class="im">${giftImg(m)}</span>
+      <span class="tx"><b>${esc(m.gift_name || "dar")}${m.count > 1 ? " ×" + fmt(m.count) : ""}</b>
+      <span>${fmt(m.diamonds)} ${coinsWord(m.diamonds)} · ${dayTime(m.ts)}</span></span><span class="pl">▶ Přehrát</span></a>`;
+  return `<h3>Momenty na YouTube</h3><div class="dd-mo">${list.map(row).join("")}</div>`;
 }
 function chartSvg(list) {
   if (!list.length) return '<div class="dd-load">Žádná data.</div>';

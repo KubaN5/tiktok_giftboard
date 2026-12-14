@@ -1446,6 +1446,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         thumb_muted: list[dict] = []                     # ztlumení diváci ze všech dílů (karta ZTLUMENO)
         thumb_views: list = []                           # kde je v overlayi obraz (miniatura ho posune na střed)
         thumb_canvas = None
+        part_sync: dict[Path, dict] = {}                 # 14. 12.: úsek videa každého dílu (odkazy na webu)
         offset = 0.0
         for idx, video in enumerate(videos):
             out = cfg.out_dir / streamer / f"{video.stem}_overlay.mp4"
@@ -1474,6 +1475,15 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                             chapters.append({**c, "t": float(c["t"]) + offset})
                     except (OSError, ValueError, KeyError) as ex:
                         log.debug("kapitoly %s: %s", side.name, ex)
+                    side.unlink(missing_ok=True)
+                side = out.with_suffix(".sync.json")        # 14. 12.: čas vysílání → čas ve videu
+                if side.exists():
+                    try:
+                        sy = json.loads(side.read_text(encoding="utf-8"))
+                        base, ln = float(sy["base"]), float(sy["len"])
+                        part_sync[out] = {"a": round(base, 3), "b": round(base + ln, 3), "o": round(offset, 3)}
+                    except (OSError, ValueError, KeyError, TypeError) as ex:
+                        log.debug("sync %s: %s", side.name, ex)
                     side.unlink(missing_ok=True)
                 side = out.with_suffix(".thumbs.json")      # momenty pro miniaturu (thumbs.py)
                 if side.exists():
@@ -1530,6 +1540,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
             if merged:
                 for _, o in rendered:
                     o.unlink(missing_ok=True)
+                part_sync = {merged: [dict(x) for x in part_sync.values()]}
                 rendered = [(cfg.out_dir / streamer / f"{combine}.mp4", merged)]
         done: list[Path] = []
         for video, out in rendered:
@@ -1539,6 +1550,14 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                                                  chapters if len(rendered) == 1 else None)
                     if dest:
                         done.append(dest)
+                        segs = part_sync.get(out)
+                        if segs:                         # samostatný díl začíná v čase 0
+                            segs = segs if isinstance(segs, list) else [{**segs, "o": 0.0}]
+                            try:
+                                dest.with_suffix(".sync.json").write_text(json.dumps(
+                                    {"stream_id": stream_id, "segments": segs}), encoding="utf-8")
+                            except OSError as ex:
+                                log.debug("sync %s: %s", dest.name, ex)
                         if len(rendered) == 1 and env_thumbs():
                             await youtube_thumbnails(streamer, dest, cfg, store, stream_id,
                                                      thumb_moments, thumb_rate, thumb_coins, thumb_span,
@@ -1556,7 +1575,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                 log.warning("@%s: přesun overlaye %s selhal: %s", streamer, out.name, ex)
         if done and cfg.youtube_dir and env_shorts():    # krátké klipy na výšku z nejlepších momentů
             try:
-                done.extend(await render_shorts(streamer, videos, events, cfg, stats_file))
+                done.extend(await render_shorts(streamer, videos, events, cfg, stats_file, thumb_rate))
             except Exception as ex:
                 log.warning("@%s: krátký klip (Shorts) se nepovedl: %s", streamer, ex)
         if cleanup and not failed:                       # díly už nejsou potřeba (jsou ve spojeném videu)
@@ -1824,46 +1843,87 @@ def env_shorts_max() -> int:
     return env_int("YOUTUBE_SHORTS_MAX", 20, 1)
 
 
-def best_moments(events: list[dict], streamer: str, limit: int | None = None) -> list[tuple[float, float, str]]:
-    """Momenty vysílání pro Shorts: [(začátek epoch, konec epoch, popisek)] v časovém pořadí (6. 12., Jakub):
+def gift_value(e: dict) -> int:
+    return int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
+
+
+def best_gifts(events: list[dict], streamer: str, limit: int | None = None) -> list[dict]:
+    """Dary vysílání pro Shorts (události daru) v časovém pořadí (6. 12., Jakub):
     1) každý dar za aspoň YOUTUBE_SHORTS_COINS coinů (výchozí 500);
     2) když jich je míň než YOUTUBE_SHORTS_MIN (výchozí 3), doplní se další největší dary (≥ BIG_GIFT).
-    Klip = 12 s před a 16 s po daru; dar do 30 s od už vybraného je v jeho klipu (nový se nedělá).
-    Nejvýš `limit` (YOUTUBE_SHORTS_MAX). Duely se už nevybírají (nejtěsnější duel zrušen 6. 12.)."""
+    Dar do 30 s od už vybraného je v jeho klipu (nový se nedělá). Nejvýš `limit` (YOUTUBE_SHORTS_MAX).
+    Duely se už nevybírají (nejtěsnější duel zrušen 6. 12.)."""
     import overlay
     limit = env_shorts_max() if limit is None else limit
     every = env_int("YOUTUBE_SHORTS_COINS", 500, 1)
     fill = env_int("YOUTUBE_SHORTS_MIN", 3)
     gifts = [e for e in events if e.get("type") == "gift" and not e.get("streak")]
-    value = lambda e: int(e.get("unit") or 0) * max(int(e.get("count") or 1), 1)
-    gifts.sort(key=lambda e: (-value(e), e.get("t") or 0))
+    gifts.sort(key=lambda e: (-gift_value(e), e.get("t") or 0))
     picked: list[dict] = []
     for g in gifts:
-        total = value(g)
+        total = gift_value(g)
         if len(picked) >= limit or total < overlay.BIG_GIFT or (total < every and len(picked) >= fill):
             break
         if any(abs(g["t"] - p["t"]) < 30 for p in picked):
             continue
         picked.append(g)
     picked.sort(key=lambda g: g["t"])
+    return picked
+
+
+def best_moments(events: list[dict], streamer: str, limit: int | None = None) -> list[tuple[float, float, str]]:
+    """Momenty pro Shorts: [(začátek epoch, konec epoch, popisek ve videu)] – klip = 12 s před a 16 s po daru."""
+    import overlay
     return [(g["t"] - 12, g["t"] + 16,
              f"{overlay.name_of(g)}: {overlay.clean(g.get('gift'), 20) or 'dar'} x{g.get('count') or 1}!")
-            for g in picked]
+            for g in best_gifts(events, streamer, limit)]
+
+
+def channel_name(template: str, streamer: str) -> str:
+    """Jméno do názvu Shortu z šablony YOUTUBE_TITLE („Shopaholic Adel – TikTok LIVE {datum}“ → Shopaholic Adel)."""
+    head = re.split(r"\s[–—-]\s|\{|\|", template or "", maxsplit=1)[0].strip()
+    return head or f"@{streamer}"
+
+
+def short_meta(g: dict, czk_per_coin: float) -> dict:
+    """14. 12.: údaje o daru ve Shortu (pro název a týdenní kompilaci) – uloží se vedle klipu jako .json."""
+    import overlay
+    coins = gift_value(g)
+    return {"t": g.get("t"), "uid": str(g.get("uid") or ""), "user": g.get("user") or "",
+            "who": overlay.name_of(g), "gift": overlay.clean(g.get("gift"), 30) or "dar",
+            "gift_id": str(g.get("gift_id") or ""), "count": max(int(g.get("count") or 1), 1),
+            "coins": coins, "kc": round(coins * czk_per_coin)}
+
+
+def short_title(meta: dict, channel: str) -> str:
+    """14. 12. (Jakub): název Shortu = kdo, co a za kolik – „Pepa poslal(a) Lion za 3 350 Kč 😱 | Shopaholic Adel #shorts“."""
+    import overlay
+    who = overlay.clean(meta.get("who"), 28) or "Někdo"
+    gift = meta.get("gift") or "dar"
+    if int(meta.get("count") or 1) > 1:
+        gift += f" ×{meta['count']}"
+    kc = f"{fmt_int(meta['kc'])} Kč" if meta.get("kc") else f"{fmt_int(meta.get('coins'))} coinů"
+    tail = f" | {channel} #shorts"
+    head = f"{who} poslal(a) {gift} za {kc} 😱"
+    return yt_clean(head[:100 - len(tail)] + tail)
 
 
 async def render_shorts(streamer: str, videos: list[Path], events: Path, cfg: RecordConfig,
-                        stats_file: Path | None = None) -> list[Path]:
-    """Krátké klipy na výšku z nejlepších momentů (viz best_moments) → složka pro YouTube."""
+                        stats_file: Path | None = None, czk_per_coin: float = 0.005 * 22.35) -> list[Path]:
+    """Krátké klipy na výšku z nejlepších momentů (viz best_gifts) → složka pro YouTube."""
     import overlay
     evs = overlay.load_events(events)
-    moments = best_moments(evs, streamer)
-    if not moments:
+    gifts = best_gifts(evs, streamer)
+    if not gifts:
         log.info("@%s: Shorts – žádný velký dar, klip se nevyrábí", streamer)
         return []
     res: list[Path] = []
-    for n, moment in enumerate(moments, 1):
+    for n, g in enumerate(gifts, 1):
+        moment = (g["t"] - 12, g["t"] + 16,
+                  f"{overlay.name_of(g)}: {overlay.clean(g.get('gift'), 20) or 'dar'} x{g.get('count') or 1}!")
         try:
-            dest = await render_short(streamer, videos, events, cfg, stats_file, moment, n, evs)
+            dest = await render_short(streamer, videos, events, cfg, stats_file, moment, n, evs,
+                                      short_meta(g, czk_per_coin))
         except Exception as ex:
             log.warning("@%s: krátký klip %s se nepovedl: %s", streamer, n, ex)
             continue
@@ -1873,7 +1933,8 @@ async def render_shorts(streamer: str, videos: list[Path], events: Path, cfg: Re
 
 
 async def render_short(streamer: str, videos: list[Path], events: Path, cfg: RecordConfig,
-                       stats_file: Path | None, moment: tuple[float, float, str], n: int, evs: list[dict]) -> Path | None:
+                       stats_file: Path | None, moment: tuple[float, float, str], n: int, evs: list[dict],
+                       meta: dict | None = None) -> Path | None:
     """Jeden krátký klip na výšku (1080×1920) → složka pro YouTube + .txt + zpráva na Telegram."""
     import overlay
     ws, we, title = moment
@@ -1906,12 +1967,19 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
         return None
     start_dt, _ = video_meta(video.stem)
     when = f" {start_dt.day}. {start_dt.month}. {start_dt.year}" if start_dt else ""
-    yt_title = yt_clean(f"{title} · @{streamer}{when} #shorts")[:100]
+    if meta:
+        yt_title = short_title(meta, channel_name(cfg.youtube_title, streamer))
+    else:
+        yt_title = yt_clean(f"{title} · @{streamer}{when} #shorts")[:100]
     desc = yt_clean(f"Moment z TikTok LIVE @{streamer}{when}." + (f"\nCelý žebříček dárců: {cfg.youtube_link}"
                                                                    if cfg.youtube_link else "") + "\n\n" + yt_hashtags(short=True))
     try:
         cfg.youtube_dir.mkdir(parents=True, exist_ok=True)
         dest = cfg.youtube_dir / f"{streamer}_{out.name}"
+        if meta:                                         # 14. 12.: údaje pro týdenní kompilaci (weekly.py)
+            dest.with_suffix(".json").write_text(json.dumps(
+                {**meta, "streamer": streamer, "stream_start": start_dt.isoformat() if start_dt else None,
+                 "clip_lead": round(ws + 12 - t0 - start, 2), "length": round(length, 2)}, ensure_ascii=False), encoding="utf-8")
         dest.with_suffix(".txt").write_text(f"NÁZEV:\n{yt_title}\n\nPOPIS:\n{desc}\n\n---\nSoubor: {dest.name}\n"
                                             f"Délka: {fmt_duration(length)} · klip na výšku (YouTube Shorts)\n",
                                             encoding="utf-8-sig")
@@ -2111,6 +2179,27 @@ def yt_match(videos: list[dict], streams: list[dict]) -> list[tuple[dict, int, i
     return out
 
 
+async def video_sync_from_drive(store: "Store", vid: str) -> None:
+    """14. 12.: k videu spárovanému s vysíláním načte z Drivu _youtube/<id>.sync.json (render_job) a zapíše ho
+    do databáze → web u darů ukáže ▶️ odkaz přímo na okamžik ve videu. Starší videa soubor nemají (nevadí)."""
+    if store.token or not (os.getenv("RECORD_UPLOAD") or "").strip():
+        return
+    import youtube_api
+    try:
+        data = json.loads(await asyncio.to_thread(drive_cat, youtube_api.sync_map_name(vid)))
+        segs = [{"a": float(x["a"]), "b": float(x["b"]), "o": float(x["o"])} for x in data.get("segments") or []]
+    except Exception as ex:
+        log.debug("Archiv záznamů: %s bez časování pro web (%s)", vid, str(ex)[:120])
+        return
+    if segs:
+        try:
+            await store._req("POST", "/rpc/set_video_sync", json={"p_video_id": vid, "p_segments": segs})
+            log.info("Archiv záznamů: video %s – časování darů pro web uloženo", vid)
+        except Exception as ex:
+            log.warning("Archiv záznamů: časování %s se nepodařilo uložit (spuštěný supabase/video_sync.sql?): %s",
+                        vid, ex)
+
+
 async def youtube_sync(store: "Store", streamer: str) -> None:
     channel = (os.getenv("YOUTUBE_CHANNEL_ID") or "").strip()
     if not channel:
@@ -2132,6 +2221,7 @@ async def youtube_sync(store: "Store", streamer: str) -> None:
                     continue
                 await store.set_stream_video(v["id"], sid, part, v["title"], v["published"] or now_iso())
                 done[v["id"]] = sid
+                await video_sync_from_drive(store, v["id"])
                 log.info("Archiv záznamů: video „%s“ → vysílání %s", v["title"], sid)
             for v in videos:
                 if v["id"] not in done and v["id"] not in warned and YT_DATE.search(v["title"] or ""):
@@ -2501,6 +2591,11 @@ async def telegram_button(cq: dict) -> None:
         await answer()
         return
     data = cq.get("data") or ""
+    p = re.fullmatch(r"(ytpa?):([\w-]{6,20})", data)
+    if p:                                                # 14. 12.: Zveřejnit (ytp = video, ytpa = video + Shorts)
+        await answer("Zveřejňuji…")
+        await publish_button(p.group(2), p.group(1) == "ytpa", msg)
+        return
     m = re.fullmatch(r"ytt:([\w-]{6,20}):(\d{1,2})", data)
     if not m:
         await answer()
@@ -2516,6 +2611,64 @@ async def telegram_button(cq: dict) -> None:
     import youtube_api
     log.info("YouTube %s: nastavena miniatura %s", vid, n)
     await TELEGRAM.send(f"✅ Miniatura <b>{n}</b> nastavena · <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studio</a>")
+
+
+def drive_cat(path: str) -> bytes:
+    """Soubor z Drivu (<RECORD_UPLOAD>/path) přes rclone – pro tlačítka v Telegramu."""
+    import youtube_api
+    remote = (os.getenv("RECORD_UPLOAD") or "").strip().rstrip("/")
+    rclone = os.getenv("RCLONE_PATH") or shutil.which("rclone")
+    if not remote or not rclone:
+        raise youtube_api.YouTubeError("chybí RECORD_UPLOAD nebo rclone – soubor na Drivu nenajdu")
+    r = subprocess.run([rclone, "cat", f"{remote}/{path}"], capture_output=True, timeout=180,
+                       creationflags=NO_WINDOW)
+    if r.returncode != 0:
+        raise youtube_api.YouTubeError(f"na Drivu chybí {path} ({r.stderr.decode(errors='replace')[-200:].strip()})")
+    return r.stdout
+
+
+async def publish_button(vid: str, everything: bool, msg: dict) -> None:
+    """14. 12.: tlačítko „Zveřejnit“ – video (a u „Zveřejnit vše“ i jeho Shorts) přepne na veřejné.
+    Po úspěchu tlačítka pod zprávou zmizí a místo nich je „✅ Zveřejněno“."""
+    import youtube_api
+    yt = youtube_api.YouTube.from_env()
+    if yt is None:
+        await TELEGRAM.send("⚠️ Nejde zveřejnit: na malině chybí YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / "
+                            "YOUTUBE_REFRESH_TOKEN v .env")
+        return
+    videos = [vid]
+    if everything:
+        try:
+            videos = json.loads(await asyncio.to_thread(drive_cat, youtube_api.publish_map_name(vid))).get("videos") \
+                or [vid]
+        except Exception as ex:
+            log.warning("Zveřejnění %s: seznam Shorts se nepodařilo načíst: %s", vid, ex)
+            await TELEGRAM.send(f"⚠️ Seznam Shorts k videu se nepodařilo načíst ({tg_escape(str(ex)[:300])}) – "
+                                "zveřejňuji aspoň hlavní video.")
+    ok, failed = 0, []
+    for v in videos:
+        try:
+            before = await yt.set_privacy(v, "public")
+            ok += 1
+            log.info("YouTube %s: zveřejněno (předtím %s)", v, before)
+        except Exception as ex:
+            log.warning("YouTube %s: zveřejnění selhalo: %s", v, ex)
+            failed.append(f"{v}: {ex}")
+    if ok and msg.get("message_id"):                      # tlačítka pryč, ať se neklepne dvakrát
+        try:
+            async with httpx.AsyncClient(timeout=20) as http:
+                await http.post(f"{TELEGRAM_API}/bot{TELEGRAM.token}/editMessageReplyMarkup",
+                                json={"chat_id": TELEGRAM.chat_id, "message_id": msg["message_id"],
+                                      "reply_markup": {"inline_keyboard": [[{"text": "✅ Zveřejněno",
+                                                                             "callback_data": "noop"}]]}})
+        except Exception as ex:
+            log.debug("editMessageReplyMarkup: %s", ex)
+    what = "Video je" if len(videos) == 1 else f"Zveřejněno {ok} z {len(videos)} videí"
+    text = (f"🌍 <b>{what + ' veřejné' if len(videos) == 1 else what}</b> · "
+            f"<a href=\"{youtube_api.watch_url(vid)}\">otevřít</a>") if ok else "⚠️ <b>Zveřejnění se nepovedlo</b>"
+    if failed:
+        text += "\n" + "\n".join(tg_escape(f[:300]) for f in failed[:5])
+    await TELEGRAM.send(text)
 
 
 async def set_youtube_thumbnail(vid: str, n: int) -> None:

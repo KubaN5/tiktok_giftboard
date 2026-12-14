@@ -5580,6 +5580,9 @@ def main() -> None:
         code = run_ffmpeg(cmd, tmp)
         if code != 0:
             sys.exit(f"ffmpeg skončil s chybou {code}")
+    if a.frame is None and not a.short:                  # 14. 12.: čas vysílání → čas ve videu (odkazy ▶️ na webu)
+        out.with_suffix(".sync.json").write_text(json.dumps(
+            {"base": round(t0 - a.delay + offset - GIFT_LAG, 3), "len": round(out_len, 3)}), encoding="utf-8")
     if a.frame is None and not a.short and ass.chapters:  # kapitoly pro popis na YouTube (sběrač je přečte)
         out.with_suffix(".chapters.json").write_text(json.dumps(ass.chapters, ensure_ascii=False), encoding="utf-8")
     if a.frame is None and not a.short:                  # momenty pro miniaturu + přepočet na Kč (sběrač je přečte)

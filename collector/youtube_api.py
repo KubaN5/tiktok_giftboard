@@ -276,6 +276,37 @@ class YouTube:
             raise YouTubeError(self._playlist_error(r))
         return pid
 
+    async def set_privacy(self, video_id: str, privacy: str = "public") -> str:
+        """14. 12.: změna viditelnosti (tlačítko „Zveřejnit“ v Telegramu). videos.update s part=status vynechané
+        embeddable / publicStatsViewable / license nastaví na výchozí → pošle se celý současný status. Vrací
+        předchozí viditelnost."""
+        if privacy not in PRIVACY:
+            raise YouTubeError(f"neznámá viditelnost {privacy!r}")
+        r = await self._api("GET", "videos", params={"part": "status", "id": video_id})
+        if r.status_code != 200:
+            raise YouTubeError(f"video se nepodařilo načíst: {self._reason(r)}")
+        items = r.json().get("items") or []
+        if not items:
+            raise YouTubeError("video na kanálu není (smazané?)")
+        cur = items[0].get("status") or {}
+        before = cur.get("privacyStatus") or ""
+        if before == privacy:
+            return before
+        status = {k: cur[k] for k in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids",
+                                      "containsSyntheticMedia") if k in cur}
+        status["privacyStatus"] = privacy
+        r = await self._api("PUT", "videos", params={"part": "status"}, json={"id": video_id, "status": status})
+        if r.status_code != 200:
+            why = self._reason(r)
+            if r.status_code == 403 and ("insufficient" in why.lower() or "scope" in why.lower()):
+                raise YouTubeError("přístup ke kanálu neumí měnit videa – spusť znovu python youtube_auth.py "
+                                   "client_secret.json a 3 nové řádky přepiš v GitHub secrets i v .env na malině")
+            raise YouTubeError(f"viditelnost se nezměnila: {why}")
+        got = ((r.json().get("status") or {}).get("privacyStatus")) or privacy
+        if got != privacy:
+            raise YouTubeError(f"YouTube nechal video jako {PRIVACY_CZ.get(got, got)}")
+        return before
+
     def _playlist_error(self, r: httpx.Response) -> str:
         why = self._reason(r)
         if r.status_code == 403 and ("insufficient" in why.lower() or "scope" in why.lower()):
@@ -299,6 +330,24 @@ def thumb_map_name(video_id: str) -> str:
 
 def thumb_map(files: list[str], title: str) -> str:
     return json.dumps({"thumbs": files, "title": title}, ensure_ascii=False)
+
+
+def sync_map_name(video_id: str) -> str:
+    """<cíl>/_youtube/<id>.sync.json = jak čas vysílání odpovídá času ve videu (malina ho zapíše do databáze)."""
+    return f"_youtube/{video_id}.sync.json"
+
+
+def publish_map_name(video_id: str) -> str:
+    """<cíl>/_youtube/<id>.publish.json = hlavní video + jeho Shorts (tlačítko „Zveřejnit vše“, obslouží malina)."""
+    return f"_youtube/{video_id}.publish.json"
+
+
+def publish_buttons(video_id: str, shorts: int = 0, short: bool = False) -> dict:
+    """14. 12.: tlačítka pod zprávou o nahraném videu (callback ytp:<id> = jen toto video, ytpa:<id> = i jeho Shorts)."""
+    row = [{"text": "🌍 Zveřejnit" if short or not shorts else "🌍 Zveřejnit video", "callback_data": f"ytp:{video_id}"}]
+    if shorts and not short:
+        row.append({"text": f"🌍 Zveřejnit vše (+{shorts} Shorts)", "callback_data": f"ytpa:{video_id}"})
+    return {"inline_keyboard": [row]}
 
 
 async def _selftest(privacy: str) -> int:

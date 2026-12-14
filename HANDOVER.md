@@ -613,3 +613,31 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - 10. 12.: originální animace darů TikToku se nepřekrývají – jdou po sobě jako v aplikaci (další počká na konec předchozí + 0,3 s). Zlatá kartička v chatu a bublina ve videu zůstávají v čase daru. `OVERLAY_ANIM_QUEUE=0` vypne.
 - 10. 12.: v přehledu smazaných / ztlumených se stejný text od více lidí (řetězovky „kopírujte“) sloučí do jednoho řádku „a, b a N další“ + text ×N; porovnává se bez diakritiky, velkých písmen a interpunkce. `OVERLAY_DEL_MERGE=0` vypne.
 - 10. 12.: „Celkově – top 3“ bez podbarvení – jen zlatý nápis a datum mezi dvěma zlatými čarami 3 px (`OVERLAY_SUBHEAD=lines`, výchozí; `band` = dřívější zlatý pruh). Hlavičky nahoře zůstávají zlatá + modrá; ztlumené palety `jemna` / `velmi-jemna` jsou k dispozici v `OVERLAY_HEAD_PALETTE`.
+
+## Zveřejnit z Telegramu, kompilace týdne, názvy Shorts, ▶️ momenty na webu (14. 12. 2026, Jakub)
+- **Tlačítko „Zveřejnit“:** `render_job.upload_youtube` posílá zprávy s tlačítky (`youtube_api.publish_buttons`): u hlavního
+  videa „🌍 Zveřejnit video“ (`ytp:<id>`) + „🌍 Zveřejnit vše (+N Shorts)“ (`ytpa:<id>`, seznam v `<cíl>/_youtube/<id>.publish.json`),
+  u každého Shortu „🌍 Zveřejnit“. Obsluhuje malina (`tracker.publish_button` přes `telegram_button`):
+  `YouTube.set_privacy()` = GET status + PUT celého statusu (vynechané `embeddable` / `publicStatsViewable` / `license`
+  by videos.update vrátil na výchozí). Po úspěchu se tlačítka vymění za „✅ Zveřejněno“. Potřebuje scope `youtube` (má od 8. 12.).
+- **Názvy Shorts:** `short_title()` = „{kdo} poslal(a) {dar ×N} za {Kč} 😱 | {kanál} #shorts“; kanál = začátek `YOUTUBE_TITLE`
+  před „ – “ (`channel_name`). Částka v Kč kurzem dne vysílání (`thumb_rate` z overlaye). Vedle klipu `<short>.json`
+  (`short_meta`: kdo, uid, dar, gift_id, počet, coiny, Kč, `clip_lead`) – podklad pro kompilaci. Popisek ve videu beze změny.
+  `best_moments` rozdělen na `best_gifts` (události) + popisky.
+- **Kompilace týdne:** `collector/weekly.py` + workflow „Kompilace týdne“ (`weekly.yml`, pondělí 5:41 UTC; ručně s volbou
+  týdne / zkoušky `dry` / `force`). Shorts z `<cíl>/YouTube` podle data vysílání (po–ne), top `WEEKLY_TOP` (10) podle coinů,
+  odpočet N → 1: 1920×1080, klip uprostřed (608×1080), pod ním rozmazaný, vlevo pořadí / profilovka / dárce / dar / Kč, vpravo
+  „TOP DÁRKY TÝDNE“ + tečky odpočtu + web. Úvod 3,5 s, závěr 5 s (největší dar týdne, web, @Galeriehanby), kapitoly
+  v popisu, odkazy na celá vysílání (ID z `_fronta/hotovo`), vlastní miniatura (TOP N DÁRKŮ TÝDNE + „až X Kč“ + snímek
+  z 1. místa). Upload `WEEKLY_PRIVACY` (unlisted) + tlačítko Zveřejnit; `WEEKLY_PLAYLIST` volitelně. Hotový týden =
+  `<cíl>/_kompilace/<pondělí>.json` (další běh nenahraje znovu). Starší Shorts bez `.json` → dar dopočítán z událostí
+  (`best_gifts` nad events z úlohy v `_fronta/hotovo`; `_prace` drží 14 dní). Pod 3 Shorts se nevyrábí (zpráva na Telegram).
+  Test lokálně: falešný rclone `/home/claude/wtest/bin/rclone` (remote `gdrive:` = složka), `--dry`.
+- **▶️ Momenty na YouTube (detail dárce):** overlay zapíše `<video>.sync.json` {base, len} (čas ve videu = epoch − base,
+  base = t0 − delay + offset − GIFT_LAG) → `render_overlays` složí úseky dílů {a, b, o} (spojené video: o = začátek dílu)
+  → `<YouTube>/<video>.sync.json` → `render_job` po uploadu `<cíl>/_youtube/<id>.sync.json` → malina při spárování videa
+  z RSS (`youtube_sync` → `video_sync_from_drive`) → RPC `set_video_sync` → tabulka `video_sync`. Web volá
+  `donor_moments(p_streamer, p_user_id, p_limit)` (největší dary ve zveřejněných videích, čas 5 s před darem) → sekce
+  „Momenty na YouTube“ s „▶ Přehrát“ (`watch?v=…&t=…s`). Funguje jen pro videa vyrobená od 14. 12. (starší časování nemají).
+  **DB: `supabase/video_sync.sql` (kopie v schema.sql) – spustit v Supabase SQL Editoru** (MCP 14. 12. hlásil „nemáš oprávnění“).
+- Malina po aktualizaci: `git pull` + `docker compose up -d --build` (tracker.py, youtube_api.py).

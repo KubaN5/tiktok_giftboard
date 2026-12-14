@@ -82,10 +82,12 @@ def run_url() -> str:
     return ""
 
 
-async def send(messages: list[str]) -> None:
+async def send(messages: list) -> None:
+    """Zprávy na Telegram; položka (text, tlačítka) = zpráva s tlačítky pod ní."""
     if tracker.TELEGRAM:
         for m in messages:
-            await tracker.TELEGRAM.send(m, retries=2)
+            text, markup = m if isinstance(m, tuple) else (m, None)
+            await tracker.TELEGRAM.send(text, retries=2, markup=markup)
 
 
 async def fill_from_db(job: dict) -> None:
@@ -220,7 +222,8 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
         else:
             rclone_ok("moveto", f"{remote}/{QUEUE}/{name}", f"{remote}/{DONE}/{name}")
         shown = str(up)
-        await send([m.replace(tracker.tg_escape(shown), tracker.tg_escape(remote)) for m in messages])
+        fix = lambda t: t.replace(tracker.tg_escape(shown), tracker.tg_escape(remote))
+        await send([(fix(m[0]), m[1]) if isinstance(m, tuple) else fix(m) for m in messages])
         if tracker.TELEGRAM:
             ids = job.get("youtube_ids") or {}
             for photos, caption, meta in albums:
@@ -254,13 +257,15 @@ def is_short(video: Path) -> bool:
 
 
 async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remote: str, job: dict,
-                         streamer: str) -> list[str]:
+                         streamer: str) -> list:
     """Nahraje hotová videa z <práce>/up/YouTube (hlavní video první, pak Shorts). ID ukládá do job["youtube_ids"]
     (klíč = název souboru) – přerender stejné úlohy už nahrané video nenahraje podruhé. Vrací zprávy na Telegram."""
     esc = tracker.tg_escape
     ids: dict = job.setdefault("youtube_ids", {})
     cz = youtube_api.PRIVACY_CZ.get(privacy, privacy)
     msgs: list[str] = []
+    main: tuple[int, str] | None = None                  # (index zprávy, id) hlavního videa – tlačítka až nakonec
+    shorts: list[str] = []
     for v in sorted((up / "YouTube").glob("*.mp4"), key=lambda p: (is_short(p), p.name)):
         short = is_short(v)
         drive = f"{remote}/YouTube/{v.name}"
@@ -271,6 +276,8 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
             msgs.append(f"⚠️ <b>Upload na YouTube se nepovedl</b> ({esc(ex)})\nNahraj ručně: 📁 <code>{esc(drive)}</code>")
             continue
         if v.name in ids:
+            if short:
+                shorts.append(ids[v.name])
             log.info("YouTube: %s už je nahrané (%s) – přeskakuji", v.name, ids[v.name])
             msgs.append(f"ℹ️ Video už bylo na YouTube nahrané dřív: "
                         f"<a href=\"{youtube_api.watch_url(ids[v.name], short)}\">{esc(title)}</a>")
@@ -293,8 +300,13 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
                  res.get("privacy"))
         link = f"<a href=\"{youtube_api.watch_url(vid, short)}\">{esc(title)}</a>"
         if short:
+            shorts.append(vid)
             msg = f"📱 <b>Short nahrán na YouTube</b> ({cz})\n{link}"
         else:
+            main = (len(msgs), vid)
+            sync = v.with_suffix(".sync.json")         # 14. 12.: pro odkazy ▶️ na webu (zapíše malina)
+            if sync.exists():
+                rclone_ok("copyto", str(sync), f"{remote}/{youtube_api.sync_map_name(vid)}")
             msg = (f"✅ <b>Video nahráno na YouTube</b> ({cz})\n@{esc(streamer)} · {link}\n"
                    f"Zkontroluj a zveřejni v <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studiu</a>.")
             playlist = ((job.get("youtube") or {}).get("playlist") or "").strip()
@@ -310,8 +322,25 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
         if got and got != privacy:
             msg += (f"\n⚠️ YouTube ho nastavil jako <b>{esc(youtube_api.PRIVACY_CZ.get(got, got))}</b> místo {cz} – "
                     "zámek neověřených API projektů možná pořád platí.")
-        msgs.append(msg)
+        if (got or privacy) != "public":                 # 14. 12.: tlačítko „Zveřejnit“ (obslouží malina)
+            msgs.append((msg, youtube_api.publish_buttons(vid, short=short)))
+        else:
+            msgs.append(msg)
+    if main is not None and isinstance(msgs[main[0]], tuple):
+        i, vid = main
+        msgs[i] = (msgs[i][0], youtube_api.publish_buttons(vid, len(shorts)))
+        if shorts:
+            write_publish_map(remote, vid, [vid, *shorts])
     return msgs
+
+
+def write_publish_map(remote: str, vid: str, videos: list[str]) -> None:
+    """<cíl>/_youtube/<id>.publish.json – co zveřejní tlačítko „Zveřejnit vše“ (hlavní video + Shorts)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "publish.json"
+        f.write_text(json.dumps({"videos": videos}), encoding="utf-8")
+        rclone_ok("copyto", str(f), f"{remote}/{youtube_api.publish_map_name(vid)}")
 
 
 def write_thumb_maps(remote: str, work: Path, job: dict, albums: list) -> None:
