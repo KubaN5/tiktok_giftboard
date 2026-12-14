@@ -5540,15 +5540,20 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[s0]scale={vw}:{vh}[v0]")
     for i, (box, dest, _) in enumerate(groups, 1):
         parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
-    if (GLASS == "video" and not geo.short) or (geo.short and SHORT_BG == "blur"):   # sklo / Shorts: rozmazaný stream
+    if (GLASS in ("video", "barvy") and not geo.short) or (geo.short and SHORT_BG == "blur"):   # sklo / Shorts: rozmazaný stream
         parts[0] = parts[0].replace(f"split={n + 1}", f"split={n + 2}").replace("[s0]", "[s0][sbg]", 1) if n else \
             parts[0].replace("[s0]", ",split=2[s0][sbg]")
         qw, qh = geo.cw // 4, geo.ch // 4
         eq_ = "eq=brightness=-0.16:saturation=1.2" if geo.short else (
             "eq=brightness=0.10:saturation=1.25" if _L else "eq=brightness=-0.20:saturation=1.15")   # Shorts / tmavé vzhledy tmavší
         mid = "crop=iw:ih/2:0:ih/4," if geo.short else ""   # Shorts: jen prostředek (okna duelu), ne černé pruhy
-        parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
-                     f"{eq_},scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
+        if GLASS == "barvy" and not geo.short:          # 14. 12.: jen barvy streamu (zmenšený na 8×14 bodů → žádný obličej)
+            eq_b = "eq=brightness=0.12:saturation=0.85" if _L else "eq=brightness=-0.22:saturation=0.9"
+            parts.append(f"[sbg]scale=8:14,scale=192:108:flags=bicubic,boxblur=14:3,{eq_b},"
+                         f"scale={geo.cw}:{geo.ch}:flags=bicubic,format=yuv420p[bg]")
+        else:
+            parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
+                         f"{eq_},scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
     elif GLASS in ("blobs", "seda", "seda-vzor") and not geo.short:   # sklo: statický obrázek pozadí (jen jednou)
         bgp = glass_bg(geo.cw, geo.ch, GLASS)
         parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
