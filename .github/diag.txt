@@ -1,3 +1,4 @@
 # Diagnostika (workflow „Diagnostika – přehled ztlumených komentářů“): uloha = datum vysílání
 uloha: 2026-12-09
 1 svetly: OVERLAY_THEME=light
+# znovu 23:53

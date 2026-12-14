@@ -123,7 +123,7 @@ async def main() -> int:
         for idx, video in enumerate(local):
             flags = [*(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(local) - 1 else [])]
             r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out",
-                                str(work / "diag.mp4"), "--ffmpeg", ffmpeg, "--frame", "8", *extra, *flags],
+                                str(work / "diag.mp4"), "--ffmpeg", ffmpeg, "--frame", "0", *extra, *flags],
                                env={**os.environ, "OVERLAY_DEBUG": "1"}, capture_output=True, text=True)
             dur = float(probe(video, "format=duration").split("x")[0] or 0)
             lines = [x for x in r.stdout.splitlines() if "Ztlumeno / smazáno" in x or "přepnutí (s výstupu)" in x]
