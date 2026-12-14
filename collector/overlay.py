@@ -163,6 +163,12 @@ THEMES = {
 _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
+# 14. 12. (Jakub): GALERIE s původním vzhledem hlaviček (podbarvená 3D hlavička, nadpis Arialem) – výchozí;
+# OVERLAY_GAL_HEAD=nova = šedá hlavička s barevnou linkou a nadpisem v Pillow
+GAL_HEAD_ORIG = os.getenv("OVERLAY_GAL_HEAD", "puvodni").strip().lower() != "nova"
+if THEME == "galerie" and GAL_HEAD_ORIG:
+    TH = dict(TH, heads={"board": ("#6A5A36", "#FFD56A", "#7E6B3E", "#E0B040"),
+                         "panel": ("#3D5378", "#A8CAFF", "#4C6590", "#6E9BE6")})
 STYLED = THEME != "dark"                                 # 3D panely, podbarvené hlavičky, kartičky (vše kromě dark)
 GALERIE = THEME == "galerie"                             # 14. 12.: panely, stěna a nadpisy kreslí Pillow (galerie_base)
 _L = THEME in ("light", "tlumena", "seda")              # světlý podklad (tmavší odstíny medailí, stíny přes video)
@@ -1427,6 +1433,8 @@ GAL_TONES = {   # 14. 12. (Jakub): neutrální tmavě šedá, ne do hněda
              "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
     "svetla": {"wall": ((110, 111, 115), (76, 77, 81), (56, 57, 60)), "face": ((94, 95, 99), (85, 86, 90)),
                "head": ((110, 111, 116), (101, 102, 107)), "well": ((70, 71, 75), (77, 78, 82))},
+    "grafit": {"wall": ((70, 71, 75), (44, 45, 49), (30, 31, 34)), "face": ((66, 67, 71), (58, 59, 63)),
+               "head": ((82, 83, 88), (74, 75, 80)), "well": ((44, 45, 49), (50, 51, 55))},
     # 14. 12. (Jakub): stěna skoro tak světlá jako původní vzhled, panely zůstávají tmavě šedé
     "svetla-stena": {"wall": ((242, 243, 246), (226, 228, 232), (206, 208, 213)), "face": ((76, 77, 81), (68, 69, 73)),
                      "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
@@ -1572,9 +1580,16 @@ def galerie_base(ass: "Ass"):
 
     for box, title, key in ass.chrome.get("panels", []):
         x, y, w, h = box
-        shadow(box, 20, 16, 30, 120)                     # měkký stín na stěně
-        shadow(box, 20, 2, 3, 120)                       # těsný stín u hrany
-        base.paste(vgrad(w, h, *GAL_FACE), (x, y), rr_mask(w, h, 20))
+        rad = 16 if not title else 20                    # původní hlavička (titulky) má zaoblení 16
+        shadow(box, rad, 16, 30, 120)                    # měkký stín na stěně
+        shadow(box, rad, 2, 3, 120)                      # těsný stín u hrany
+        base.paste(vgrad(w, h, *GAL_FACE), (x, y), rr_mask(w, h, rad))
+        if not title:                                    # hlavičku kreslí titulky (původní vzhled)
+            ol = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+            ImageDraw.Draw(ol).rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=rad * S, outline=(0, 0, 0, 90),
+                                                 width=S)
+            base.alpha_composite(ol.resize((w, h), Image.LANCZOS), (x, y))
+            continue
         base.paste(vgrad(w, HEAD_H, *GAL_TONE["head"]), (x, y), rr_mask(w, HEAD_H, 20, top_only=True))
         d = ImageDraw.Draw(base)
         d.rectangle((x, y + HEAD_H - 1, x + w - 1, y + HEAD_H), fill=GAL_ACCENT[key] + (255,))   # barevná linka
@@ -1625,9 +1640,11 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
     if GALERIE:                                          # 14. 12.: panel kreslí Pillow do pozadí (galerie_base)
-        ass.chrome.setdefault("panels", []).append((box, title, "board" if box == ass.geo.board else "panel"))
-        return
-    if PANEL_3D and STYLED and not GLASS:     # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+        ass.chrome.setdefault("panels", []).append((box, "" if GAL_HEAD_ORIG else title,
+                                                    "board" if box == ass.geo.board else "panel"))
+        if not GAL_HEAD_ORIG:
+            return
+    if PANEL_3D and STYLED and not GLASS and not GALERIE:   # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
         # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
         # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
@@ -1640,7 +1657,9 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                       extra=rf"\blur18\clip({c[0]},{c[1]},{c[2]},{c[3]})")
         ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0,   # 10. 12.: užší hrana (dřív 6 px)
                   extra=rf"\clip({px},{py + ph - R},{px + pw},{py + ph + 3})")
-    if GLASS:                                            # sklo: průsvitná výplň + světlý okraj (jen obrys)
+    if GALERIE:                                          # deska je v pozadí, tady jen původní hlavička
+        pass
+    elif GLASS:                                          # sklo: průsvitná výplň + světlý okraj (jen obrys)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), P_FILL, GLASS_A, layer=0)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), "&HFFFFFF&", "&HFF&", layer=0,
                   extra=r"\bord1.5\3c&HFFFFFF&\3a" + ("&H20&" if _L else "&HB0&"))
