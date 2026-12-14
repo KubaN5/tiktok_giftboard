@@ -6,7 +6,7 @@ Stejně jako ostrá výroba (render_job.py): všechny díly vysílání s úvode
 z databáze (jen čtení), profilovky, obrázky z _assety. Výsledek jen na Drive do <cíl>/_nahledy/cele_<vysílání>/
 a zpráva na Telegram. Na YouTube nic, do databáze nic, fronta _fronta se nemění.
 
-Konfigurace .github/nahled-cele.txt: „uloha: 2026-12-09“ (začátek názvu úlohy v _fronta/hotovo; víc vysílání
+Konfigurace .github/nahled-cele.txt: „uloha: 2026-12-09“ (část názvu úlohy v _fronta/hotovo, např. datum; víc vysílání
 ten den → to s nejvíc dary) a řádky „název: PROMĚNNÉ“ jako u nahled.txt. --only N = jen N-tá varianta
 (každá varianta běží ve workflow jako samostatná úloha, všechny současně).
 """
@@ -62,9 +62,9 @@ async def main() -> int:
     prefix = (opts.get("uloha") or "").strip()
     names = sorted((f["Name"] for f in json.loads(render_job.rclone(
         "lsjson", f"{remote}/_fronta/hotovo", "--files-only", capture=True).stdout or "[]")
-        if f["Name"].endswith(".json") and f["Name"].startswith(prefix)), reverse=True)
+        if f["Name"].endswith(".json") and prefix in f["Name"]), reverse=True)   # <účet>_<datum>_<čas>.json
     if not names:
-        raise SystemExit(f"V _fronta/hotovo není úloha začínající „{prefix}“")
+        raise SystemExit(f"V _fronta/hotovo není úloha s „{prefix}“ v názvu")
     best = None
     for name in names:
         job = json.loads(render_job.rclone("cat", f"{remote}/_fronta/hotovo/{name}", capture=True).stdout)
