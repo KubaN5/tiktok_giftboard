@@ -199,6 +199,9 @@ def _th(key: str, dark: str) -> str:
     return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
 
 
+# 14. 12. (Jakub: „nejdřív ztmav pozadí, tmavší šedá“): OVERLAY_BG=#RRGGBB = jen barva pozadí kolem panelů
+if re.fullmatch(r"#?[0-9A-Fa-f]{6}", os.getenv("OVERLAY_BG", "").strip()) and STYLED:
+    TH = dict(TH, bg="#" + os.getenv("OVERLAY_BG").strip().lstrip("#").upper())
 BG_COLOR = ("0x" + TH["bg"].lstrip("#")) if STYLED else "0x0F0F12"   # pozadí snímku (ffmpeg); Shorts vždy tmavé
 BG_DARK = "0x0F0F12"
 P_BORDER = _th("border", "&H3A3A3A&")                    # rámeček panelu
