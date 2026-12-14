@@ -2,6 +2,8 @@
 # Řádek = „název: PROMĚNNÉ“. delka = sekund videa, uloha = soubor z _fronta/hotovo (prázdné = nejnovější),
 # start = sekunda prvního dílu (prázdné = nejrušnější úsek).
 delka: 90
+# usek: duel = celý duel (od 15 s před začátkem do 25 s po konci), delka se pak nepoužije
+usek: duel
 1 Sklo sede tmavsi: OVERLAY_THEME=seda-tmavsi OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
 2 Galerie grafit: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=grafit
 3 Galerie seda: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=seda

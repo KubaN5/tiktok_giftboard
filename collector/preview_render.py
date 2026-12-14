@@ -8,7 +8,7 @@ v každém vzhledu ze souboru .github/nahled.txt. Videa nahraje na Drive do <cí
 (720p) pošle na Telegram. Na YouTube nic nenahrává a nic dalšího nemění.
 
 nahled.txt: řádek „název: PROMENNA=hodnota PROMENNA=hodnota …“; volitelně „delka: 90“, „uloha: <soubor úlohy>“,
-„start: 1234“ (sekunda prvního dílu).
+„start: 1234“ (sekunda prvního dílu), „usek: duel“ (celý duel s nejvíc dary z nejnovějšího vysílání s duelem).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def read_config(path: Path) -> tuple[dict, list[tuple[str, dict]]]:
         if not line or line.startswith("#") or ":" not in line:
             continue
         name, rest = (x.strip() for x in line.split(":", 1))
-        if name.lower() in ("delka", "uloha", "start"):
+        if name.lower() in ("delka", "uloha", "start", "usek"):
             opts[name.lower()] = rest
             continue
         env = {}
@@ -79,12 +79,17 @@ async def send_video(path: Path, caption: str, length: float = 0) -> None:
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat or path.stat().st_size > 49 * 1024 * 1024:
         return
+    w, h = ("1280", "720") if path.stat().st_size > 0 else ("", "")
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout.strip().split(",")
+    if len(probe) == 2:
+        w, h = probe
     async with httpx.AsyncClient(timeout=300) as http:
         with path.open("rb") as f:
             r = await http.post(f"https://api.telegram.org/bot{token}/sendVideo",
                                 # rozměry posílat vždy – bez nich Telegram občas video zobrazí roztažené / smáčknuté
                                 data={"chat_id": chat, "caption": caption, "supports_streaming": "true",
-                                      "width": "1280", "height": "720", "duration": str(int(length))},
+                                      "width": w, "height": h, "duration": str(int(length))},
                                 files={"video": (path.name, f, "video/mp4")})
         if r.status_code != 200:
             log.warning("Telegram video %s: %s %s", path.name, r.status_code, r.text[:200])
@@ -102,28 +107,49 @@ async def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
 
-    name = opts.get("uloha")
-    if not name:
-        jobs = sorted(f["Name"] for f in json.loads(render_job.rclone("lsjson", f"{remote}/_fronta/hotovo", "--files-only",
-                                                                       capture=True).stdout or "[]")
-                      if f["Name"].endswith(".json"))
-        if not jobs:
-            raise SystemExit("V _fronta/hotovo není žádná úloha")
-        name = jobs[-1]
-    job = json.loads(render_job.rclone("cat", f"{remote}/_fronta/hotovo/{name}", capture=True).stdout)
-    log.info("Úloha %s: @%s, díly %s", name, job["streamer"], ", ".join(Path(v).name for v in job["videos"]))
+    duel = (opts.get("usek") or "").lower().startswith("duel")
+    names = [opts["uloha"]] if opts.get("uloha") else sorted(
+        (f["Name"] for f in json.loads(render_job.rclone("lsjson", f"{remote}/_fronta/hotovo", "--files-only",
+                                                         capture=True).stdout or "[]") if f["Name"].endswith(".json")),
+        reverse=True)
+    if not names:
+        raise SystemExit("V _fronta/hotovo není žádná úloha")
+    import overlay
+    pick = None
+    for name in names[:15]:                       # u duelu: nejnovější vysílání, ve kterém nějaký duel byl
+        job = json.loads(render_job.rclone("cat", f"{remote}/_fronta/hotovo/{name}", capture=True).stdout)
+        ev = work / Path(job["events"]).name
+        if not render_job.rclone_ok("copyto", f"{remote}/{job['events']}", str(ev)):
+            continue
+        events = overlay.load_events(ev)
+        if not duel:
+            pick = (name, job, ev, events, job["videos"][0], None)
+            break
+        gifts = [e["t"] for e in events if e.get("type") == "gift"]
+        battles = [b for b in overlay.parse_battles(events) if b.get("finish") or b.get("end_at")]
+        if battles:                               # duel s nejvíc dary
+            b = max(battles, key=lambda b: sum(1 for g in gifts if b["start"] <= g <= (b["finish"] or b["end_at"])))
+            parts = sorted((float(e["t"]), e.get("file")) for e in events if e.get("type") == "part")
+            vid = job["videos"][0]
+            for t, f in parts:                    # díl, ve kterém duel začal
+                if t <= b["start"] and f:
+                    vid = next((v for v in job["videos"] if Path(v).stem in (f, f + "_dil1")), vid)
+            pick = (name, job, ev, events, vid, b)
+            break
+        log.info("%s: bez duelu, zkouším starší vysílání", name)
+    if pick is None:
+        raise SystemExit("Žádné vysílání s duelem v posledních úlohách" if duel else "Úlohu se nepodařilo načíst")
+    name, job, ev, events, vid, battle = pick
+    log.info("Úloha %s: @%s, díl %s", name, job["streamer"], Path(vid).name)
     await render_job.fill_from_db(job)
-    video = work / Path(job["videos"][0]).name
-    if not render_job.rclone_ok("copyto", f"{remote}/{job['videos'][0]}", str(video)):
-        if job.get("combine"):
+    video = work / Path(vid).name
+    if not render_job.rclone_ok("copyto", f"{remote}/{vid}", str(video)):
+        if job.get("combine") and len(job["videos"]) == 1:
             video = work / f"{job['combine']}.mp4"
             if not render_job.rclone_ok("copyto", f"{remote}/{job['streamer']}/{job['combine']}.mp4", str(video)):
                 raise SystemExit("Video vysílání se nepodařilo stáhnout")
         else:
             raise SystemExit("Video vysílání se nepodařilo stáhnout")
-    ev = work / Path(job["events"]).name
-    if not render_job.rclone_ok("copyto", f"{remote}/{job['events']}", str(ev)):
-        raise SystemExit("Události vysílání se nepodařilo stáhnout")
     if job.get("avatars"):
         render_job.rclone_ok("copyto", f"{remote}/{job['avatars']}",
                              str(ev.with_name(ev.name.replace(".events.jsonl", ".avatars.zip"))))
@@ -137,11 +163,13 @@ async def main() -> int:
         p.write_text(json.dumps(job["stats"], ensure_ascii=False), encoding="utf-8")
         extra += ["--stats", str(p)]
 
-    import overlay
-    events = overlay.load_events(ev)
     t0 = overlay.part_start(events, video)
     dur = duration(ffmpeg, video)
-    start = float(opts["start"]) if opts.get("start") else busiest(events, t0, dur, length)
+    if battle:                                    # celý duel: 15 s před startem až 25 s po konci (výsledek)
+        start = max(0.0, battle["start"] - t0 - 15)
+        length = min(dur - start, (battle["finish"] or battle["end_at"]) - t0 + 25 - start)
+    else:
+        start = float(opts["start"]) if opts.get("start") else busiest(events, t0, dur, length)
     log.info("Úsek %d:%02d – %d:%02d z %d min", start // 60, start % 60, (start + length) // 60, (start + length) % 60,
              dur // 60)
 
@@ -162,13 +190,17 @@ async def main() -> int:
         subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-c:v", "libx264",
                         "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
                         str(small)], capture_output=True)
+        if small.exists() and small.stat().st_size > 48 * 1024 * 1024:    # dlouhý duel → menší rozlišení
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=854:480,setsar=1", "-c:v",
+                            "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "64k",
+                            "-movflags", "+faststart", str(small)], capture_output=True)
         if small.exists():
-            await send_video(small, f"{i}. {vname}", length)
+            await send_video(small, vname + (" – duel" if battle else ""), length)
         done.append(out.name)
     if tracker.TELEGRAM:
         await tracker.TELEGRAM.send(
             f"🎬 <b>Zkušební render vzhledů hotový</b> ({len(done)} z {len(variants)})\n"
-            f"Úsek {int(start // 60)}:{int(start % 60):02d} vysílání {tracker.tg_escape(name.replace('.json', ''))}\n"
+            f"{'Duel, ' if battle else ''}úsek {int(start // 60)}:{int(start % 60):02d} vysílání {tracker.tg_escape(name.replace('.json', ''))}\n"
             f"Plná kvalita na Drivu: <code>{tracker.tg_escape(dest)}</code>")
     return 0 if done else 1
 
