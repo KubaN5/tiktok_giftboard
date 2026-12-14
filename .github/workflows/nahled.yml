@@ -17,7 +17,7 @@ permissions:
 jobs:
   nahled:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 300
     env:
       RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
