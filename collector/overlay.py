@@ -5726,7 +5726,8 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
             # barvy-stred: barvy jen z prostředku obrazu (okna duelu) – při duelu nepřebarví pozadí černé okraje
             crop_b = "crop=iw:ih/2:0:ih/4," if GLASS == "barvy-stred" else ""
             parts.append(f"[sbg]{crop_b}scale=8:14,scale=192:108:flags=bicubic,boxblur=14:3,{eq_b},"
-                         f"scale={geo.cw}:{geo.ch}:flags=bicubic,format=yuv420p[bg]")
+                         f"scale={geo.cw}:{geo.ch}:flags=bicubic,setsar=1,format=yuv420p[bg]")   # 15. 12.: bez setsar
+                                                 # zdědil výstup poměr bodů z 8×14 → přehrávač video smáčkl
         else:
             parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
                          f"{eq_},scale={geo.cw}:{geo.ch},format=yuv420p[bg]")

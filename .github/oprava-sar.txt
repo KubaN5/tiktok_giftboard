@@ -1,0 +1,2 @@
+# změna tohoto souboru spustí opravu smáčknutých videí v _nahledy
+1
