@@ -1427,6 +1427,11 @@ GAL_TONES = {   # 14. 12. (Jakub): neutrální tmavě šedá, ne do hněda
              "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
     "svetla": {"wall": ((110, 111, 115), (76, 77, 81), (56, 57, 60)), "face": ((94, 95, 99), (85, 86, 90)),
                "head": ((110, 111, 116), (101, 102, 107)), "well": ((70, 71, 75), (77, 78, 82))},
+    # 14. 12. (Jakub): stěna skoro tak světlá jako původní vzhled, panely zůstávají tmavě šedé
+    "svetla-stena": {"wall": ((242, 243, 246), (226, 228, 232), (206, 208, 213)), "face": ((76, 77, 81), (68, 69, 73)),
+                     "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
+    "stredni": {"wall": ((156, 157, 161), (128, 129, 133), (104, 105, 109)), "face": ((76, 77, 81), (68, 69, 73)),
+                "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
 }
 GAL_ACCENT = {"board": (214, 172, 84), "panel": (110, 152, 214)}       # linka pod hlavičkou: zlatá / modrá
 GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "seda").strip().lower(), GAL_TONES["seda"])
