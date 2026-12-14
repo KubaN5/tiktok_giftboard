@@ -274,6 +274,37 @@
   .dd-gi small { display:block; color:var(--muted); font-size:11.5px; }
   .dd-gi b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dd-gi span { display:block; color:var(--muted); font-size:12px; }
+  /* 14. 12.: banner „Adéla je právě LIVE“ (jen během vysílání, data z live_now á 10 s) */
+  .lvb { position:relative; margin:4px 0 18px; border-radius:16px; padding:14px 16px;
+         background:linear-gradient(110deg,rgba(254,44,85,.18),rgba(37,244,238,.09)); border:1.5px solid rgba(254,44,85,.65);
+         animation:lvp 2.4s infinite; }
+  @keyframes lvp { 0% { box-shadow:0 0 0 0 rgba(254,44,85,.45); } 70% { box-shadow:0 0 0 12px rgba(254,44,85,0); } 100% { box-shadow:0 0 0 0 rgba(254,44,85,0); } }
+  .lvb .tp { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .lvb .av { width:52px; height:52px; border-radius:50%; flex:none; position:relative; display:grid; place-items:center;
+             background:linear-gradient(135deg,#fe2c55,#7a2cff); color:#fff; font-weight:800; font-size:22px; box-shadow:0 0 0 3px #fe2c55; }
+  .lvb .av img { position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover; }
+  .lvb .av i { position:absolute; left:50%; bottom:-8px; transform:translateX(-50%); background:#fe2c55; color:#fff; font-size:10px; font-weight:800; line-height:1;
+               font-style:normal; padding:3px 5px; border-radius:4px; letter-spacing:.5px; z-index:1; }
+  .lvb .hd { min-width:0; flex:1; }
+  .lvb h2 { margin:0; font-size:18px; font-weight:800; }
+  .lvb h2 .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#fe2c55; margin-right:7px; vertical-align:2px; animation:lvbl 1s infinite alternate; }
+  @keyframes lvbl { to { opacity:.25; } }
+  .lvb .mt { color:var(--muted); font-size:13px; margin-top:2px; }
+  .lvb .ti { font-size:13px; margin-top:3px; font-style:italic; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lvb .go { margin-left:auto; background:#fe2c55; color:#fff; font-weight:800; font-size:14px; padding:10px 16px; border-radius:999px; text-decoration:none; white-space:nowrap; }
+  .lvb .nums { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; }
+  .lvb .nums div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:7px 10px; }
+  .lvb .nums small { display:block; color:var(--muted); font-size:11.5px; }
+  .lvb .nums b { font-size:17px; }
+  .lvb .t3 { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .lvb .t3 span.c { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px 10px 3px 3px; font-size:13px;
+                    display:inline-flex; align-items:center; gap:6px; }
+  .lvb .t3 em { font-style:normal; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:800; color:#222; flex:none; }
+  .lvb .t3 .av-s { width:22px; height:22px; font-size:11px; }
+  .lvb .last { margin-top:9px; font-size:13px; color:var(--muted); }
+  .lvb .last b { color:var(--fg); }
+  @media (max-width:560px) { .lvb .go { margin-left:0; width:100%; text-align:center; } .lvb .nums b { font-size:15px; } }
+  @media (prefers-reduced-motion:reduce) { .lvb, .lvb h2 .dot { animation:none; } }
   /* 14. 12.: momenty dárce na YouTube – odkaz přímo na okamžik daru ve videu */
   .dd-mo { display:grid; gap:6px; margin-bottom:16px; }
   .dd-mi { display:flex; align-items:center; gap:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px;
@@ -391,6 +422,7 @@
   </div>
 </header>
 <main>
+  <div id="livebn" hidden></div>
   <p class="since" id="since" hidden>Data sbíráme od <b>24. 11. 2026</b></p>
   <div class="stats">
     <div class="stat"><small><i class="coin" aria-hidden="true"></i> Coinů</small><b id="s-d">0</b></div>
@@ -1162,6 +1194,36 @@ async function loadBattles(args, my) {
 })();
 
 let lastStreams = [], covFor = "";
+// 14. 12.: banner „Adéla je právě LIVE“ – jen když účet vysílá (live_now: součty, top 3, poslední dar, stav ze sběrače)
+const LIVE_NAMES = { "a_d_e_ll_o_ff_i_c_i_a_l_": "Adéla" };
+const viewersWord = n => n === 1 ? "divák" : n >= 2 && n <= 4 ? "diváci" : "diváků";
+let liveFor = "";
+async function loadLive(s) {
+  const box = $("#livebn");
+  let x = null;
+  try { x = (await rpc("live_now", { p_streamer: s }))[0] || null; } catch (e) { console.warn(e); }
+  if (!x || $("#streamer").value !== s) { box.hidden = true; box.innerHTML = liveFor = ""; return; }
+  const st = x.state || {}, fresh = x.state_at && Date.now() - new Date(x.state_at).getTime() < 120000;
+  const name = LIVE_NAMES[s] || st.nick || "@" + s, rate = rateOn(x.started_at);
+  const meta = [`vysílá ${dur((Date.now() - new Date(x.started_at).getTime()) / 1000)}`];
+  if (fresh && st.viewers) meta.push(`👀 ${fmt(st.viewers)} ${viewersWord(Number(st.viewers))}`);
+  const b = fresh ? st.battle : null;
+  if (b && (b.opp || b.opp_nick)) meta.push(`⚔️ duel s @${esc(b.opp || b.opp_nick)} · ${fmt(b.our)} : ${fmt(b.their)}`);
+  const medal = r => MEDAL[r].bg;
+  const top = (x.top || []).map((t, i) => `<span class="c"><em style="background:${medal(i + 1)}">${i + 1}</em>${avS(avUrl(t.user_id, t.avatar_ver), t.unique_id || t.nickname)}@${esc(t.unique_id || t.nickname || t.user_id)} · ${fmt(t.diamonds)}</span>`).join("");
+  const g = x.last_gift;
+  const last = g ? `<div class="last">Poslední dar: <b>@${esc(g.unique_id || g.nickname || g.user_id)}</b> poslal(a) <b>${esc(g.gift_name || "dar")}${g.count > 1 ? " ×" + fmt(g.count) : ""}</b> (${fmt(g.diamonds)} ${coinsWord(g.diamonds)}) · před ${ago(g.ts)}</div>` : "";
+  const html = `<div class="lvb" role="region" aria-label="Právě vysílá">
+    <div class="tp"><div class="av">${initial(name)}${extImg(st.avatar)}<i>LIVE</i></div>
+      <div class="hd"><h2><span class="dot"></span>${esc(name)} je právě LIVE</h2><div class="mt">${meta.join(" · ")}</div>
+        ${st.title ? `<div class="ti">„${esc(st.title)}“</div>` : ""}</div>
+      <a class="go" href="https://www.tiktok.com/@${encodeURIComponent(s)}/live" target="_blank" rel="noopener noreferrer">Sledovat na TikToku ↗</a></div>
+    <div class="nums"><div><small>Coinů v tomto LIVE</small><b>${fmt(x.diamonds)}</b></div><div><small>≈ Výdělek</small><b>${czk(x.diamonds, rate)}</b></div><div><small>Dárců</small><b>${fmt(x.donors)}</b></div></div>
+    ${top ? `<div class="t3">${top}</div>` : ""}${last}</div>`;
+  if (liveFor !== html) { box.innerHTML = liveFor = html; }      // beze změny nepřekreslovat (animace neskáče)
+  box.hidden = false;
+}
+
 async function refresh() {
   try {
     const s = $("#streamer").value;
@@ -1170,6 +1232,7 @@ async function refresh() {
     const streams = lastStreams = await loadStreams();
     const covKey = `${s}|${period}|${streamId}|${rangeVals()}`;
     if (covKey !== covFor) { covFor = covKey; covShown = COV_PAGE; }   // jiný filtr → zase jen posledních 20
+    loadLive(s);
     renderDays(streams);
     renderCoverage(streams);
     renderMonitor(s, streams);

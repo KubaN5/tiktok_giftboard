@@ -648,3 +648,14 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - **Miniatura kompilace = chvíle animace daru (14. 12., Jakub):** overlay u Shortu zapíše `<short>.thumbs.json` {t} (nejcennější
   „gift“ moment z `ass.thumbs`, tj. animace dárku) → `meta["thumb_t"]` v `<short>.json`. Starší Shorts bez `thumb_t`:
   `weekly.anim_moment` hledá od chvíle daru do +9 s snímek, který se nejvíc liší od obrazu těsně před darem (střed klipu, 4 fps).
+
+## Banner „Adéla je právě LIVE“ (14. 12. 2026, Jakub schválil náhled)
+- Web: `#livebn` nahoře v `<main>` (nad statistikami), jen když `live_now(p_streamer)` vrátí řádek (běžící vysílání).
+  Obnova s ostatními daty á 10 s (`loadLive` v `refresh`). Obsah: profilovka hostitelky (TikTok CDN, záloha iniciála) s LIVE,
+  „{LIVE_NAMES[účet] | nick} je právě LIVE“, délka vysílání, 👀 diváci a ⚔️ duel (jen když je stav ze sběrače mladší 2 min),
+  název LIVE, tlačítko na `tiktok.com/@účet/live`, coiny / Kč (kurz dne vysílání) / dárci tohoto LIVE, top 3, poslední dar.
+- DB (`supabase/live_now.sql`, kopie v schema.sql): tabulka `live_state` (stream_id → data jsonb), `set_live_state(p_stream_id,
+  p_data)` (slučuje, jen běžící vysílání), `live_now(p_streamer)` (součty bez „rucne:“, top 3 s avatar_ver, poslední dar).
+- Sběrač (`watch`): `live_push()` nejvýš 1× za 15 s (začátek / konec duelu hned): při připojení title / avatar / nick,
+  `RoomUserSeqEvent.total` = diváci, duel z `state["battles"]` (soupeřka s nejvyšším skóre, naše / jejich body), po FINISH
+  `battle: null`. Jen sběrač vlastníka (secret klíč). Bez SQL web banner nezobrazí (chyba RPC se tiše přejde).

@@ -351,6 +351,11 @@ class Store:
         else:
             await self._req("POST", "/rpc/set_play_url", json={"p_stream_id": stream_id, "p_url": url})
 
+    async def set_live_state(self, stream_id: int, data: dict) -> None:
+        """14. 12.: stav běžícího LIVE pro banner na webu (diváci, duel, název, profilovka). Jen sběrač vlastníka."""
+        if not self.token:
+            await self._req("POST", "/rpc/set_live_state", json={"p_stream_id": stream_id, "p_data": data})
+
     async def add_battle(self, row: dict) -> None:
         """Výsledek duelu (historie duelů na webu)."""
         if self.token:
@@ -2990,7 +2995,7 @@ STALLED: set[str] = set()     # účty, u kterých stall_guard zrušil zaseknut�
 async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfig | None = None) -> None:
     from TikTokLive import TikTokLiveClient
     from TikTokLive.events import (CommentEvent, ConnectEvent, DisconnectEvent, GiftEvent, LinkMicArmiesEvent,
-                                   LinkMicBattleEvent, LiveEndEvent)
+                                   LinkMicBattleEvent, LiveEndEvent, RoomUserSeqEvent)
     from TikTokLive.events import WebsocketResponseEvent, EmoteChatEvent
     from TikTokLive.events import FollowEvent, ShareEvent, JoinEvent
     try:
@@ -3084,6 +3089,13 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.debug("@%s: začátek vysílání se nepodařilo zjistit: %s", streamer, ex)
                 owner = info.get("owner") or {}
+                try:                                        # 14. 12.: banner na webu – název LIVE a profilovka
+                    av = ((owner.get("avatar_thumb") or owner.get("avatar_medium") or {}).get("url_list") or [""])[0]
+                    live_st["battle_id"] = None
+                    live_push(True, title=str(info.get("title") or "")[:150], avatar=av if av.startswith("https://") else "",
+                              nick=str(owner.get("nickname") or "")[:60], battle=None)
+                except Exception as ex:
+                    log.debug("@%s: stav LIVE (připojení): %s", streamer, ex)
                 if owner:                                   # strana hostitelky v duelu (historie duelů)
                     state["owner"] = str(owner.get("id_str") or owner.get("id") or "") or None
                 if owner and feed_on:                       # kdo je hostitelka (strana v duelu na webu)
@@ -3169,6 +3181,53 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 if feed_on:
                     st = getattr(getattr(ev, "common", None), "create_time", 0) if ev is not None else 0
                     store.add_feed(state["stream_id"], kind, data, int(st) if st else None)
+
+            live_st: dict = {"sent": 0.0, "data": {}, "busy": False}   # 14. 12.: banner „je LIVE“ na webu
+
+            def live_push(force: bool = False, **changes) -> None:
+                """Změny stavu LIVE pro web – posílá se nejvýš 1× za 15 s (duel začal / skončil hned)."""
+                live_st["data"].update(changes)
+                sid = state["stream_id"]
+                if sid is None or live_st["busy"] or not live_st["data"]:
+                    return
+                if not force and time.time() - live_st["sent"] < 15:
+                    return
+                data, live_st["data"] = live_st["data"], {}
+                live_st["sent"], live_st["busy"] = time.time(), True
+
+                async def send() -> None:
+                    try:
+                        await store.set_live_state(sid, data)
+                    except Exception as ex:
+                        log.debug("@%s: stav LIVE pro web: %s", streamer, ex)
+                    finally:
+                        live_st["busy"] = False
+                task = asyncio.create_task(send())
+                BACKGROUND.add(task)
+                task.add_done_callback(BACKGROUND.discard)
+
+            def live_battle(bid: str, finished: bool = False) -> None:
+                """Duel pro banner: soupeřka a skóre z pohledu hostitelky; po konci se smaže."""
+                if finished:
+                    live_push(True, battle=None)
+                    return
+                b = state["battles"].get(bid)
+                if not b:
+                    return
+                ids = set(b["anchors"]) | set(b["scores"])
+                ours = next((k for k in ids if (b["anchors"].get(k, {}).get("display_id") or "").lower() == streamer),
+                            state["owner"] if state["owner"] in ids else None)
+                others = [k for k in ids if k != ours]
+                if not others:
+                    return
+                opp = max(others, key=lambda k: b["scores"].get(k, 0))
+                a = b["anchors"].get(opp, {})
+                new = {"id": bid, "opp": a.get("display_id") or "", "opp_nick": a.get("nick") or "",
+                       "our": int(b["scores"].get(ours, 0)) if ours else 0, "their": int(b["scores"].get(opp, 0)),
+                       "end_ms": b.get("end_ms") or 0}
+                first = (live_st.get("battle_id") != bid)
+                live_st["battle_id"] = bid
+                live_push(first, battle=new)
 
             def rec_event(data: dict, ev=None) -> None:
                 rec = state["rec"]
@@ -3404,6 +3463,15 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.debug("emote: %s", ex)
 
+            @client.on(RoomUserSeqEvent)
+            async def _on_viewers(ev: RoomUserSeqEvent):
+                try:                                        # 14. 12.: počet diváků pro banner na webu
+                    n = int(getattr(ev, "total", 0) or 0)
+                    if n > 0:
+                        live_push(viewers=n)
+                except Exception as ex:
+                    log.debug("diváci: %s", ex)
+
             @client.on(LinkMicBattleEvent)
             async def _on_battle(ev: LinkMicBattleEvent):
                 try:
@@ -3432,6 +3500,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     feed("battle", {**data, "top": {k: v for k, v in top.items() if v}}, ev)
                     action = getattr(ev.action, "name", str(ev.action))
                     battle_track(data, final=action == "FINISH" or "CUT_SHORT" in action, cut_short="CUT_SHORT" in action)
+                    if data["end_ms"] and data["battle_id"] in state["battles"]:
+                        state["battles"][data["battle_id"]]["end_ms"] = data["end_ms"]
+                    live_battle(data["battle_id"], finished=action == "FINISH" or "CUT_SHORT" in action)
                     label = {"OPEN": "Duel ZAČAL", "ACCEPT": "Duel ZAČAL", "FINISH": "Duel SKONČIL",
                              "LINK_MIC_BATTLE_BATTLE_ACTION_CUT_SHORT": "Duel SKONČIL (předčasně)"}.get(action,
                                                                                                   f"Duel: {action}")
@@ -3462,6 +3533,8 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                             except Exception as ex2:
                                 log.debug("armies_raw: %s", ex2)
                     battle_track({"battle_id": str(ev.battle_id), "scores": scores})
+                    if scores and live_st.get("battle_id") == str(ev.battle_id):
+                        live_battle(str(ev.battle_id))
                     top = {str(k): army_top(v) for k, v in (ev.armies or {}).items()}
                     feed("score", {"battle_id": str(ev.battle_id), "scores": scores,
                                    "top": {k: v for k, v in top.items() if v}}, ev)
