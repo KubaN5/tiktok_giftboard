@@ -163,6 +163,23 @@ THEMES = {
 _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
+# 14. 12. (Jakub: „líbí se mi tenhle vzhled, ale je moc světlý – lehce ztmavit“): OVERLAY_DIM=0.9 apod. = světlý
+# vzhled beze změny tvarů a barev, jen plochy (pozadí, panely, kartičky, hlavičky) ztlumené na daný jas; text zůstává
+DIM = float(os.getenv("OVERLAY_DIM", "1") or 1)
+def _dim_rgb(c: tuple, k: float) -> tuple:
+    return tuple(max(0, min(255, round(v * k))) for v in c)
+def _dim_hex(h: str, k: float) -> str:
+    h = h.lstrip("#")
+    return "#%02X%02X%02X" % _dim_rgb(tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)), k)
+if THEME == "light" and DIM < 0.999:
+    TH = dict(TH)
+    for _k in ("bg", "border", "fill", "line", "track", "edge", "card_edge", "card"):
+        TH[_k] = _dim_hex(TH[_k], DIM * (0.94 if _k == "bg" else 1))   # pozadí o kousek víc, ať panely vystoupí
+    TH["gcard"] = tuple(_dim_rgb(c, DIM) if i < 3 else c for i, c in enumerate(TH["gcard"]))
+    TH["ecard"] = tuple(_dim_rgb(c, DIM) if i < 3 else c for i, c in enumerate(TH["ecard"]))
+    TH["lift"] = TH["lift"] * DIM ** 6                   # hlavička nahoře méně do bíla
+    TH["plate"] = (_dim_hex("#CDD3DC", DIM), [(o, _dim_hex(c, DIM)) for o, c in
+                   [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]])   # štítek „Aktuálně vybráno“
 # 14. 12. (Jakub): GALERIE s původním vzhledem hlaviček (podbarvená 3D hlavička, nadpis Arialem) – výchozí;
 # OVERLAY_GAL_HEAD=nova = šedá hlavička s barevnou linkou a nadpisem v Pillow
 GAL_HEAD_ORIG = os.getenv("OVERLAY_GAL_HEAD", "puvodni").strip().lower() != "nova"
@@ -233,6 +250,8 @@ HEAD_D = 64 - HEAD_H
 HEAD_FS = int(os.getenv("OVERLAY_HEAD_FS", str(int(28 * HEAD_H / 64 + 0.5))))   # písmo nadpisu poměrně k výšce (64 px → 28)
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
 HEAD_RAW = (TH.get("heads") if STYLED else None) or HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
+if THEME == "light" and DIM < 0.999:                     # ztlumený světlý: podbarvení hlaviček taky
+    HEAD_RAW = {k: (_dim_hex(v[0], DIM), v[1], _dim_hex(v[2], DIM), v[3]) for k, v in HEAD_RAW.items()}
 # 14. 12. (Jakub, návrh): hlavičky v barvách webu a kompilací – červená #FE2C55 (dárci) + tyrkysová #25F4EE (komentáře)
 if os.getenv("OVERLAY_HEADS", "").strip().lower() == "znacka" and STYLED:
     HEAD_RAW = HEAD_PALETTES["tiktok"] if _L else {
@@ -3047,7 +3066,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
         bar_y, bar_h = bar_y - 2, 12
         ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    track = ({"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light"
+    track = ({"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light" and DIM >= 0.999
              else P_TRACK) if card else P_TRACK
     ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), track, layer=2)
     if card and SCORE_PLATE in PLATE_STOPS:              # štítek: dráha mírně zapuštěná (stín nahoře)
