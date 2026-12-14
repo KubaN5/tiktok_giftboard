@@ -130,15 +130,15 @@ THEMES = {
     # 14. 12. (Jakub: „co nejhezčí a nejpřívětivější“) – GALERIE: stream vystavený jako obraz v galerii. Teplá
     # grafitová stěna se světlem za streamem, panely jako matné desky, dárci s mosaznými / stříbrnými / bronzovými
     # medailemi a štítky RICO / PONGO / CHARLEY jako ryté plaketky, komentáře v bublinách jako na webu.
-    "galerie": {"bg": "#3C3834", "border": "#5E5852", "fill": "#4E4945", "line": "#615B55", "track": "#2C2825",
-                "text": "#F5EFE7", "muted": "#CFC6BB", "faint": "#A89E94", "name": "#D8CEC2", "strong": "#E6DED4",
-                "gold": "#F3C76B", "edge": "#24211F", "shadow": "#000000", "lift": 0.12, "deep": 0.0, "gloss": "&HC0&",
+    "galerie": {"bg": "#36373B", "border": "#5A5D63", "fill": "#46474B", "line": "#5C5F65", "track": "#26272A",
+                "text": "#F0F1F4", "muted": "#C3C6CD", "faint": "#9DA1A9", "name": "#CED1D7", "strong": "#E4E6EA",
+                "gold": "#F3C76B", "edge": "#1E1F22", "shadow": "#000000", "lift": 0.12, "deep": 0.0, "gloss": "&HC0&",
                 "emboss": False, "medal_dark": False,
-                "heads": {"board": ("#625438", "#F5D68C", "#8A7446", "#E0B65A"),
-                          "panel": ("#44505F", "#BFD6F6", "#5E6E86", "#7FA6DC")},
-                "plate": None, "card_edge": "#24211F", "card": "#433E3A",
-                "gcard": ((148, 120, 64), (124, 99, 50), (80, 63, 30), (255, 240, 204), (246, 224, 168)),
-                "ecard": ((90, 77, 110), (78, 65, 97), (50, 41, 64), (240, 230, 255))},
+                "heads": {"board": ("#56575C", "#F5CE78", "#D6AC54", "#E0B65A"),
+                          "panel": ("#56575C", "#B0CCF5", "#6E98D6", "#7FA6DC")},
+                "plate": None, "card_edge": "#1E1F22", "card": "#3E3F43",
+                "gcard": ((238, 211, 140), (208, 173, 92), (150, 114, 44), (58, 40, 6), (84, 60, 12)),
+                "ecard": ((78, 72, 100), (68, 62, 88), (40, 36, 56), (234, 226, 255))},
     "grafit": {"bg": "#111317", "border": "#2C3038", "fill": "#1C1F25", "line": "#2C3038", "track": "#2C3038",
                "text": "#EEF0F3", "muted": "#A0A6B0", "faint": "#757C87", "name": "#B4BAC4", "strong": "#D8DCE2",
                "gold": "#F2C14E", "edge": "#08090B", "shadow": "#000000", "lift": 0.10, "deep": 0.0, "gloss": "&HC8&",
@@ -1422,20 +1422,17 @@ def _vgrad(w: int, h: int, top: tuple, bottom: tuple):
 
 # ---------------------------------------------------------------- GALERIE (14. 12.)
 # tóny stěny a desek (OVERLAY_GAL_TONE): grafit = teplá tmavší šedá, svetla = světlejší šedá
-GAL_TONES = {
-    "grafit": {"wall": ((102, 98, 94), (67, 64, 61), (47, 45, 43)), "face": ((91, 88, 84), (81, 78, 74)),
-               "head": {"board": ((104, 92, 66), (92, 81, 57), (150, 128, 80)),
-                        "panel": ((72, 82, 97), (63, 72, 86), (106, 124, 152))},
-               "well": ((62, 60, 57), (69, 66, 63))},
-    "svetla": {"wall": ((132, 128, 123), (95, 92, 88), (72, 70, 67)), "face": ((114, 110, 106), (104, 100, 96)),
-               "head": {"board": ((126, 110, 76), (113, 98, 66), (172, 146, 92)),
-                        "panel": ((90, 102, 120), (80, 91, 108), (126, 144, 172))},
-               "well": ((84, 81, 78), (92, 89, 85))},
+GAL_TONES = {   # 14. 12. (Jakub): neutrální tmavě šedá, ne do hněda
+    "seda": {"wall": ((84, 85, 89), (54, 55, 59), (38, 39, 42)), "face": ((72, 73, 77), (64, 65, 69)),
+             "head": ((88, 89, 94), (80, 81, 86)), "well": ((50, 51, 55), (56, 57, 61))},
+    "svetla": {"wall": ((110, 111, 115), (76, 77, 81), (56, 57, 60)), "face": ((94, 95, 99), (85, 86, 90)),
+               "head": ((110, 111, 116), (101, 102, 107)), "well": ((70, 71, 75), (77, 78, 82))},
 }
-GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "grafit").strip().lower(), GAL_TONES["grafit"])
-GAL_WALL, GAL_FACE, GAL_HEAD = GAL_TONE["wall"], GAL_TONE["face"], GAL_TONE["head"]
+GAL_ACCENT = {"board": (214, 172, 84), "panel": (110, 152, 214)}       # linka pod hlavičkou: zlatá / modrá
+GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "seda").strip().lower(), GAL_TONES["seda"])
+GAL_WALL, GAL_FACE = GAL_TONE["wall"], GAL_TONE["face"]
 GAL_NOISE = float(os.getenv("OVERLAY_GAL_NOISE", "0.15"))   # síla zrna stěny (proti pruhům v přechodech; 0 = bez)
-GAL_INK = {"board": (245, 214, 140), "panel": (191, 214, 246)}         # nadpisy: mosaz / modrá
+GAL_INK = {"board": (245, 206, 120), "panel": (176, 204, 245)}         # nadpisy: zlatá / modrá
 MEDAL_METAL = {   # (přechod odshora, okraj, rytina)
     1: ([(0.0, (255, 241, 196)), (0.42, (242, 201, 104)), (0.58, (222, 168, 62)), (1.0, (249, 213, 122))],
         (128, 90, 24), (96, 62, 8)),
@@ -1573,11 +1570,10 @@ def galerie_base(ass: "Ass"):
         shadow(box, 20, 16, 30, 120)                     # měkký stín na stěně
         shadow(box, 20, 2, 3, 120)                       # těsný stín u hrany
         base.paste(vgrad(w, h, *GAL_FACE), (x, y), rr_mask(w, h, 20))
-        hd_top, hd_bot, hd_line = GAL_HEAD[key]
-        base.paste(vgrad(w, HEAD_H, hd_top, hd_bot), (x, y), rr_mask(w, HEAD_H, 20, top_only=True))
+        base.paste(vgrad(w, HEAD_H, *GAL_TONE["head"]), (x, y), rr_mask(w, HEAD_H, 20, top_only=True))
         d = ImageDraw.Draw(base)
-        d.line((x, y + HEAD_H, x + w - 1, y + HEAD_H), fill=hd_line + (255,), width=1)
-        d.line((x, y + HEAD_H + 1, x + w - 1, y + HEAD_H + 1), fill=(0, 0, 0, 60), width=1)
+        d.rectangle((x, y + HEAD_H - 1, x + w - 1, y + HEAD_H), fill=GAL_ACCENT[key] + (255,))   # barevná linka
+        d.line((x, y + HEAD_H + 1, x + w - 1, y + HEAD_H + 1), fill=(0, 0, 0, 70), width=1)
         ol = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))    # tenký obrys a světlá horní hrana
         do = ImageDraw.Draw(ol)
         do.rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=20 * S, outline=(0, 0, 0, 90), width=S)
@@ -1591,17 +1587,17 @@ def galerie_base(ass: "Ass"):
     sec_y = ass.chrome.get("sec_y")
     if sec_y is not None and geo.board:                  # oddíl „Celkově – top 3“ a patička s adresou webu
         x, y, w, h = geo.board
-        d.line((x + 22, sec_y, x + w - 22, sec_y), fill=(150, 124, 72, 255), width=1)
-        d.line((x + 22, sec_y + 1, x + w - 22, sec_y + 1), fill=(0, 0, 0, 50), width=1)
-        d.text((x + 24, sec_y + 27), "Celkově – top 3", font=_font_px("Inter-Bold.otf", 19), fill=(236, 200, 122, 255),
+        d.line((x + 22, sec_y, x + w - 22, sec_y), fill=(0, 0, 0, 70), width=1)
+        d.line((x + 22, sec_y + 1, x + w - 22, sec_y + 1), fill=(255, 255, 255, 26), width=1)
+        d.text((x + 24, sec_y + 27), "Celkově – top 3", font=_font_px("Inter-Bold.otf", 19), fill=GAL_INK["board"] + (255,),
                anchor="lm")
         if SINCE:
             d.text((x + w - 24, sec_y + 28), f"od {SINCE}", font=_font_px("Inter-Regular.otf", 15),
-                   fill=(170, 160, 150, 255), anchor="rm")
+                   fill=(160, 164, 171, 255), anchor="rm")
         site = ass.chrome.get("site")
         if site:
             d.line((x + 40, y + h - 40, x + w - 40, y + h - 40), fill=(255, 255, 255, 22), width=1)
-            d.text((x + w // 2, y + h - 20), site, font=_font_px("Inter-SemiBold.otf", 16), fill=(166, 156, 146, 255),
+            d.text((x + w // 2, y + h - 20), site, font=_font_px("Inter-SemiBold.otf", 16), fill=(152, 156, 164, 255),
                    anchor="mm")
     card = ass.chrome.get("score")
     if card:                                             # „Aktuálně vybráno“: zapuštěné okénko v desce
@@ -1670,11 +1666,11 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         cy = y + row_h // 2
         if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
             ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12),
-                      _bgr("#F3C76B") if GALERIE else "&H5A3DFF&", "&HC4&" if GALERIE else "&HB0&", layer=1,
+                      "&HFFFFFF&" if GALERIE else "&H5A3DFF&", "&HD2&" if GALERIE else "&HB0&", layer=1,
                       extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
-        if GALERIE and rank == 1:                       # 14. 12.: 1. místo se zlatavým nádechem
-            ass.shape(start, end, px + 10, y + 4, rrect(pw - 20, row_h - 8, 14), _bgr("#F3C76B"), "&HEC&", layer=1)
+        if GALERIE and rank == 1:                       # 14. 12.: 1. místo na světlejším podkladu (šedá, ne do hněda)
+            ass.shape(start, end, px + 10, y + 4, rrect(pw - 20, row_h - 8, 14), "&HFFFFFF&", "&HF0&", layer=1)
         if GALERIE and medal and ass.pics:              # kovová medaile s vyrytým číslem (obrázek)
             ass.pics.image(start, end, px + 38 - 17, cy - 17, ("medal", rank, 34), lambda r=rank: medal_img(r, 34), z=1)
         elif GALERIE:
