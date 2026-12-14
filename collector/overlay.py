@@ -1584,7 +1584,7 @@ def galerie_base(ass: "Ass"):
         do.rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=20 * S, outline=(0, 0, 0, 90), width=S)
         do.line((22 * S, S, (w - 22) * S, S), fill=(255, 255, 255, 46), width=S)
         base.alpha_composite(ol.resize((w, h), Image.LANCZOS), (x, y))
-        f = _font_px("Unbounded-Black.ttf", 21)
+        f = _font_px("Inter-Bold.otf", 25)                # 14. 12. (Jakub): obyčejnější písmo místo Unbounded
         tx_, ty_ = x + 24, y + 2 + HEAD_H // 2 + 1
         glow = Image.new("L", (W, H), 0)                 # 14. 12.: nadpis „prosvícený“ – měkká záře pod písmem
         ImageDraw.Draw(glow).text((tx_, ty_), title, font=f, fill=255, anchor="lm")
