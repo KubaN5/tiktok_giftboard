@@ -1434,10 +1434,10 @@ GAL_TONES = {   # 14. 12. (Jakub): neutrální tmavě šedá, ne do hněda
                 "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
 }
 GAL_ACCENT = {"board": (214, 172, 84), "panel": (110, 152, 214)}       # linka pod hlavičkou: zlatá / modrá
-GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "seda").strip().lower(), GAL_TONES["seda"])
+GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "svetla-stena").strip().lower(), GAL_TONES["svetla-stena"])
 GAL_WALL, GAL_FACE = GAL_TONE["wall"], GAL_TONE["face"]
 GAL_NOISE = float(os.getenv("OVERLAY_GAL_NOISE", "0.15"))   # síla zrna stěny (proti pruhům v přechodech; 0 = bez)
-GAL_INK = {"board": (245, 206, 120), "panel": (176, 204, 245)}         # nadpisy: zlatá / modrá
+GAL_INK = {"board": (255, 222, 146), "panel": (198, 222, 255)}         # nadpisy: zlatá / modrá (14. 12.: prosvícené)
 MEDAL_METAL = {   # (přechod odshora, okraj, rytina)
     1: ([(0.0, (255, 241, 196)), (0.42, (242, 201, 104)), (0.58, (222, 168, 62)), (1.0, (249, 213, 122))],
         (128, 90, 24), (96, 62, 8)),
@@ -1585,8 +1585,11 @@ def galerie_base(ass: "Ass"):
         do.line((22 * S, S, (w - 22) * S, S), fill=(255, 255, 255, 46), width=S)
         base.alpha_composite(ol.resize((w, h), Image.LANCZOS), (x, y))
         f = _font_px("Unbounded-Black.ttf", 21)
-        ImageDraw.Draw(base).text((x + 24, y + 2 + HEAD_H // 2 + 1), title, font=f, fill=GAL_INK[key] + (255,),
-                                  anchor="lm")
+        tx_, ty_ = x + 24, y + 2 + HEAD_H // 2 + 1
+        glow = Image.new("L", (W, H), 0)                 # 14. 12.: nadpis „prosvícený“ – měkká záře pod písmem
+        ImageDraw.Draw(glow).text((tx_, ty_), title, font=f, fill=255, anchor="lm")
+        base.paste(GAL_INK[key] + (255,), (0, 0), glow.filter(ImageFilter.GaussianBlur(7)).point(lambda v: v * 110 // 255))
+        ImageDraw.Draw(base).text((tx_, ty_), title, font=f, fill=GAL_INK[key] + (255,), anchor="lm")
 
     d = ImageDraw.Draw(base)
     sec_y = ass.chrome.get("sec_y")
