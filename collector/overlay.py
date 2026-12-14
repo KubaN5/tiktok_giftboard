@@ -177,9 +177,9 @@ THEMES = {
     # 15. 12. (Jakub: „ve stejném stylu jako web galeriehanby v tmavém režimu“) – barvy z web/index.html (tmavý):
     # pozadí #0f1115, karty #181b22 s linkou #262a33, text #e8eaed, šedá #8b919c, pořadí zlatá / stříbrná / bronzová
     # jako tabulka webu, nadpisy písmem Unbounded se zlatou linkou jako hlavička webu
-    "web": {"bg": "#0F1115", "border": "#262A33", "fill": "#181B22", "line": "#262A33", "track": "#262A33",
+    "web": {"bg": "#0F1115", "border": "#262A33", "fill": "#181B22", "line": "#262A33", "track": "#101217",
             "text": "#E8EAED", "muted": "#8B919C", "faint": "#6B717C", "name": "#8B919C", "strong": "#FFFFFF",
-            "gold": "#FFFFFF", "edge": "#0F1115", "shadow": "#000000", "lift": 0.0, "deep": 0.0, "gloss": "&HFF&",
+            "gold": "#F2C230", "edge": "#0F1115", "shadow": "#000000", "lift": 0.0, "deep": 0.0, "gloss": "&HFF&",
             "emboss": False, "medal_dark": False,
             "heads": {"board": ("#181B22", "#F2C230", "#262A33", "#C9A227"),
                       "panel": ("#181B22", "#F2C230", "#262A33", "#C9A227")},
@@ -3105,6 +3105,26 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                       "&H60&" if _L else "&H30&", layer=1)
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&HFF&", layer=1,
                       extra=r"\bord1.2\3c&HFFFFFF&\3a" + ("&H10&" if _L else "&HB8&"))
+        elif WEBLOOK:                                    # 15. 12.: štítek jako hlavička webu (karta GALERIE HANBY):
+            # tmavý přechod shora, tenký zlatý rámeček uvnitř, zlatá linka dole s přechodem do ztracena
+            ass.shape(-1, forever, cxp + 2, cyp + 4, rrect(cw - 4, ch, 14), "&H000000&", "&HA0&", layer=1, extra=r"\blur6")
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 14), "&H332A26&", layer=1)                 # okraj #262a33
+            fx_, fy_, fw_, fh_ = cxp + 1, cyp + 1, cw - 2, ch - 2
+            n_ = 20
+            for i in range(n_):                          # #262a36 → #14161c (radial-gradient webu, shora)
+                col = _mix((40, 44, 57), (29, 32, 40), min(1.0, (i + 0.5) / n_ / 0.8))
+                ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
+                ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 13), _ass_col(col), layer=1,
+                          extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
+            ass.shape(-1, forever, cxp + 5, cyp + 5, rrect(cw - 10, ch - 12, 9), "&H000000&", "&HFF&", layer=1,
+                      extra=r"\bord1\3c&H30C2F2&\3a&H90&")   # zlatý rámeček uvnitř (rgba(242,194,48,.45))
+            m_ = 24
+            for i in range(m_):                          # zlatá linka dole
+                k = (i + 0.5) / m_
+                g = (242, 194, 48) if 0.3 < k < 0.7 else (201, 162, 39)
+                a_ = max(0.0, min(1.0, min(k, 1 - k) / 0.18))
+                ass.shape(-1, forever, fx_ + fw_ * i / m_, cyp + ch - 4, rect(fw_ / m_ + 1, 3), _ass_col(g),
+                          "&H%02X&" % round(255 * (1 - a_)), layer=1)
         elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
             rim, stops = (TH.get("plate") if STYLED and SCORE_PLATE == "stribro" else None) or PLATE_STOPS[SCORE_PLATE]
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
