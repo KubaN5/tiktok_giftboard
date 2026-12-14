@@ -1782,6 +1782,19 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
 
 
+def gold_line(ass: Ass, t0: float, t1: float, x: float, y: float, w: float, h: float, layer: int = 1) -> None:
+    """Zlatá linka jako pod hlavičkou webu: linear-gradient(90deg, transparent, #c9a227 18 %, #f2c230 50 %,
+    #c9a227 82 %, transparent). 15. 12.: plynule – úseky po 2 px na celé pixely (dřív 24 úseků se skokem barvy)."""
+    c0, c1 = (201, 162, 39), (242, 194, 48)
+    x0, x1 = round(x), round(x + w)
+    for xa in range(x0, x1, 2):
+        k = (xa + 1 - x) / w
+        d = min(k, 1 - k)                                # 0 na kraji, 0,5 uprostřed
+        a_ = min(1.0, d / 0.18)
+        col = _mix(c0, c1, max(0.0, (d - 0.18) / 0.32))
+        ass.shape(t0, t1, xa, y, rect(min(2, x1 - xa), h), _ass_col(col), "&H%02X&" % round(255 * (1 - a_)), layer=layer)
+
+
 def tt_header(ass: Ass, until: float, px: int, py: int, pw: int, key: str, title: str) -> None:
     """Hlavička panelu ve vzhledu tiktok (OVERLAY_TT_HEAD)."""
     red, cyan = "&H552CFE&", "&HEEF425&"
@@ -1790,13 +1803,7 @@ def tt_header(ass: Ass, until: float, px: int, py: int, pw: int, key: str, title
     tx, ty = px + 24, py + 2 + HEAD_H // 2
     if WEBLOOK:                                          # jako hlavička webu: Unbounded, zlatá linka s přechodem
         ass.add(0, until, "Text", rf"{{\an4\pos({tx},{ty + 1})\fnUnbounded\b1\fs{round(HEAD_FS * 1.35)}\c&HFFFFFF&}}{title.upper()}", 2)
-        n = 24                                           # linear-gradient(90deg, transparent, #c9a227 18 %, #f2c230 50 %, …)
-        for i in range(n):
-            k = (i + 0.5) / n
-            g = (242, 194, 48) if 0.3 < k < 0.7 else (201, 162, 39)
-            a_ = max(0.0, min(1.0, (min(k, 1 - k)) / 0.18))
-            alpha = "&H%02X&" % round(255 * (1 - a_))
-            ass.shape(0, until, x + w * i / n, y + h - 1, rect(w / n + 1, 4), _ass_col(g), alpha, layer=1)
+        gold_line(ass, 0, until, x, y + h - 1, w, 4)
         return
     if TT_HEAD in ("tonovane", "plne"):                  # podbarvená hlavička (zaoblená nahoře, rovně dole)
         fill = HEAD_COLORS[key]["fill"]
@@ -3118,13 +3125,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
             ass.shape(-1, forever, cxp + 5, cyp + 5, rrect(cw - 10, ch - 12, 9), "&H000000&", "&HFF&", layer=1,
                       extra=r"\bord1\3c&H30C2F2&\3a&H90&")   # zlatý rámeček uvnitř (rgba(242,194,48,.45))
-            m_ = 24
-            for i in range(m_):                          # zlatá linka dole
-                k = (i + 0.5) / m_
-                g = (242, 194, 48) if 0.3 < k < 0.7 else (201, 162, 39)
-                a_ = max(0.0, min(1.0, min(k, 1 - k) / 0.18))
-                ass.shape(-1, forever, fx_ + fw_ * i / m_, cyp + ch - 4, rect(fw_ / m_ + 1, 3), _ass_col(g),
-                          "&H%02X&" % round(255 * (1 - a_)), layer=1)
+            gold_line(ass, -1, forever, fx_, cyp + ch - 4, fw_, 3)   # zlatá linka dole
         elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
             rim, stops = (TH.get("plate") if STYLED and SCORE_PLATE == "stribro" else None) or PLATE_STOPS[SCORE_PLATE]
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
