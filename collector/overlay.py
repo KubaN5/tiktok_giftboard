@@ -159,10 +159,25 @@ THEMES = {
             "card_edge": "#05080F", "card": "#1D2940",
             "gcard": ((74, 60, 26), (58, 46, 18), (34, 26, 8), (255, 214, 96), (236, 190, 80)),
             "ecard": ((44, 40, 82), (36, 32, 68), (20, 16, 42), (204, 176, 255))},
+    # 15. 12. (Jakub: „tmavý vzhled jako na oficiálních stránkách TikToku“) – černé pozadí, ploché tmavě šedé panely
+    # bez 3D, bílý text, šedé přezdívky, písmo TikTok Sans (OFL), pořadí 1–3 červeně (#FE2C55) jako seznam diváků
+    "tiktok": {"bg": "#000000", "border": "#242428", "fill": "#161619", "line": "#2A2A2F", "track": "#2E2E33",
+               "text": "#FFFFFF", "muted": "#A3A3AA", "faint": "#75757D", "name": "#A8A8B0", "strong": "#FFFFFF",
+               "gold": "#FFFFFF", "edge": "#000000", "shadow": "#000000", "lift": 0.0, "deep": 0.0, "gloss": "&HFF&",
+               "emboss": False, "medal_dark": False,
+               "heads": {"board": ("#161619", "#FFFFFF", "#2A2A2F", "#FE2C55"),
+                         "panel": ("#161619", "#FFFFFF", "#2A2A2F", "#FE2C55")},
+               "plate": ("#2A2A2F", [(0.0, "#222226"), (0.42, "#1F1F23"), (0.58, "#1D1D21"), (1.0, "#212125")]),
+               "card_edge": "#000000", "card": "#232327",
+               "gcard": ((58, 46, 20), (48, 38, 14), (30, 24, 8), (255, 214, 96), (236, 190, 80)),
+               "ecard": ((48, 40, 72), (40, 33, 62), (24, 19, 40), (214, 186, 255))},
 }
 _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
+TIKTOK = THEME == "tiktok"
+if TIKTOK and not os.getenv("OVERLAY_FONT"):              # písmo z oficiálních stránek TikToku (collector/fonts)
+    FONT = "TikTok Sans"
 # 14. 12. (Jakub: „líbí se mi tenhle vzhled, ale je moc světlý – lehce ztmavit“): OVERLAY_DIM=0.9 apod. = světlý
 # vzhled beze změny tvarů a barev, jen plochy (pozadí, panely, kartičky, hlavičky) ztlumené na daný jas; text zůstává
 DIM = float(os.getenv("OVERLAY_DIM", "1") or 1)
@@ -308,6 +323,8 @@ HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v))) f
 
 def medal_text(rank: int) -> str:
     """Barva čísla pořadí: na světlém tmavší odstín medaile (zlatá na bílé není čitelná)."""
+    if TIKTOK:                                          # jako seznam diváků na TikToku: 1–3 červeně, dál šedě
+        return "&H552CFE&" if rank <= 3 else "&H8A8A8A&"
     m = MEDALS.get(rank)
     dark = TH["medal_dark"] if STYLED else False
     return (m[1] if dark else m[0]) if m else ("&H9A9690&" if dark else "&HBEBEBE&")
@@ -855,6 +872,8 @@ FALLBACK_FONTS = ["DejaVuSans.ttf", "NotoSans-Regular.ttf", "DejaVuMathTeXGyre.t
                   "NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf", "seguisym.ttf", "segoeui.ttf",
                   "FreeSerif.ttf", "FreeSans.ttf", "NotoSansCJK-Regular.ttc", "msyh.ttc", "malgun.ttf"]
 EMOJI_FONTS = ["NotoColorEmoji.ttf", "seguiemj.ttf"]
+if FONT == "TikTok Sans":                                # 15. 12.: komentáře stejným písmem jako zbytek
+    TEXT_FONTS = {False: ["TikTokSans-Regular.ttf"] + TEXT_FONTS[False], True: ["TikTokSans-Bold.ttf"] + TEXT_FONTS[True]}
 ASS_PX = 0.9             # velikost písma v titulcích (fs) → Pillow (libass počítá výšku i s horním/dolním přesahem)
 _FONT_INDEX: dict[str, str] | None = None
 _CMAPS: dict[str, set] = {}
@@ -1729,7 +1748,7 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         cy = y + row_h // 2
         if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
             ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12),
-                      "&HFFFFFF&" if GALERIE else "&H5A3DFF&", "&HD2&" if GALERIE else "&HB0&", layer=1,
+                      "&HFFFFFF&" if (GALERIE or TIKTOK) else "&H5A3DFF&", "&HD2&" if (GALERIE or TIKTOK) else "&HB0&", layer=1,
                       extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
         if GALERIE and rank == 1:                       # 14. 12.: 1. místo na světlejším podkladu (šedá, ne do hněda)
