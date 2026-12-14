@@ -161,6 +161,19 @@ THEMES = {
             "ecard": ((44, 40, 82), (36, 32, 68), (20, 16, 42), (204, 176, 255))},
     # 15. 12. (Jakub: „tmavý vzhled jako na oficiálních stránkách TikToku“) – černé pozadí, ploché tmavě šedé panely
     # bez 3D, bílý text, šedé přezdívky, písmo TikTok Sans (OFL), pořadí 1–3 červeně (#FE2C55) jako seznam diváků
+    # 15. 12. (Jakub: „dnešní světlý vzhled, jen ve tmavém – stejné kontrastní rozdíly mezi pozadím, panely, písmem,
+    # štítkem Aktuálně vybráno, hlavičkami“) – zrcadlo vzhledu light: panely o kousek světlejší než pozadí (jako světlé
+    # bílé panely na šedém), podbarvené 3D hlavičky zlatá / modrá, štítek o stupeň světlejší než panel, kartičky
+    "tmavy": {"bg": "#15171B", "border": "#2E3137", "fill": "#1F2126", "line": "#2B2E34", "track": "#33363D",
+              "text": "#ECEDEF", "muted": "#A3A7AD", "faint": "#7C8288", "name": "#A3A7AD", "strong": "#DADDE1",
+              "gold": "#F2C14E", "edge": "#0A0B0D", "shadow": "#000000", "lift": 0.10, "deep": 0.30, "gloss": "&HD0&",
+              "emboss": False, "medal_dark": False,
+              "heads": {"board": ("#3B3322", "#F5C963", "#57492A", "#E9A800"),
+                        "panel": ("#1F2C43", "#8DB8FF", "#2D4266", "#3B82F6")},
+              "plate": ("#3A3E46", [(0.0, "#2C2F36"), (0.42, "#282B31"), (0.58, "#25282E"), (1.0, "#2A2D33")]),
+              "card_edge": "#2E3137", "card": "#1F2126",
+              "gcard": ((70, 58, 24), (84, 68, 22), (120, 96, 30), (255, 222, 130), (246, 204, 100)),
+              "ecard": ((44, 38, 66), (52, 44, 80), (86, 72, 130), (214, 190, 255))},
     # 15. 12. (Jakub: „ve stejném stylu jako web galeriehanby v tmavém režimu“) – barvy z web/index.html (tmavý):
     # pozadí #0f1115, karty #181b22 s linkou #262a33, text #e8eaed, šedá #8b919c, pořadí zlatá / stříbrná / bronzová
     # jako tabulka webu, nadpisy písmem Unbounded se zlatou linkou jako hlavička webu
