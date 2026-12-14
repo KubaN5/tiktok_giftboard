@@ -75,14 +75,16 @@ def busiest(events: list[dict], t0: float, dur: float, length: float) -> float:
     return best
 
 
-async def send_video(path: Path, caption: str) -> None:
+async def send_video(path: Path, caption: str, length: float = 0) -> None:
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat or path.stat().st_size > 49 * 1024 * 1024:
         return
     async with httpx.AsyncClient(timeout=300) as http:
         with path.open("rb") as f:
             r = await http.post(f"https://api.telegram.org/bot{token}/sendVideo",
-                                data={"chat_id": chat, "caption": caption, "supports_streaming": "true"},
+                                # rozměry posílat vždy – bez nich Telegram občas video zobrazí roztažené / smáčknuté
+                                data={"chat_id": chat, "caption": caption, "supports_streaming": "true",
+                                      "width": "1280", "height": "720", "duration": str(int(length))},
                                 files={"video": (path.name, f, "video/mp4")})
         if r.status_code != 200:
             log.warning("Telegram video %s: %s %s", path.name, r.status_code, r.text[:200])
@@ -157,11 +159,11 @@ async def main() -> int:
             continue
         render_job.rclone_ok("copyto", str(out), f"{dest}/{out.name}")
         small = out.with_name(out.stem + "_720p.mp4")
-        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720", "-c:v", "libx264",
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-c:v", "libx264",
                         "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
                         str(small)], capture_output=True)
         if small.exists():
-            await send_video(small, f"{i}. {vname}")
+            await send_video(small, f"{i}. {vname}", length)
         done.append(out.name)
     if tracker.TELEGRAM:
         await tracker.TELEGRAM.send(
