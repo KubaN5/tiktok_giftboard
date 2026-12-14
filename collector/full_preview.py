@@ -44,6 +44,8 @@ async def main() -> int:
     ap.add_argument("config", type=Path)
     ap.add_argument("--only", type=int, default=0, help="jen N-tá varianta (1…)")
     ap.add_argument("--count", action="store_true", help="vypsat počet variant (pro matici workflow) a skončit")
+    ap.add_argument("--diag", action="store_true", help="jen vypsat, kdy se ve videu ukáže přehled ztlumených / "
+                                                        "smazaných komentářů (bez renderu)")
     a = ap.parse_args()
     opts, variants = read_config(a.config)
     if a.count:
@@ -115,6 +117,27 @@ async def main() -> int:
     size = probe(big, "stream=width,height")
     if size:
         extra += ["--size", size]
+
+    if a.diag:                                     # 14. 12.: kde je ve videu přehled ztlumených komentářů
+        off = 0.0
+        for idx, video in enumerate(local):
+            flags = [*(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(local) - 1 else [])]
+            r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out",
+                                str(work / "diag.mp4"), "--ffmpeg", ffmpeg, "--frame", "8", *extra, *flags],
+                               env={**os.environ, "OVERLAY_DEBUG": "1"}, capture_output=True, text=True)
+            dur = float(probe(video, "format=duration").split("x")[0] or 0)
+            lines = [x for x in r.stdout.splitlines() if "Ztlumeno / smazáno" in x or "přepnutí (s výstupu)" in x]
+            log.info("DÍL %d (%s, %.0f min, ve spojeném videu od %d:%02d:%02d): %s", idx + 1, video.name, dur / 60,
+                     off // 3600, off % 3600 // 60, off % 60, " | ".join(lines) or "žádný přehled ztlumených / smazaných")
+            for x in lines:
+                if "přepnutí (s výstupu)" in x:
+                    ts = [float(v) for v in x.split(":", 1)[1].split(",") if v.strip()]
+                    log.info("  časy ve spojeném videu: %s", ", ".join(
+                        f"{int((off + t) // 3600)}:{int((off + t) % 3600 // 60):02d}:{int((off + t) % 60):02d}" for t in ts))
+            if r.returncode != 0:
+                log.warning("overlay: %s", r.stderr[-800:])
+            off += dur
+        return 0
 
     # --- render -------------------------------------------------------------------------------------------
     folder = f"{remote}/_nahledy/cele_{Path(name).stem}"
