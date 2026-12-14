@@ -496,6 +496,8 @@ async def main() -> int:
 
     gifts = overlay.fetch_images("gifts", [s["meta"].get("gift_id") for s in picked])
     avatars = overlay.fetch_avatars([s["meta"].get("uid") for s in picked])
+    clean = {f["Name"] for f in rclone_json(f"{remote}/_kompilace/klipy")}   # 14. 12.: Shorts bez našeho popisku
+    log.info("Klipů bez popisku: %s z %s", sum(s["name"] in clean for s in picked), n)
     parts: list[Path] = []
     starts: list[float] = []
     clock = 0.0
@@ -508,7 +510,8 @@ async def main() -> int:
         rank = n - i + 1
         clip = a.work / "clips" / s["name"]
         clip.parent.mkdir(exist_ok=True)
-        if rclone("copyto", f"{remote}/YouTube/{s['name']}", str(clip)).returncode != 0 or not clip.exists():
+        src = f"_kompilace/klipy/{s['name']}" if s["name"] in clean else f"YouTube/{s['name']}"   # bez popisku, je-li
+        if rclone("copyto", f"{remote}/{src}", str(clip)).returncode != 0 or not clip.exists():
             raise SystemExit(f"{s['name']}: klip se nepodařilo stáhnout z Drivu")
         meta = s["meta"]
         panel = a.work / f"panel{i:02d}.png"

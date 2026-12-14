@@ -190,6 +190,7 @@ TOAST_BOTTOM = 90        # px (při 1280) – odsazení bublin darů od spodku o
 INTRO_LEN = 4.5          # s – úvodní titulek (první díl)
 RESULT_PIC = 10.0        # s – obrázek Adél po konci duelu (video / GIF běží celou svou délku)
 SHORT_W, SHORT_H = 1080, 1920                # klip na výšku (Shorts)
+SHORT_CAPTION = True                         # GALERIE HANBY + popisek nahoře a odkaz na konci (--no-caption vypne)
 SHORT_CAP_Y = 250        # px – horní okraj popisku Shorts (nad ním ovládání aplikace YouTube na mobilu)
 SHORT_BG = os.getenv("OVERLAY_SHORT_BG", "blur").strip().lower()   # 10. 12.: blur (rozmazaný stream) / dark
 ASSET_NAMES = {"win": "vyhra", "lose": "prohra", "draw": "remiza", "off": "komenty"}   # off = klip při vypnutí komentářů
@@ -5075,7 +5076,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     if outro:
         build_outro(ass, end_out, stamp)
     ass.span = ((0.3 + INTRO_LEN + 0.5) if intro and offset < 1 else 0.0, end_out)   # bez úvodu a závěrečné karty
-    if geo.short:
+    if geo.short and SHORT_CAPTION:                      # 14. 12.: --no-caption = klip pro týdenní kompilaci
         build_short_caption(ass, short_title, end_out)
     ass.chapters = [c for c in ass.chapters if 0 <= c["t"] <= end_out + 1]
     return ass
@@ -5353,8 +5354,13 @@ def main() -> None:
     p.add_argument("--outro", action="store_true", help=f"závěrečná karta {OUTRO_LEN:g} s za koncem videa (poslední díl)")
     p.add_argument("--short", action="store_true", help="klip na výšku 1080×1920 (Shorts) – použij s --start/--duration")
     p.add_argument("--short-title", default="", help="popisek klipu nahoře (např. „Duel s @xyz – VÝHRA!“)")
+    p.add_argument("--no-caption", action="store_true",
+                   help="klip na výšku bez našeho popisku a odkazu na konci (týdenní kompilace)")
     p.add_argument("--ffmpeg")
     a = p.parse_args()
+    if a.no_caption:
+        global SHORT_CAPTION
+        SHORT_CAPTION = False
     if a.end and not a.duration:                         # --end 25:45 = do kdy (místo délky)
         a.duration = max(a.end - a.start, 0.0)
 

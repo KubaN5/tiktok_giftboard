@@ -641,3 +641,7 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   „Momenty na YouTube“ s „▶ Přehrát“ (`watch?v=…&t=…s`). Funguje jen pro videa vyrobená od 14. 12. (starší časování nemají).
   **DB: `supabase/video_sync.sql` (kopie v schema.sql) – spustit v Supabase SQL Editoru** (MCP 14. 12. hlásil „nemáš oprávnění“).
 - Malina po aktualizaci: `git pull` + `docker compose up -d --build` (tracker.py, youtube_api.py).
+- **Kompilace bez našeho popisku (14. 12., Jakub):** ke každému Shortu se vyrábí i kopie bez „GALERIE HANBY“, popisku
+  nahoře a odkazu „Celý záznam na YouTube“ na konci (`overlay.py --short --no-caption`) → `<cíl>/_kompilace/klipy/<stejný název>`
+  (na YouTube se nenahrává). `weekly.py` ji bere přednostně, jinak Short s popiskem. Vypnutí: `YOUTUBE_SHORTS_CLEAN=0`.
+  Vodoznak webu dole i bubliny darů zůstávají.

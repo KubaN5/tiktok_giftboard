@@ -1826,6 +1826,10 @@ async def youtube_thumbnails(streamer: str, video: Path, cfg: RecordConfig, stor
     return files
 
 
+def env_flag(name: str, default: str = "1") -> bool:
+    return (os.getenv(name) or default).strip().lower() not in ("0", "off", "no", "ne", "false")
+
+
 def env_shorts() -> bool:
     """YOUTUBE_SHORTS=0 vypne krátký klip na výšku (jinak se s YOUTUBE_PREP vyrábí automaticky)."""
     return (os.getenv("YOUTUBE_SHORTS") or "1").strip().lower() not in ("0", "off", "no", "ne", "false")
@@ -1987,6 +1991,25 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
     except Exception as ex:
         log.warning("@%s: přesun krátkého klipu selhal: %s", streamer, ex)
         return None
+    if meta and env_flag("YOUTUBE_SHORTS_CLEAN") and cfg.share_dir:   # 14. 12.: bez popisku pro kompilaci
+        clean = cfg.out_dir / streamer / f"{video.stem}_short{'' if n == 1 else n}_cisty.mp4"
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(script), str(video), "--events", str(events), "--out", str(clean), "--ffmpeg",
+            cfg.ffmpeg, "--short", "--no-caption", "--start", f"{start:.2f}", "--duration", f"{length:.2f}",
+            *(["--stats", str(stats_file)] if stats_file else []),
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            creationflags=NO_WINDOW | BELOW_NORMAL)
+        _, err = await proc.communicate()
+        if proc.returncode == 0 and clean.exists():
+            try:
+                folder = cfg.share_dir / "_kompilace" / "klipy"
+                folder.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(shutil.move, str(clean), str(folder / dest.name))
+            except Exception as ex:
+                log.warning("@%s: klip bez popisku pro kompilaci se nepřesunul: %s", streamer, ex)
+        else:
+            log.warning("@%s: klip bez popisku pro kompilaci se nepovedl (kompilace použije Short s popiskem): %s",
+                        streamer, err.decode(errors="replace")[-300:])
     if not YT_AUTO:
         notify(f"📱 <b>Krátký klip na YouTube Shorts</b>\n@{tg_escape(streamer)} · {tg_escape(title)} · "
                f"{fmt_duration(length)}\n📁 <code>{tg_escape(str(dest))}</code>\n\nNázev:\n<code>{tg_escape(yt_title)}</code>")
