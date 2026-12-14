@@ -61,7 +61,7 @@ def duration(ffmpeg: str, video: Path) -> float:
         return 0.0
 
 
-def busiest(events: list[dict], t0: float, dur: float, length: float) -> float:
+def busiest(events: list[dict], t0: float, dur: float, length: float, skip: list | None = None) -> float:
     """Začátek (s od začátku dílu) úseku délky `length` s nejvíc dary a komentáři (dary ×3, duely ×2)."""
     w = {"gift": 3, "comment": 1, "battle": 2, "score": 0.2}
     pts = [(e["t"] - t0, w[e["type"]]) for e in events if e.get("type") in w and e.get("t")]
@@ -69,6 +69,8 @@ def busiest(events: list[dict], t0: float, dur: float, length: float) -> float:
     s = 60.0
     while s + length < dur - 5:
         score = sum(v for t, v in pts if s <= t < s + length)
+        if skip and any(s < b and s + length > a for a, b in skip):     # úsek bez duelu
+            score = -1
         if score > best_s:
             best, best_s = s, score
         s += 15
@@ -165,42 +167,51 @@ async def main() -> int:
 
     t0 = overlay.part_start(events, video)
     dur = duration(ffmpeg, video)
+    segs = []                                     # (popisek, začátek, délka)
     if battle:                                    # celý duel: 15 s před startem až 25 s po konci (výsledek)
-        start = max(0.0, battle["start"] - t0 - 15)
-        length = min(dur - start, (battle["finish"] or battle["end_at"]) - t0 + 25 - start)
-    else:
-        start = float(opts["start"]) if opts.get("start") else busiest(events, t0, dur, length)
-    log.info("Úsek %d:%02d – %d:%02d z %d min", start // 60, start % 60, (start + length) // 60, (start + length) % 60,
-             dur // 60)
+        st = max(0.0, battle["start"] - t0 - 15)
+        segs.append(("duel", st, min(dur - st, (battle["finish"] or battle["end_at"]) - t0 + 25 - st)))
+    if not battle or "bez" in (opts.get("usek") or ""):   # „usek: duel+bez“ = navíc nejrušnější úsek mimo duely
+        skip = [(b["start"] - t0 - 20, (b["finish"] or b["end_at"] or b["start"] + 330) - t0 + 30)
+                for b in overlay.parse_battles(events)]
+        st = float(opts["start"]) if opts.get("start") and not battle else busiest(events, t0, dur, length, skip)
+        segs.append(("bez duelu" if battle else "", st, length))
+    for tag, st, ln in segs:
+        log.info("Úsek %s %d:%02d – %d:%02d z %d min", tag, st // 60, st % 60, (st + ln) // 60, (st + ln) % 60, dur // 60)
 
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
     dest = f"{remote}/_nahledy/{stamp}"
     done = []
-    for i, (vname, env) in enumerate(variants, 1):
-        out = work / f"{i:02d}_{vname}.mp4"
-        log.info("=== %s (%s)", vname, " ".join(f"{k}={v}" for k, v in env.items()))
-        r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out", str(out),
-                            "--start", f"{start:.1f}", "--duration", f"{length:.1f}", "--crf", "22", *extra],
-                           env={**os.environ, **env}, capture_output=True, text=True)
-        if r.returncode != 0 or not out.exists():
-            log.warning("%s se nepovedl: %s", vname, (r.stderr or "")[-800:])
-            continue
-        render_job.rclone_ok("copyto", str(out), f"{dest}/{out.name}")
-        small = out.with_name(out.stem + "_720p.mp4")
-        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-c:v", "libx264",
-                        "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
-                        str(small)], capture_output=True)
-        if small.exists() and small.stat().st_size > 48 * 1024 * 1024:    # dlouhý duel → menší rozlišení
-            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=854:480,setsar=1", "-c:v",
-                            "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "64k",
+    total = len(variants) * len(segs)
+    n = 0
+    for tag, start, length in segs:
+        for vname, env in variants:
+            n += 1
+            label = vname + (f" – {tag}" if tag else "")
+            out = work / f"{n:02d}_{label.replace(' – ', ' ')}.mp4"
+            log.info("=== %s (%s)", label, " ".join(f"{k}={v}" for k, v in env.items()))
+            r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out", str(out),
+                                "--start", f"{start:.1f}", "--duration", f"{length:.1f}", "--crf", "22", *extra],
+                               env={**os.environ, **env}, capture_output=True, text=True)
+            if r.returncode != 0 or not out.exists():
+                log.warning("%s se nepovedl: %s", label, (r.stderr or "")[-800:])
+                continue
+            render_job.rclone_ok("copyto", str(out), f"{dest}/{out.name}")
+            small = out.with_name(out.stem + "_720p.mp4")
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-c:v",
+                            "libx264", "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k",
                             "-movflags", "+faststart", str(small)], capture_output=True)
-        if small.exists():
-            await send_video(small, vname + (" – duel" if battle else ""), length)
-        done.append(out.name)
+            if small.exists() and small.stat().st_size > 48 * 1024 * 1024:    # dlouhý duel → menší rozlišení
+                subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=854:480,setsar=1", "-c:v",
+                                "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "64k",
+                                "-movflags", "+faststart", str(small)], capture_output=True)
+            if small.exists():
+                await send_video(small, label, length)
+            done.append(out.name)
     if tracker.TELEGRAM:
         await tracker.TELEGRAM.send(
-            f"🎬 <b>Zkušební render vzhledů hotový</b> ({len(done)} z {len(variants)})\n"
-            f"{'Duel, ' if battle else ''}úsek {int(start // 60)}:{int(start % 60):02d} vysílání {tracker.tg_escape(name.replace('.json', ''))}\n"
+            f"🎬 <b>Zkušební render vzhledů hotový</b> ({len(done)} z {total})\n"
+            f"Vysílání {tracker.tg_escape(name.replace('.json', ''))}\n"
             f"Plná kvalita na Drivu: <code>{tracker.tg_escape(dest)}</code>")
     return 0 if done else 1
 

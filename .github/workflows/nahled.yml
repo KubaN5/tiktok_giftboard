@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: nahled
-  cancel-in-progress: true
+  cancel-in-progress: false   # nový náhled počká, až doběhne předchozí
 
 permissions:
   contents: read
