@@ -1,13 +1,15 @@
 # Zkušební render vzhledů (workflow „Náhled vzhledu“) – spustí se pushnutím změny tohoto souboru do větve overlay-galerie.
 # Řádek = „název: PROMĚNNÉ“. delka = sekund videa, uloha = soubor z _fronta/hotovo (prázdné = nejnovější),
 # start = sekunda prvního dílu (prázdné = nejrušnější úsek).
-delka: 90
 # usek: duel = celý duel (od 15 s před začátkem do 25 s po konci), delka se pak nepoužije
+# OVERLAY_HEADS=znacka = hlavičky v barvách webu (červená + tyrkysová)
+delka: 90
 usek: duel
-1 Sklo sede tmavsi: OVERLAY_THEME=seda-tmavsi OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
-2 Galerie grafit: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=grafit
-3 Galerie seda: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=seda
-4 Galerie svetla stena: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=svetla-stena
-5 Galerie stredni: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=stredni
-8 Sklo svetle: OVERLAY_THEME=light OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
-9 Sklo grafit: OVERLAY_THEME=grafit OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
+1 Sklo sede tmavsi: OVERLAY_HEADS=znacka OVERLAY_THEME=seda-tmavsi OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
+2 Galerie grafit: OVERLAY_HEADS=znacka OVERLAY_THEME=galerie OVERLAY_GAL_TONE=grafit
+3 Galerie seda: OVERLAY_HEADS=znacka OVERLAY_THEME=galerie OVERLAY_GAL_TONE=seda
+4 Galerie svetla stena: OVERLAY_HEADS=znacka OVERLAY_THEME=galerie OVERLAY_GAL_TONE=svetla-stena
+5 Galerie stredni: OVERLAY_HEADS=znacka OVERLAY_THEME=galerie OVERLAY_GAL_TONE=stredni
+8 Sklo svetle: OVERLAY_HEADS=znacka OVERLAY_THEME=light OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
+9 Sklo grafit tmave: OVERLAY_HEADS=znacka OVERLAY_THEME=grafit OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
+9b Sklo grafit barevne: OVERLAY_HEADS=znacka OVERLAY_THEME=grafit OVERLAY_GLASS=barvy-stred OVERLAY_GLASS_A=&H48&

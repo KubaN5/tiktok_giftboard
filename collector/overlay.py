@@ -233,6 +233,11 @@ HEAD_D = 64 - HEAD_H
 HEAD_FS = int(os.getenv("OVERLAY_HEAD_FS", str(int(28 * HEAD_H / 64 + 0.5))))   # písmo nadpisu poměrně k výšce (64 px → 28)
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
 HEAD_RAW = (TH.get("heads") if STYLED else None) or HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
+# 14. 12. (Jakub, návrh): hlavičky v barvách webu a kompilací – červená #FE2C55 (dárci) + tyrkysová #25F4EE (komentáře)
+if os.getenv("OVERLAY_HEADS", "").strip().lower() == "znacka" and STYLED:
+    HEAD_RAW = HEAD_PALETTES["tiktok"] if _L else {
+        "board": ("#6E2232", "#FF8DA2", "#84303F", "#FE2C55"),
+        "panel": ("#1C5659", "#8CF6F1", "#286B6E", "#25F4EE")}
 
 
 def _hex_rgb(h: str) -> tuple:
@@ -5559,16 +5564,18 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     parts.append(f"[s0]scale={vw}:{vh}[v0]")
     for i, (box, dest, _) in enumerate(groups, 1):
         parts.append(f"[s{i}]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},scale={dest[2]}:{dest[3]}[c{i}]")
-    if (GLASS in ("video", "barvy") and not geo.short) or (geo.short and SHORT_BG == "blur"):   # sklo / Shorts: rozmazaný stream
+    if (GLASS in ("video", "barvy", "barvy-stred") and not geo.short) or (geo.short and SHORT_BG == "blur"):   # sklo / Shorts: rozmazaný stream
         parts[0] = parts[0].replace(f"split={n + 1}", f"split={n + 2}").replace("[s0]", "[s0][sbg]", 1) if n else \
             parts[0].replace("[s0]", ",split=2[s0][sbg]")
         qw, qh = geo.cw // 4, geo.ch // 4
         eq_ = "eq=brightness=-0.16:saturation=1.2" if geo.short else (
             "eq=brightness=0.10:saturation=1.25" if _L else "eq=brightness=-0.20:saturation=1.15")   # Shorts / tmavé vzhledy tmavší
         mid = "crop=iw:ih/2:0:ih/4," if geo.short else ""   # Shorts: jen prostředek (okna duelu), ne černé pruhy
-        if GLASS == "barvy" and not geo.short:          # 14. 12.: jen barvy streamu (zmenšený na 8×14 bodů → žádný obličej)
+        if GLASS in ("barvy", "barvy-stred") and not geo.short:   # 14. 12.: jen barvy streamu (8×14 bodů → žádný obličej)
             eq_b = "eq=brightness=0.12:saturation=0.85" if _L else "eq=brightness=-0.22:saturation=0.9"
-            parts.append(f"[sbg]scale=8:14,scale=192:108:flags=bicubic,boxblur=14:3,{eq_b},"
+            # barvy-stred: barvy jen z prostředku obrazu (okna duelu) – při duelu nepřebarví pozadí černé okraje
+            crop_b = "crop=iw:ih/2:0:ih/4," if GLASS == "barvy-stred" else ""
+            parts.append(f"[sbg]{crop_b}scale=8:14,scale=192:108:flags=bicubic,boxblur=14:3,{eq_b},"
                          f"scale={geo.cw}:{geo.ch}:flags=bicubic,format=yuv420p[bg]")
         else:
             parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
