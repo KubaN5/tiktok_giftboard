@@ -85,22 +85,109 @@ CZK_PER_USD = 22.35      # záložní kurz; aktuální se načte v main() (frank
 SINCE = os.getenv("OVERLAY_SINCE", "24. 11. 2026").strip()   # odkdy se sbírá (u celkového top 3; prázdné = skrýt)
 TITLES = {1: "RICO", 2: "PONGO", 3: "CHARLEY"}  # tituly podle umístění (jako na webu)
 MEDALS = {1: ("&H30C2F2&", "&H00648A&"), 2: ("&HDFD6CF&", "&H74685E&"), 3: ("&H5A94D9&", "&H143D6E&")}  # (pozadí, text)
-# Vzhled panelů kolem videa: OVERLAY_THEME=light (výchozí, světlé jako web ve dne) / dark. Co je přes video
-# (pruh duelu, oznámení darů, velké dary, karta po duelu, vodoznak), zůstává tmavé poloprůhledné – na obraze se čte líp.
-THEME = "dark" if os.getenv("OVERLAY_THEME", "light").strip().lower() == "dark" else "light"
-_L = THEME == "light"
-BG_COLOR = "0xEEF0F4" if _L else "0x0F0F12"            # pozadí snímku (ffmpeg); Shorts vždy tmavé
+# Vzhled panelů kolem videa: OVERLAY_THEME=light (výchozí, světlé jako web ve dne) / dark (původní tmavé, bez 3D).
+# 14. 12. (Jakub: světlé je nepříjemné na oči) – návrhy tmavších vzhledů se všemi úpravami 3D panelů, hlaviček
+# a kartiček: tlumena (šedobílá), grafit (tmavě šedá), noc (tmavě modrá). Co je přes video (pruh duelu, oznámení
+# darů, velké dary, karta po duelu, vodoznak), zůstává tmavé poloprůhledné – na obraze se čte líp.
+THEMES = {
+    "light": {"bg": "#EEF0F4", "border": "#D6D8DC", "fill": "#FFFFFF", "line": "#E7E9EC", "track": "#DFE2E6",
+              "text": "#1E1E22", "muted": "#666A6E", "faint": "#90969A", "name": "#666A6E", "strong": "#32363A",
+              "gold": "#C28900", "edge": "#C9CFDB", "shadow": "#1B2A4A", "lift": 0.75, "deep": 0.38, "gloss": "&H60&",
+              "emboss": True, "medal_dark": True,
+              "heads": None, "plate": None, "card_edge": "#DFE4EE", "card": "#FFFFFF",
+              "gcard": ((255, 246, 207), (255, 226, 138), (226, 185, 58), (94, 65, 0), (122, 88, 10)),
+              "ecard": ((248, 245, 255), (236, 229, 255), (201, 186, 243), (107, 47, 176))},
+    "tlumena": {"bg": "#9EA5B1", "border": "#B3B9C2", "fill": "#D5D9E0", "line": "#C2C7CF", "track": "#BEC4CD",
+                "text": "#1E2026", "muted": "#5C6169", "faint": "#7E848D", "name": "#5C6169", "strong": "#2E3238",
+                "gold": "#A87600", "edge": "#9EA6B4", "shadow": "#1B2A4A", "lift": 0.45, "deep": 0.38, "gloss": "&H90&",
+                "emboss": True, "medal_dark": True,
+                "heads": {"board": ("#E3D3A6", "#7E5200", "#CDB473", "#B98700"),
+                          "panel": ("#C6D4EA", "#1F4E91", "#A2B8DC", "#3B6FC0")},
+                "plate": ("#9FA7B3", [(0.0, "#E0E3E8"), (0.42, "#D8DCE2"), (0.58, "#CED3DA"), (1.0, "#DBDFE4")]),
+                "card_edge": "#B2B9C4", "card": "#DDE0E5",
+                "gcard": ((236, 222, 178), (226, 199, 120), (190, 150, 40), (86, 58, 0), (112, 80, 8)),
+                "ecard": ((222, 216, 236), (208, 199, 232), (170, 156, 214), (92, 40, 152))},
+    "seda": {"bg": "#7C838F", "border": "#9AA1AC", "fill": "#B9BEC7", "line": "#A6ACB6", "track": "#A3A9B3",
+             "text": "#15171B", "muted": "#3E434B", "faint": "#5A606A", "name": "#3E434B", "strong": "#22252A",
+             "gold": "#7A5200", "edge": "#7E8693", "shadow": "#141A26", "lift": 0.30, "deep": 0.35, "gloss": "&HA8&",
+             "emboss": False, "medal_dark": True,
+             "heads": {"board": ("#CDBB8A", "#5E3E00", "#B39C5C", "#9A7000"),
+                       "panel": ("#A9BAD6", "#173E78", "#8CA0C4", "#2F5FA8")},
+             "plate": ("#8C939F", [(0.0, "#C9CDD4"), (0.42, "#C1C6CD"), (0.58, "#B6BBC3"), (1.0, "#C4C8CF")]),
+             "card_edge": "#8E95A1", "card": "#C4C8CF",
+             "gcard": ((218, 200, 146), (204, 178, 102), (160, 124, 30), (70, 46, 0), (92, 64, 4)),
+             "ecard": ((196, 188, 220), (182, 172, 212), (140, 126, 190), (70, 28, 128))},
+    "seda-tmavsi": {"bg": "#3A3E45", "border": "#5A5F68", "fill": "#4B5058", "line": "#5E636C", "track": "#5E636C",
+                    "text": "#F2F3F5", "muted": "#C3C7CE", "faint": "#9BA0A8", "name": "#D0D4DA", "strong": "#E6E8EB",
+                    "gold": "#FFD15C", "edge": "#2A2D32", "shadow": "#000000", "lift": 0.14, "deep": 0.0,
+                    "gloss": "&HB8&", "emboss": False, "medal_dark": False,
+                    "heads": {"board": ("#6A5A36", "#FFD56A", "#7E6B3E", "#E0B040"),
+                              "panel": ("#3D5378", "#A8CAFF", "#4C6590", "#6E9BE6")},
+                    "plate": ("#6A707A", [(0.0, "#5A5F68"), (0.42, "#545962"), (0.58, "#4E535B"), (1.0, "#575C65")]),
+                    "card_edge": "#2E3136", "card": "#575C65",
+                    "gcard": ((112, 92, 44), (96, 78, 32), (60, 48, 16), (255, 222, 120), (246, 204, 100)),
+                    "ecard": ((84, 74, 116), (72, 62, 102), (44, 36, 70), (222, 196, 255))},
+    # 14. 12. (Jakub: „co nejhezčí a nejpřívětivější“) – GALERIE: stream vystavený jako obraz v galerii. Teplá
+    # grafitová stěna se světlem za streamem, panely jako matné desky, dárci s mosaznými / stříbrnými / bronzovými
+    # medailemi a štítky RICO / PONGO / CHARLEY jako ryté plaketky, komentáře v bublinách jako na webu.
+    "galerie": {"bg": "#3C3834", "border": "#5E5852", "fill": "#4E4945", "line": "#615B55", "track": "#2C2825",
+                "text": "#F5EFE7", "muted": "#CFC6BB", "faint": "#A89E94", "name": "#D8CEC2", "strong": "#E6DED4",
+                "gold": "#F3C76B", "edge": "#24211F", "shadow": "#000000", "lift": 0.12, "deep": 0.0, "gloss": "&HC0&",
+                "emboss": False, "medal_dark": False,
+                "heads": {"board": ("#625438", "#F5D68C", "#8A7446", "#E0B65A"),
+                          "panel": ("#44505F", "#BFD6F6", "#5E6E86", "#7FA6DC")},
+                "plate": None, "card_edge": "#24211F", "card": "#433E3A",
+                "gcard": ((148, 120, 64), (124, 99, 50), (80, 63, 30), (255, 240, 204), (246, 224, 168)),
+                "ecard": ((90, 77, 110), (78, 65, 97), (50, 41, 64), (240, 230, 255))},
+    "grafit": {"bg": "#111317", "border": "#2C3038", "fill": "#1C1F25", "line": "#2C3038", "track": "#2C3038",
+               "text": "#EEF0F3", "muted": "#A0A6B0", "faint": "#757C87", "name": "#B4BAC4", "strong": "#D8DCE2",
+               "gold": "#F2C14E", "edge": "#08090B", "shadow": "#000000", "lift": 0.10, "deep": 0.0, "gloss": "&HC8&",
+               "emboss": False, "medal_dark": False,
+               "heads": {"board": ("#3A3122", "#F2C14E", "#4E4128", "#D9A63A"),
+                         "panel": ("#1F2C42", "#7DB0FF", "#2C3E5C", "#5B8FE0")},
+               "plate": ("#383D46", [(0.0, "#2C3038"), (0.42, "#262A31"), (0.58, "#22252B"), (1.0, "#292D34")]),
+               "card_edge": "#0C0D10", "card": "#262A31",
+               "gcard": ((78, 62, 24), (62, 48, 16), (36, 28, 8), (255, 214, 96), (236, 190, 80)),
+               "ecard": ((52, 42, 78), (42, 34, 64), (24, 18, 40), (212, 176, 255))},
+    "noc": {"bg": "#0A0F1C", "border": "#243049", "fill": "#141C2E", "line": "#243049", "track": "#243049",
+            "text": "#EAEEF7", "muted": "#9AA5BC", "faint": "#6E7A92", "name": "#AEB8CC", "strong": "#D6DCEA",
+            "gold": "#F2C14E", "edge": "#05080F", "shadow": "#000000", "lift": 0.10, "deep": 0.0, "gloss": "&HC8&",
+            "emboss": False, "medal_dark": False,
+            "heads": {"board": ("#342B1C", "#F2C14E", "#4A3D22", "#D9A63A"),
+                      "panel": ("#172A4C", "#7DB0FF", "#25406E", "#5B8FE0")},
+            "plate": ("#2C3A57", [(0.0, "#22304A"), (0.42, "#1D2940"), (0.58, "#192338"), (1.0, "#1F2B43")]),
+            "card_edge": "#05080F", "card": "#1D2940",
+            "gcard": ((74, 60, 26), (58, 46, 18), (34, 26, 8), (255, 214, 96), (236, 190, 80)),
+            "ecard": ((44, 40, 82), (36, 32, 68), (20, 16, 42), (204, 176, 255))},
+}
+_TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
+THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
+TH = THEMES.get(THEME, THEMES["light"])
+STYLED = THEME != "dark"                                 # 3D panely, podbarvené hlavičky, kartičky (vše kromě dark)
+GALERIE = THEME == "galerie"                             # 14. 12.: panely, stěna a nadpisy kreslí Pillow (galerie_base)
+_L = THEME in ("light", "tlumena", "seda")              # světlý podklad (tmavší odstíny medailí, stíny přes video)
+
+
+def _th(key: str, dark: str) -> str:
+    """Barva z palety vzhledu (#RRGGBB → ASS &HBBGGRR&); u původního dark pevná hodnota."""
+    if not STYLED:
+        return dark
+    h = TH[key].lstrip("#")
+    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
+
+
+BG_COLOR = ("0x" + TH["bg"].lstrip("#")) if STYLED else "0x0F0F12"   # pozadí snímku (ffmpeg); Shorts vždy tmavé
 BG_DARK = "0x0F0F12"
-P_BORDER = "&HDCD8D6&" if _L else "&H3A3A3A&"          # rámeček panelu (#D6D8DC)
-P_FILL = "&HFFFFFF&" if _L else "&H221E1E&"            # výplň panelu
-P_LINE = "&HECE9E7&" if _L else "&H3A3A3A&"            # oddělovač (#E7E9EC)
-P_TRACK = "&HE6E2DF&" if _L else "&H3A3A3A&"           # podklad lišty k rekordu
-P_TEXT = "&H221E1E&" if _L else "&HFFFFFF&"            # hlavní text (#1E1E22)
-P_MUTED = "&H6E6A66&" if _L else "&HAAAAAA&"           # popisky (#666A6E)
-P_FAINT = "&H9A9690&" if _L else "&H808080&"           # nenápadné (#90969A)
-P_NAME = "&H6E6A66&" if _L else "&HBEBEBE&"            # jméno u komentáře
-P_STRONG = "&H3A3632&" if _L else "&HDDDDDD&"          # duely x : y
-P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na světlém – tmavší zlatá (#C28900)
+P_BORDER = _th("border", "&H3A3A3A&")                    # rámeček panelu
+P_FILL = _th("fill", "&H221E1E&")                        # výplň panelu
+P_LINE = _th("line", "&H3A3A3A&")                        # oddělovač
+P_TRACK = _th("track", "&H3A3A3A&")                      # podklad lišty k rekordu
+P_TEXT = _th("text", "&HFFFFFF&")                        # hlavní text
+P_MUTED = _th("muted", "&HAAAAAA&")                      # popisky
+P_FAINT = _th("faint", "&H808080&")                      # nenápadné
+P_NAME = _th("name", "&HBEBEBE&")                        # jméno u komentáře
+P_STRONG = _th("strong", "&HDDDDDD&")                    # duely x : y
+P_GOLD = _th("gold", GOLD)                         # čísla (coiny)
 
 
 # 9. 12.: panely kolem videa jako vystouplé 3D bloky – měkký stín pod panelem a tmavší spodní hrana; uvnitř beze změny
@@ -109,8 +196,8 @@ P_GOLD = "&H0089C2&" if _L else GOLD                   # čísla (mince) na svě
 GLASS = os.getenv("OVERLAY_GLASS", "").strip().lower()
 GLASS_A = os.getenv("OVERLAY_GLASS_A", "&H70&")          # průsvitnost výplně panelu (00 plná … FF neviditelná)
 PANEL_3D = os.getenv("OVERLAY_PANEL_3D", "1").strip().lower() not in ("0", "off", "no", "ne")
-PANEL_EDGE = "&HDBCFC9&"                                 # spodní hrana panelu (#C9CFDB)
-PANEL_SHADOW = "&H4A2A1B&"                               # stín (#1B2A4A)
+PANEL_EDGE = _th("edge", "&HDBCFC9&")                    # spodní hrana panelu
+PANEL_SHADOW = _th("shadow", "&H4A2A1B&")                # stín
 # 9. 12.: decentně podbarvená hlavička panelu – dárci do zlata, komentáře do modra (palety níže, OVERLAY_HEAD_PALETTE).
 # OVERLAY_HEAD_TINT: pastel (podbarvení + barevný nadpis), line (bílá, barevný nadpis a linka), off
 HEAD_TINT = os.getenv("OVERLAY_HEAD_TINT", "pastel").strip().lower()
@@ -139,7 +226,7 @@ HEAD_H = int(os.getenv("OVERLAY_HEAD_H", "60"))   # 11. 12.: o kousek vyšší (
 HEAD_D = 64 - HEAD_H
 HEAD_FS = int(os.getenv("OVERLAY_HEAD_FS", str(int(28 * HEAD_H / 64 + 0.5))))   # písmo nadpisu poměrně k výšce (64 px → 28)
 HEAD_3D = os.getenv("OVERLAY_HEAD_3D", "1").strip().lower() in ("1", "on", "ano")   # 10. 12.: hlavičky decentně 3D (Jakub schválil)
-HEAD_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
+HEAD_RAW = (TH.get("heads") if STYLED else None) or HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"])
 
 
 def _hex_rgb(h: str) -> tuple:
@@ -160,28 +247,28 @@ def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: f
     """Decentně vystouplá podbarvená plocha (hlavička / pruh): svislý přechod od světlejšího nahoře k sytějšímu dole
     (vodorovné pruhy s \\clip), tenký lesk nahoře, tmavší spodní hrana a měkký stín pod ní."""
     fill, _, soft, _ = (_hex_rgb(c) for c in HEAD_RAW[key])
-    top, bot = _mix(fill, (255, 255, 255), 0.75), _mix(fill, soft, 0.38)
+    top, bot = _mix(fill, (255, 255, 255), TH["lift"]), _mix(fill, soft, TH["deep"])
     n = 12
     shape = rrect(w, h + 20, 14) if rounded else rect(w, h)
     for i in range(n):
         ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
         ass.shape(t0, t1, x, y, shape, _ass_col(_mix(top, bot, i / (n - 1))), "&H50&" if GLASS else "&H00&", layer=layer,
                   extra=rf"\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
-    ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", "&H60&",
+    ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", TH["gloss"],
               layer=layer)                                # lesk
     ass.shape(t0, t1, x, y + h + 2, rect(w, 3), PANEL_SHADOW, "&HEC&", layer=layer, extra=r"\blur2")   # jemný stín pod
     ass.shape(t0, t1, x, y + h, rect(w, 2), _ass_col(_mix(soft, (90, 70, 20) if key == "board" else (30, 60, 140), 0.18)),
               layer=layer + 1)                            # spodní hrana
 
 
-HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v)))
-               for k, v in HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"]).items()}
+HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v))) for k, v in HEAD_RAW.items()}
 
 
 def medal_text(rank: int) -> str:
     """Barva čísla pořadí: na světlém tmavší odstín medaile (zlatá na bílé není čitelná)."""
     m = MEDALS.get(rank)
-    return (m[1] if _L else m[0]) if m else ("&H9A9690&" if _L else "&HBEBEBE&")
+    dark = TH["medal_dark"] if STYLED else False
+    return (m[1] if dark else m[0]) if m else ("&H9A9690&" if dark else "&HBEBEBE&")
 MIN_CROP = 6.0           # s – nejkratší úsek s černými pruhy (co-host / duel), který se ořízne
 MAX_CROPS = 4            # kolik různých výřezů nejvýš (každý = jedna větev ve filtru ffmpeg)
 CENTER_HOLD = 4.0        # s – oznámení uprostřed videa (velký dar, nový titul, rekord)
@@ -1151,6 +1238,7 @@ class Ass:
         self.slots: list[tuple[float, float]] = []       # obsazené časy oznámení uprostřed
         self.totals_final: dict[str, dict] = {}          # dárci vysílání na konci (závěrečná karta)
         self.battle_results: list[dict] = []
+        self.chrome: dict = {}                           # 14. 12.: GALERIE – co nakreslit do pozadí (panely, oddíly, kartička)
         u = geo.u
         self.u = u
         o, s = max(1, round(2 * u)), max(1, round(1 * u))
@@ -1332,10 +1420,210 @@ def _vgrad(w: int, h: int, top: tuple, bottom: tuple):
     return col.resize((w, h), Image.BILINEAR)
 
 
+# ---------------------------------------------------------------- GALERIE (14. 12.)
+# tóny stěny a desek (OVERLAY_GAL_TONE): grafit = teplá tmavší šedá, svetla = světlejší šedá
+GAL_TONES = {
+    "grafit": {"wall": ((102, 98, 94), (67, 64, 61), (47, 45, 43)), "face": ((91, 88, 84), (81, 78, 74)),
+               "head": {"board": ((104, 92, 66), (92, 81, 57), (150, 128, 80)),
+                        "panel": ((72, 82, 97), (63, 72, 86), (106, 124, 152))},
+               "well": ((62, 60, 57), (69, 66, 63))},
+    "svetla": {"wall": ((132, 128, 123), (95, 92, 88), (72, 70, 67)), "face": ((114, 110, 106), (104, 100, 96)),
+               "head": {"board": ((126, 110, 76), (113, 98, 66), (172, 146, 92)),
+                        "panel": ((90, 102, 120), (80, 91, 108), (126, 144, 172))},
+               "well": ((84, 81, 78), (92, 89, 85))},
+}
+GAL_TONE = GAL_TONES.get(os.getenv("OVERLAY_GAL_TONE", "grafit").strip().lower(), GAL_TONES["grafit"])
+GAL_WALL, GAL_FACE, GAL_HEAD = GAL_TONE["wall"], GAL_TONE["face"], GAL_TONE["head"]
+GAL_NOISE = float(os.getenv("OVERLAY_GAL_NOISE", "0.15"))   # síla zrna stěny (proti pruhům v přechodech; 0 = bez)
+GAL_INK = {"board": (245, 214, 140), "panel": (191, 214, 246)}         # nadpisy: mosaz / modrá
+MEDAL_METAL = {   # (přechod odshora, okraj, rytina)
+    1: ([(0.0, (255, 241, 196)), (0.42, (242, 201, 104)), (0.58, (222, 168, 62)), (1.0, (249, 213, 122))],
+        (128, 90, 24), (96, 62, 8)),
+    2: ([(0.0, (252, 253, 255)), (0.42, (218, 223, 230)), (0.58, (190, 197, 206)), (1.0, (234, 238, 242))],
+        (110, 118, 128), (58, 64, 74)),
+    3: ([(0.0, (252, 216, 186)), (0.42, (222, 154, 104)), (0.58, (198, 126, 74)), (1.0, (238, 182, 136))],
+        (120, 70, 34), (86, 42, 12)),
+}
+MEDAL_RING = {1: (232, 186, 88), 2: (206, 212, 220), 3: (210, 142, 88)}   # kroužek kolem profilovky top 3
+
+
+def _font_px(file: str, px: float):
+    from PIL import ImageFont
+    return ImageFont.truetype(str(Path(__file__).with_name("fonts") / file), max(1, round(px)))
+
+
+def _stops_grad(w: int, h: int, stops: list) -> "Image":
+    """Svislý přechod přes víc barev (kov)."""
+    from PIL import Image
+    col = Image.new("RGB", (1, h))
+    for y in range(h):
+        f = y / max(h - 1, 1)
+        for (a_, ca), (b_, cb) in zip(stops, stops[1:]):
+            if f <= b_:
+                c = tuple(round(x + (z - x) * (f - a_) / max(b_ - a_, 1e-6)) for x, z in zip(ca, cb))
+                break
+        col.putpixel((0, y), c)
+    return col.resize((w, h))
+
+
+def medal_img(rank: int, size: int = 34):
+    """Kovová medaile s vyrytým pořadím (zlatá / stříbrná / bronzová) – kreslí se 4× větší a zmenší."""
+    from PIL import Image, ImageDraw, ImageFilter
+    stops, rim, ink = MEDAL_METAL[rank]
+    S = 4
+    B = size * S
+    out = Image.new("RGBA", (B, B + 2 * S), (0, 0, 0, 0))
+    sh = Image.new("L", out.size, 0)                     # stín pod medailí
+    ImageDraw.Draw(sh).ellipse((S, 2 * S, B - S, B + S), fill=120)
+    out.paste((0, 0, 0, 255), (0, 0), sh.filter(ImageFilter.GaussianBlur(2 * S)))
+    d = ImageDraw.Draw(out)
+    d.ellipse((0, 0, B - 1, B - 1), fill=rim + (255,))
+    inset = round(1.6 * S)
+    face = _stops_grad(B - 2 * inset, B - 2 * inset, stops)
+    m = Image.new("L", face.size, 0)
+    ImageDraw.Draw(m).ellipse((0, 0, face.width - 1, face.height - 1), fill=255)
+    out.paste(face, (inset, inset), m)
+    ring = round(4.2 * S)                                # vnitřní ražený kroužek
+    d.ellipse((ring, ring, B - 1 - ring, B - 1 - ring), outline=tuple(max(0, c - 34) for c in stops[2][1]) + (150,),
+              width=max(1, round(0.9 * S)))
+    f = _font_px("Inter-ExtraBold.otf", B * 0.56)
+    t = str(rank)
+    cx, cy = B / 2, B / 2 + S * 0.4
+    d.text((cx, cy + S * 0.9), t, font=f, fill=(255, 255, 255, 120), anchor="mm")   # světlý odlesk rytiny
+    d.text((cx, cy), t, font=f, fill=ink + (255,), anchor="mm")
+    return out.resize((size, size + 2), Image.LANCZOS)
+
+
+def plate_img(rank: int, text: str, h: int = 24):
+    """Rytá kovová plaketka s titulem (RICO / PONGO / CHARLEY) – jako štítek na stěně dárců v galerii."""
+    from PIL import Image, ImageDraw, ImageFilter
+    stops, rim, ink = MEDAL_METAL[rank]
+    S = 4
+    f = _font_px("Inter-ExtraBold.otf", 13.5 * S)
+    sp = 1.6 * S                                          # prostrkání písmen
+    tw = sum(f.getlength(ch) for ch in text) + sp * (len(text) - 1)
+    W_, H_ = round(tw + 22 * S), h * S
+    out = Image.new("RGBA", (W_, H_ + 2 * S), (0, 0, 0, 0))
+    sh = Image.new("L", out.size, 0)
+    ImageDraw.Draw(sh).rounded_rectangle((S, 2 * S, W_ - S, H_ + S), radius=6 * S, fill=110)
+    out.paste((0, 0, 0, 255), (0, 0), sh.filter(ImageFilter.GaussianBlur(1.5 * S)))
+    d = ImageDraw.Draw(out)
+    d.rounded_rectangle((0, 0, W_ - 1, H_ - 1), radius=6 * S, fill=rim + (255,))
+    inset = round(1.4 * S)
+    face = _stops_grad(W_ - 2 * inset, H_ - 2 * inset, stops)
+    m = Image.new("L", face.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=5 * S, fill=255)
+    out.paste(face, (inset, inset), m)
+    for dx, dy, col in ((0, 0.9 * S, (255, 255, 255, 120)), (0, 0, ink + (255,))):   # odlesk, pak rytina
+        x = (W_ - tw) / 2
+        for ch in text:
+            d.text((x + dx, H_ / 2 + dy + 0.3 * S), ch, font=f, fill=col, anchor="lm")
+            x += f.getlength(ch) + sp
+    return out.resize((round(W_ / S), h + 2), Image.LANCZOS)
+
+
+def galerie_base(ass: "Ass"):
+    """14. 12.: pozadí vzhledu GALERIE – stěna se světlem za streamem a jemným zrnem, panely jako matné desky
+    se stínem, hlavičky s nadpisy (písmo webu Unbounded), oddíl „Celkově – top 3“, patička a zapuštěné okénko
+    „Aktuálně vybráno“. Kreslí se jednou; titulky (jména, částky) pak jdou přes něj."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageOps
+    geo = ass.geo
+    W, H = geo.cw, geo.ch
+    spot_c, wall_c, corner_c = GAL_WALL
+    wall = Image.new("RGB", (W, H), wall_c)
+    g = Image.radial_gradient("L")                        # 256×256: střed 0 → okraj 255
+    cx = (geo.col[0] + geo.col[1]) // 2
+    sw, sh_ = 1650, 1500                                  # světlo za streamem (trochu shora)
+    m = Image.new("L", (W, H), 0)
+    m.paste(ImageOps.invert(g).resize((sw, sh_), Image.BICUBIC), (cx - sw // 2, 470 - sh_ // 2))
+    m = m.point(lambda v: round(255 * (v / 255) ** 1.35))
+    wall = Image.composite(Image.new("RGB", (W, H), spot_c), wall, m)
+    vg = g.resize((round(W * 1.5), round(H * 1.6)), Image.BICUBIC).crop(
+        (round(W * 0.25), round(H * 0.3), round(W * 0.25) + W, round(H * 0.3) + H))
+    vg = vg.point(lambda v: round(255 * max(0.0, (v / 255 - 0.5) / 0.5) ** 1.6))
+    wall = Image.composite(Image.new("RGB", (W, H), corner_c), wall, vg)
+    lamp = Image.new("L", (W, H), 0)                     # „bodovky“ nad panely: jemně světlejší stěna nad nimi
+    for box in (geo.board, geo.panel):
+        if box:
+            bx, _, bw, _ = box
+            lw, lh = round(bw * 1.9), 520
+            lamp.paste(ImageOps.invert(g).resize((lw, lh), Image.BICUBIC), (bx + bw // 2 - lw // 2, -lh // 2 + 20))
+    lamp = lamp.point(lambda v: round(150 * (v / 255) ** 1.6))
+    wall = Image.composite(Image.new("RGB", (W, H), tuple(min(255, c + 26) for c in wall_c)), wall, lamp)
+    base = wall.convert("RGBA")
+    S = 2
+
+    def rr_mask(w: int, h: int, r: float, top_only: bool = False):
+        mk = Image.new("L", (w * S, (h + (r if top_only else 0)) * S), 0)
+        ImageDraw.Draw(mk).rounded_rectangle((0, 0, w * S - 1, mk.height - 1), radius=r * S, fill=255)
+        mk = mk.crop((0, 0, w * S, h * S)) if top_only else mk
+        return mk.resize((w, h), Image.LANCZOS)
+
+    def vgrad(w: int, h: int, top: tuple, bot: tuple):
+        return _stops_grad(w, h, [(0.0, top), (1.0, bot)])
+
+    def shadow(box, r, dy, blur, alpha):
+        x, y, w, h = box
+        layer = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(layer).rounded_rectangle((x, y + dy, x + w, y + h + dy), radius=r, fill=alpha)
+        base.paste((0, 0, 0, 255), (0, 0), layer.filter(ImageFilter.GaussianBlur(blur)))
+
+    for box, title, key in ass.chrome.get("panels", []):
+        x, y, w, h = box
+        shadow(box, 20, 16, 30, 120)                     # měkký stín na stěně
+        shadow(box, 20, 2, 3, 120)                       # těsný stín u hrany
+        base.paste(vgrad(w, h, *GAL_FACE), (x, y), rr_mask(w, h, 20))
+        hd_top, hd_bot, hd_line = GAL_HEAD[key]
+        base.paste(vgrad(w, HEAD_H, hd_top, hd_bot), (x, y), rr_mask(w, HEAD_H, 20, top_only=True))
+        d = ImageDraw.Draw(base)
+        d.line((x, y + HEAD_H, x + w - 1, y + HEAD_H), fill=hd_line + (255,), width=1)
+        d.line((x, y + HEAD_H + 1, x + w - 1, y + HEAD_H + 1), fill=(0, 0, 0, 60), width=1)
+        ol = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))    # tenký obrys a světlá horní hrana
+        do = ImageDraw.Draw(ol)
+        do.rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=20 * S, outline=(0, 0, 0, 90), width=S)
+        do.line((22 * S, S, (w - 22) * S, S), fill=(255, 255, 255, 46), width=S)
+        base.alpha_composite(ol.resize((w, h), Image.LANCZOS), (x, y))
+        f = _font_px("Unbounded-Black.ttf", 21)
+        ImageDraw.Draw(base).text((x + 24, y + 2 + HEAD_H // 2 + 1), title, font=f, fill=GAL_INK[key] + (255,),
+                                  anchor="lm")
+
+    d = ImageDraw.Draw(base)
+    sec_y = ass.chrome.get("sec_y")
+    if sec_y is not None and geo.board:                  # oddíl „Celkově – top 3“ a patička s adresou webu
+        x, y, w, h = geo.board
+        d.line((x + 22, sec_y, x + w - 22, sec_y), fill=(150, 124, 72, 255), width=1)
+        d.line((x + 22, sec_y + 1, x + w - 22, sec_y + 1), fill=(0, 0, 0, 50), width=1)
+        d.text((x + 24, sec_y + 27), "Celkově – top 3", font=_font_px("Inter-Bold.otf", 19), fill=(236, 200, 122, 255),
+               anchor="lm")
+        if SINCE:
+            d.text((x + w - 24, sec_y + 28), f"od {SINCE}", font=_font_px("Inter-Regular.otf", 15),
+                   fill=(170, 160, 150, 255), anchor="rm")
+        site = ass.chrome.get("site")
+        if site:
+            d.line((x + 40, y + h - 40, x + w - 40, y + h - 40), fill=(255, 255, 255, 22), width=1)
+            d.text((x + w // 2, y + h - 20), site, font=_font_px("Inter-SemiBold.otf", 16), fill=(166, 156, 146, 255),
+                   anchor="mm")
+    card = ass.chrome.get("score")
+    if card:                                             # „Aktuálně vybráno“: zapuštěné okénko v desce
+        cxp, cyp, cw, ch = card
+        cw, ch = round(cw), round(ch)
+        base.paste(vgrad(cw, ch, *GAL_TONE["well"]), (round(cxp), round(cyp)), rr_mask(cw, ch, 16))
+        inner = Image.new("L", (cw, ch), 0)              # vnitřní stín nahoře (okénko je zapuštěné)
+        ImageDraw.Draw(inner).rounded_rectangle((-6, -2, cw + 5, ch + 10), radius=18, outline=255, width=8)
+        inner = ImageChops.multiply(inner.filter(ImageFilter.GaussianBlur(4)), rr_mask(cw, ch, 16))
+        base.paste((0, 0, 0, 255), (round(cxp), round(cyp)), inner.point(lambda v: v * 150 // 255))
+    noise = Image.effect_noise((W, H), 7).point(lambda v: 128 + round((v - 128) * GAL_NOISE))   # zrno proti pruhům
+    out = ImageChops.add(base.convert("RGB"), Image.merge("RGB", (noise, noise, noise)), 1.0, -128)
+    return out
+
+
 def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: float) -> None:
     """Panel s rámečkem a hlavičkou (jako karta na webu)."""
     px, py, pw, ph = box
-    if PANEL_3D and THEME == "light" and not GLASS:     # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+    if GALERIE:                                          # 14. 12.: panel kreslí Pillow do pozadí (galerie_base)
+        ass.chrome.setdefault("panels", []).append((box, title, "board" if box == ass.geo.board else "panel"))
+        return
+    if PANEL_3D and STYLED and not GLASS:     # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
         # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
         # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
@@ -1351,11 +1639,11 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     if GLASS:                                            # sklo: průsvitná výplň + světlý okraj (jen obrys)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), P_FILL, GLASS_A, layer=0)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), "&HFFFFFF&", "&HFF&", layer=0,
-                  extra=r"\bord1.5\3c&HFFFFFF&\3a&H20&")
+                  extra=r"\bord1.5\3c&HFFFFFF&\3a" + ("&H20&" if _L else "&HB0&"))
     else:
         ass.shape(0, until, px, py, rrect(pw, ph, 16), P_BORDER, layer=0)
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
-    hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if THEME == "light" else None
+    hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if STYLED else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
         head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
@@ -1366,7 +1654,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         t_col, line_col = hc["title"], hc["soft"]
     elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
         t_col, line_col, line_h = hc["title"], hc["strong"], 3
-    emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None else ""   # 3D: jemný světlý „ražený“ okraj písma
+    emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None and TH["emboss"] else ""   # 3D: jemný světlý „ražený“ okraj písma
     ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c{t_col}{emb}}}{title}", 2)
     if line_col is not None:
         ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
@@ -1381,13 +1669,24 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         y = y0 + (rank - 1) * row_h
         cy = y + row_h // 2
         if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
-            ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12), "&H5A3DFF&",
-                      "&HB0&", layer=1, extra=r"\fad(150,600)")
+            ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12),
+                      _bgr("#F3C76B") if GALERIE else "&H5A3DFF&", "&HC4&" if GALERIE else "&HB0&", layer=1,
+                      extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
-        ass.add(start, end, "Text", rf"{{\an5\pos({px + 38},{cy})\b1\fs28"
-                                    rf"\c{medal_text(rank)}}}{rank}", 3)
+        if GALERIE and rank == 1:                       # 14. 12.: 1. místo se zlatavým nádechem
+            ass.shape(start, end, px + 10, y + 4, rrect(pw - 20, row_h - 8, 14), _bgr("#F3C76B"), "&HEC&", layer=1)
+        if GALERIE and medal and ass.pics:              # kovová medaile s vyrytým číslem (obrázek)
+            ass.pics.image(start, end, px + 38 - 17, cy - 17, ("medal", rank, 34), lambda r=rank: medal_img(r, 34), z=1)
+        elif GALERIE:
+            ass.add(start, end, "Text", rf"{{\an5\pos({px + 38},{cy})\fnInter\b600\fs24\c{P_MUTED}}}{rank}", 3)
+        else:
+            ass.add(start, end, "Text", rf"{{\an5\pos({px + 38},{cy})\b1\fs28"
+                                        rf"\c{medal_text(rank)}}}{rank}", 3)
         ax = px + 62
         col = AVATAR_COLORS[sum(map(ord, d["key"])) % len(AVATAR_COLORS)]
+        ring = MEDAL_RING.get(rank) if GALERIE else None
+        if ring:                                        # kroužek v barvě medaile
+            ass.shape(start, end, ax - 3, cy - av // 2 - 3, rrect(av + 6, av + 6, (av + 6) / 2), _ass_col(ring), layer=2)
         ass.shape(start, end, ax, cy - av // 2, rrect(av, av, av / 2), col, layer=2)
         ass.add(start, end, "Text", rf"{{\an5\pos({ax + av // 2},{cy})\b1\fs22}}{initial(d['who'])}", 3)
         photo = ass.avatars.get(d["key"])
@@ -1399,13 +1698,27 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         cnt, czk_txt = num(d["coins"]), kc(d["coins"])
         cnt_w = max(text_w(cnt, fs_cnt, True), text_w(czk_txt, 17))
         ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy - 9})\b1\fs{fs_cnt}\c{P_GOLD}}}{cnt}", 3)
-        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy + 15})\fs17\c{P_MUTED}}}{czk_txt}", 3)
+        kc_fn = r"\fnInter" if GALERIE else ""
+        ass.add(start, end, "Text", rf"{{\an6\pos({px + pw - 22},{cy + 15}){kc_fn}"
+                                    rf"\fs17\c{P_MUTED}}}{czk_txt}", 3)
         nx = ax + av + 12
         name_w = px + pw - 22 - cnt_w - 14 - nx
         name = d["who"]
-        while len(name) > 2 and text_w(name, fs_name, True) > name_w:
-            name = name[:-2].rstrip() + "…"
-        if titles and medal:                            # titul (RICO / PONGO / CHARLEY) nad jménem
+        if GALERIE:                                     # 14. 12.: jména Interem (změřeným, ne odhadem Arialu)
+            while len(name) > 2 and inter_w(name, fs_name, "Inter-SemiBold.otf") > name_w:
+                name = name[:-2].rstrip() + "…"
+            nf = rf"\fnInter\b600\fs{fs_name}"
+        else:
+            while len(name) > 2 and text_w(name, fs_name, True) > name_w:
+                name = name[:-2].rstrip() + "…"
+            nf = rf"\b1\fs{fs_name}"
+        if titles and medal and GALERIE and ass.pics:   # rytá plaketka s titulem nad jménem
+            ttl = TITLES[rank]
+            ass.pics.image(start, end, nx, cy - 31, ("plate", rank, ttl), lambda r=rank, t=ttl: plate_img(r, t, 22), z=1)
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy + 13}){nf}\c{P_TEXT}}}{name}", 3)
+        elif GALERIE:
+            ass.add(start, end, "Text", rf"{{\an4\pos({nx},{cy}){nf}\c{P_TEXT}}}{name}", 3)
+        elif titles and medal:                          # titul (RICO / PONGO / CHARLEY) nad jménem
             ttl = TITLES[rank]
             tw = text_w(ttl, 16, True) + 14
             ass.shape(start, end, nx, cy - 30, rrect(tw, 22, 6), medal[0], layer=2)
@@ -1433,8 +1746,10 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
     sec_y = top + live_n * live_h + 10                  # oddíl „Celkově“
     if before:
         ass.board_lines.append(sec_y)
-        hc = HEAD_COLORS["board"] if THEME == "light" and HEAD_TINT != "off" else None
-        sub = SUBHEAD if hc else "classic"
+        if GALERIE:
+            ass.chrome["sec_y"] = sec_y
+        hc = HEAD_COLORS["board"] if STYLED and HEAD_TINT != "off" else None
+        sub = "none" if GALERIE else (SUBHEAD if hc else "classic")
         since_col, since_y, since_an = P_FAINT, sec_y + 31, 6
         if sub == "lines":                               # 10. 12.: bez podbarvení – jen zlatý text a dvě jemné zlaté čáry
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 3), hc["soft"], layer=1)              # čáry 3 px
@@ -1468,11 +1783,15 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             ass.shape(0, forever, cx_ + lw / 2 + 14, sec_y + 22, rect(px + pw - 20 - (cx_ + lw / 2 + 14), 2), hc["soft"], layer=1)
             ass.add(0, forever, "Text", rf"{{\an5\pos({cx_},{sec_y + 22})\b1\fs24\c{hc['title']}}}{lab}", 1)
             since_y, since_an = sec_y + 45, 5
+        elif sub == "none":                              # GALERIE: oddíl, patička i datum jsou v pozadí
+            pass
         else:
             ass.shape(0, forever, px + 2, sec_y, rect(pw - 4, 2), P_LINE, layer=1)
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{sec_y + 30})\b1\fs24\c{P_MUTED}}}Celkově – top 3", 1)
         site = clean(WATERMARK, 60)
-        if site and FOOTER in ("line", "strip") and hc:  # patička: adresa uprostřed, oddělená od top 3
+        if GALERIE:
+            ass.chrome["site"] = site
+        elif site and FOOTER in ("line", "strip") and hc:  # patička: adresa uprostřed, oddělená od top 3
             fh = 36
             if FOOTER == "strip":                       # podbarvený pruh se zaoblenými spodními rohy
                 ass.shape(0, forever, px + 2, py + ph - fh - 2, rrect(pw - 4, fh, 14), hc["fill"], layer=1)
@@ -1483,7 +1802,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
                                         rf"\c{hc['title'] if FOOTER == 'strip' else P_FAINT}}}{site}", 1)
         elif site:                                      # adresa webu úplně dole v panelu pod top 3
             ass.add(0, forever, "Text", rf"{{\an4\pos({px + 24},{py + ph - 22})\b1\fs19\c{P_FAINT}}}{site}", 1)
-        if SINCE:                                       # nenápadně: odkdy se dary počítají
+        if SINCE and not GALERIE:                       # nenápadně: odkdy se dary počítají
             sx = px + pw // 2 if since_an == 5 else px + pw - 22
             ass.add(0, forever, "Text", rf"{{\an{since_an}\pos({sx},{since_y})\fs{16 if since_an == 5 else 19}"
                                         rf"\c{since_col}}}od {SINCE}", 1)
@@ -2117,6 +2436,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     box_h = py + ph - 4 - top
     ass.cm = Pics((px, top, pw, box_h), "cm")
     fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10
+    if GALERIE:                                          # 14. 12.: bubliny potřebují víc vzduchu, mezery menší
+        pad, gap = 13, 6
     f_name, f_text = rich_font(fs_n, True), rich_font(fs_t)
     line_h, name_h = round(fs_t * 1.04), round(fs_n * 1.15)
     ax, tx = 22, 22 + av + 14                            # vůči levému okraji panelu
@@ -2137,13 +2458,13 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                   for u, im in fetch_url_images(badge_urls, "Odznaky TikToku").items() if im.height}
 
     f_note = rich_font(24, True)
-    note_bg = ass_rgb("&HF3F0FF&" if THEME == "light" else "&H3A2A3A&") + (255,)
-    note_fg = ass_rgb("&H8A2BC0&" if THEME == "light" else "&HD6A8FF&") + (255,)
-    gold_bg = (255, 240, 196, 255) if THEME == "light" else (74, 58, 18, 255)   # 3. 12.: dar s animací – zlatý řádek
-    gold_fg = (146, 92, 0, 255) if THEME == "light" else (255, 214, 64, 255)
+    note_bg = ass_rgb("&HF3F0FF&" if _L else "&H3A2A3A&") + (255,)
+    note_fg = ass_rgb("&H8A2BC0&" if _L else "&HD6A8FF&") + (255,)
+    gold_bg = (255, 240, 196, 255) if _L else (74, 58, 18, 255)   # 3. 12.: dar s animací – zlatý řádek
+    gold_fg = (146, 92, 0, 255) if _L else (255, 214, 64, 255)
     gold_edge = (232, 178, 36, 255)
 
-    gift_card = GIFT_NOTE == "card" and THEME == "light"   # 10. 12.: zlaté oznámení daru jako vystouplá kartička
+    gift_card = GIFT_NOTE == "card" and STYLED   # 10. 12.: zlaté oznámení daru jako vystouplá kartička
     f_gn_b, f_gn_r, f_gn_s = rich_font(22, True), rich_font(22), rich_font(18, True)
     f_ev = rich_font(21, True)
 
@@ -2182,16 +2503,17 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             shd = Image.new("L", big.size, 0)
             ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 4) * S, (x1_ - 4) * S, (y1_ + 2) * S),
                                                   radius=15 * S, fill=50)   # 10. 12.: jemnější stín
-            big.paste((60, 30, 110, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
+            e_top, e_bot, e_edge, e_text = TH["ecard"]
+            big.paste((60, 30, 110, 255) if _L else (0, 0, 0, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
             ImageDraw.Draw(big).rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S,
-                                                  fill=(201, 186, 243, 255))   # spodní hrana
-            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, (248, 245, 255), (236, 229, 255))
+                                                  fill=e_edge + (255,))   # spodní hrana
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, e_top, e_bot)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
             hl = Image.new("RGBA", big.size, (0, 0, 0, 0))
             ImageDraw.Draw(hl).rounded_rectangle(((x0_ + 1) * S, (y0_ + 1) * S, (x1_ - 1) * S, (y0_ + 14) * S),
-                                                 radius=14 * S, fill=(255, 255, 255, 90))
+                                                 radius=14 * S, fill=(255, 255, 255, 90 if _L else 18))
             big.alpha_composite(hl)
             im.alpha_composite(big.resize((pw, h), Image.LANCZOS))
             ic_y = y0_ + (y1_ - y0_ - 3) / 2
@@ -2199,7 +2521,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             tx_ = x0_ + 14 + 40 + 10
             y_ = y0_ + (y1_ - y0_ - 3 - 26 * len(r["lines"])) / 2 + 20
             for line in r["lines"]:
-                f_ev.draw(im, tx_, y_, line, (107, 47, 176, 255))
+                f_ev.draw(im, tx_, y_, line, e_text + (255,))
                 y_ += 26
             return im
         if r.get("gcard"):                               # dar s animací: zlatá vystouplá kartička (ikona + 2 řádky)
@@ -2211,16 +2533,17 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             shd = Image.new("L", big.size, 0)
             ImageDraw.Draw(shd).rounded_rectangle(((x0_ + 4) * S, (y0_ + 4) * S, (x1_ - 4) * S, (y1_ + 2) * S), radius=15 * S,
                                                   fill=55)   # 10. 12.: jemnější stín
-            big.paste((120, 88, 10, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
+            g_top, g_bot, g_edge, g_c1, g_c2 = TH["gcard"]
+            big.paste((120, 88, 10, 255) if _L else (0, 0, 0, 255), (0, 0), shd.filter(ImageFilter.GaussianBlur(2 * S)))
             dr = ImageDraw.Draw(big)
-            dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=(226, 185, 58, 255))  # hrana
-            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, (255, 246, 207), (255, 226, 138))
+            dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=g_edge + (255,))  # hrana
+            face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, g_top, g_bot)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
             hl = Image.new("RGBA", big.size, (0, 0, 0, 0))   # jemný lesk na horní hraně
             ImageDraw.Draw(hl).rounded_rectangle(((x0_ + 1) * S, (y0_ + 1) * S, (x1_ - 1) * S, (y0_ + 16) * S),
-                                                 radius=14 * S, fill=(255, 255, 255, 70))
+                                                 radius=14 * S, fill=(255, 255, 255, 70 if _L else 16))
             big.alpha_composite(hl)
             im.alpha_composite(big.resize((pw, h), Image.LANCZOS))
             isz, ix = 44, x0_ + 12                       # obrázek daru (jinak 🎁)
@@ -2231,7 +2554,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             else:
                 rich_font(34).draw(im, ix + 2, iy + isz * 0.8, "🎁", (0, 0, 0, 255))
             tx_, tmax = ix + isz + 12, x1_ - 12
-            col, col2 = (94, 65, 0, 255), (122, 88, 10, 255)
+            col, col2 = g_c1 + (255,), g_c2 + (255,)
             gift_txt = c["gift"] + (f" ×{c['cnt']}" if c.get("cnt", 1) > 1 else "")
             who_ = c["who"]
             mid = " poslal(a) "
@@ -2283,6 +2606,18 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
         name = r["who"]
         while len(name) > 2 and f_name.width(name) > max_text_w - extras_w:
             name = name[:-2].rstrip() + "…"
+        if GALERIE:                                      # 14. 12.: komentář v bublině (jako na webu), roh u profilovky
+            from PIL import ImageDraw
+            cont = max([f_name.width(name) + 8 + extras_w] + [f_text.width(l) for l in r["lines"]]
+                       + [sum(e.width + 8 for e in r["emo"]) - 8 if r["emo"] else 0])
+            bx0, by0 = tx - 13, pad - 9
+            bx1, by1 = min(pw - 12, tx + cont + 15), r["h"] - pad + 7
+            S_ = 2
+            bub = Image.new("RGBA", (round(bx1 - bx0) * S_, round(by1 - by0) * S_), (0, 0, 0, 0))
+            ImageDraw.Draw(bub).rounded_rectangle((0, 0, bub.width - 1, bub.height - 1), radius=15 * S_,
+                                                  fill=(255, 255, 255, 15), outline=(255, 255, 255, 22), width=S_,
+                                                  corners=(False, True, True, True))
+            im.alpha_composite(bub.resize((round(bx1 - bx0), round(by1 - by0)), Image.LANCZOS), (round(bx0), round(by0)))
         base = pad - 2 + round(name_h * 0.8)
         x = tx + f_name.draw(im, tx, base, name, c_name) + 8
         for e in extras:
@@ -2351,7 +2686,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     # a ukáže je (přeškrtnuté, SMAZÁNO / ZTLUMENO); další přepnutí nejdřív za DEL_GAP s. Ztlumení smaže všechny komentáře
     # diváka naráz → od ztlumeného jen jeho poslední komentář (nejspíš důvod ztlumení), každý divák jen jednou
     f_head = rich_font(26, True)
-    red_head = DEL_HEAD == "header" and THEME == "light"   # 10. 12.: místo pruhu se zčervená hlavička panelu
+    red_head = DEL_HEAD == "header" and STYLED   # 10. 12.: místo pruhu se zčervená hlavička panelu
     head_h = 0 if red_head else 52
     room = box_h - head_h - gap
     last_of: dict[str, int] = {}
@@ -2604,12 +2939,15 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        if GLASS:                                        # sklo: světlejší průsvitná kartička se světlým okrajem
-            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&H60&", layer=1)
+        if GALERIE:                                      # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
+            ass.chrome["score"] = (cxp, cyp, cw, ch)
+        elif GLASS:                                      # sklo: světlejší průsvitná kartička se světlým okrajem
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&" if _L else _th("card", "&H221E1E&"),
+                      "&H60&" if _L else "&H30&", layer=1)
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", "&HFF&", layer=1,
-                      extra=r"\bord1.2\3c&HFFFFFF&\3a&H10&")
+                      extra=r"\bord1.2\3c&HFFFFFF&\3a" + ("&H10&" if _L else "&HB8&"))
         elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
-            rim, stops = PLATE_STOPS[SCORE_PLATE]
+            rim, stops = (TH.get("plate") if STYLED and SCORE_PLATE == "stribro" else None) or PLATE_STOPS[SCORE_PLATE]
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 16), _ass_col(_hex_rgb(rim)), layer=1)        # kovový okraj
             fx_, fy_, fw_, fh_ = cxp + 1.5, cyp + 1.5, cw - 3, ch - 4
@@ -2623,11 +2961,12 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                 ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
                 ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 14.5), _ass_col(col), layer=1,
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
-            ass.shape(-1, forever, fx_ + 12, fy_ + 1, rect(fw_ - 24, 1.5), "&HFFFFFF&", "&H10&", layer=1)   # lesk
+            ass.shape(-1, forever, fx_ + 12, fy_ + 1, rect(fw_ - 24, 1.5), "&HFFFFFF&", "&H10&" if _L else "&HC0&",
+                      layer=1)   # lesk
         else:
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
-            ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), "&HEEE4DF&", layer=1)          # hrana #DFE4EE
-            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&", layer=1)
+            ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), _th("card_edge", "&HEEE4DF&"), layer=1)   # hrana
+            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), _th("card", "&HFFFFFF&"), layer=1)
     else:
         ass.shape(0, forever, px + 2, y0 + SCORE_H - 6, rect(pw - 4, 2), P_LINE, layer=1)
     # průběžný součet (dokončené série)
@@ -2657,9 +2996,9 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             kc_txt = "≈ " + kc(v).replace("≈", "").strip()
             kc_w = inter_w(kc_txt, 19)
             ax_ = x1 - kc_w - 8 - 20 - 6
-            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c&H906A6A&{SCORE_FN}}}Aktuálně vybráno", 2)
+            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c{'&H906A6A&' if THEME == 'light' else P_MUTED}{SCORE_FN}}}Aktuálně vybráno", 2)
             ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{'&H004C7A&' if SCORE_PLATE == 'zlato' else P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c&HA8938A&{SCORE_FN}}}{kc_txt}", 2)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c{'&HA8938A&' if THEME == 'light' else P_MUTED}{SCORE_FN}}}{kc_txt}", 2)
             coin_at.append((s0, s1, x1 - kc_w - 8 - 20, y0 + 27 - 10))
             continue
         ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Aktuálně vybráno", 2)
@@ -2680,7 +3019,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
         bar_y, bar_h = bar_y - 2, 12
         ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    track = {"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if card else P_TRACK
+    track = ({"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light"
+             else P_TRACK) if card else P_TRACK
     ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), track, layer=2)
     if card and SCORE_PLATE in PLATE_STOPS:              # štítek: dráha mírně zapuštěná (stín nahoře)
         ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), "&H000000&", "&HF0&", layer=2,
@@ -2792,7 +3132,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         if t1_ <= a or left < 60:
             continue
         ass.add(max(t0_, a), min(t1_, forever), "Text",
-                (rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c&HA8938A&{SCORE_FN}}}" if card else
+                (rf"{{\an4\pos({x0},{bar_y + bar_h + 20})\fs20\c{'&HA8938A&' if THEME == 'light' else P_FAINT}{SCORE_FN}}}" if card else
                  rf"{{\an4\pos({x0},{bar_y + bar_h + 22})\fs20\c{P_MUTED}}}") + f"do konce zbývá {fmt_left(left)}", 2)
     # skóre duelů (výhry : prohry) od konce každého duelu
     wins = losses = 0
@@ -2808,7 +3148,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                       if clean else f"duely {wins} : {losses}"))
     for i, (t, txt) in enumerate(marks):
         s1 = marks[i + 1][0] if i + 1 < len(marks) else forever
-        pos_ = rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c&H503327&{SCORE_FN}" if card else \
+        pos_ = rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{'&H503327&' if THEME == 'light' else P_STRONG}{SCORE_FN}" if card else \
             rf"\an6\pos({x1},{bar_y + bar_h + 20})\b1\fs20\c{P_STRONG}"
         ass.add(t, s1, "Text", "{" + pos_ + "}" + txt, 2)
 
@@ -5200,7 +5540,8 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         parts[0] = parts[0].replace(f"split={n + 1}", f"split={n + 2}").replace("[s0]", "[s0][sbg]", 1) if n else \
             parts[0].replace("[s0]", ",split=2[s0][sbg]")
         qw, qh = geo.cw // 4, geo.ch // 4
-        eq_ = "eq=brightness=-0.16:saturation=1.2" if geo.short else "eq=brightness=0.10:saturation=1.25"   # Shorts tmavší
+        eq_ = "eq=brightness=-0.16:saturation=1.2" if geo.short else (
+            "eq=brightness=0.10:saturation=1.25" if _L else "eq=brightness=-0.20:saturation=1.15")   # Shorts / tmavé vzhledy tmavší
         mid = "crop=iw:ih/2:0:ih/4," if geo.short else ""   # Shorts: jen prostředek (okna duelu), ne černé pruhy
         parts.append(f"[sbg]{mid}scale={qw}:{qh}:force_original_aspect_ratio=increase,crop={qw}:{qh},boxblur=10:2,"
                      f"{eq_},scale={geo.cw}:{geo.ch},format=yuv420p[bg]")
@@ -5208,8 +5549,9 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
         bgp = glass_bg(geo.cw, geo.ch, GLASS)
         parts.append(f"movie='{bgp}',loop=loop=-1:size=1:start=0,setpts=N/30/TB,format=yuv420p[bg]")
     else:
-        if getattr(geo, "base_png", None):              # 11. 12.: neměnné prvky předkreslené do pozadí
-            parts.append(f"movie='{geo.base_png}',format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/30/TB[bg]")
+        if getattr(geo, "base_png", None) or getattr(geo, "wall_png", None):   # předkreslené pozadí (11. 12. / 14. 12.)
+            bgp = getattr(geo, "base_png", None) or geo.wall_png
+            parts.append(f"movie='{bgp}',format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/30/TB[bg]")
         else:
             parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
     spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
@@ -5469,12 +5811,21 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
+        if GALERIE and not geo.short:                    # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
+            try:
+                galerie_base(ass).save(Path(tmp) / "wall.png", compress_level=1)
+                geo.wall_png = str(Path(tmp) / "wall.png")
+            except Exception as ex:
+                print(f"Pozadí galerie se nepodařilo nakreslit ({type(ex).__name__}: {ex})")
         if base_lines:                                   # 11. 12.: pozadí s neměnnými prvky jednou do PNG
             (Path(tmp) / "base.ass").write_text(ass.header + "\n".join(base_lines) + "\n", encoding="utf-8")
             fdir = ":fontsdir=fonts" if (Path(tmp) / "fonts").is_dir() else ""
-            r_ = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i",
-                                 f"color=c={BG_COLOR}:s={geo.cw}x{geo.ch}:r=30:d=2,format=rgb24",
-                                 "-vf", f"setpts=PTS+1/TB,ass=base.ass{fdir}", "-frames:v", "1", "base.png"],
+            wall_ = getattr(geo, "wall_png", None)
+            src = (["-loop", "1", "-framerate", "30", "-t", "2", "-i", "wall.png"] if wall_
+                   else ["-f", "lavfi", "-i", f"color=c={BG_COLOR}:s={geo.cw}x{geo.ch}:r=30:d=2,format=rgb24"])
+            r_ = subprocess.run([ffmpeg, "-v", "error", "-y", *src,
+                                 "-vf", ("format=rgb24," if wall_ else "") + f"setpts=PTS+1/TB,ass=base.ass{fdir}",
+                                 "-frames:v", "1", "base.png"],
                                 cwd=tmp, capture_output=True, text=True)
             if r_.returncode == 0 and (Path(tmp) / "base.png").exists():
                 geo.base_png = str(Path(tmp) / "base.png")
