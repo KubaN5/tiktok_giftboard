@@ -199,6 +199,15 @@ def _th(key: str, dark: str) -> str:
     return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
 
 
+# 14. 12. (Jakub: „ztmav panely, nešahej na hlavičky ani štítek Aktuálně vybráno“): OVERLAY_PANEL_DIM=0.88 apod. =
+# tmavší plocha panelů, řádky, kartičky komentářů; hlavičky, štítek a pozadí zůstávají
+PANEL_DIM = float(os.getenv("OVERLAY_PANEL_DIM", "1") or 1)
+if THEME == "light" and PANEL_DIM < 0.999:
+    TH = dict(TH)
+    for _k in ("border", "fill", "line", "track", "edge", "card_edge", "card"):
+        TH[_k] = _dim_hex(TH[_k], PANEL_DIM)
+    TH["gcard"] = tuple(_dim_rgb(c, PANEL_DIM) if i < 3 else c for i, c in enumerate(TH["gcard"]))
+    TH["ecard"] = tuple(_dim_rgb(c, PANEL_DIM) if i < 3 else c for i, c in enumerate(TH["ecard"]))
 # 14. 12. (Jakub: „nejdřív ztmav pozadí, tmavší šedá“): OVERLAY_BG=#RRGGBB = jen barva pozadí kolem panelů
 if re.fullmatch(r"#?[0-9A-Fa-f]{6}", os.getenv("OVERLAY_BG", "").strip()) and STYLED:
     TH = dict(TH, bg="#" + os.getenv("OVERLAY_BG").strip().lstrip("#").upper())
