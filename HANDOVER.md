@@ -645,3 +645,6 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
   nahoře a odkazu „Celý záznam na YouTube“ na konci (`overlay.py --short --no-caption`) → `<cíl>/_kompilace/klipy/<stejný název>`
   (na YouTube se nenahrává). `weekly.py` ji bere přednostně, jinak Short s popiskem. Vypnutí: `YOUTUBE_SHORTS_CLEAN=0`.
   Vodoznak webu dole i bubliny darů zůstávají.
+- **Miniatura kompilace = chvíle animace daru (14. 12., Jakub):** overlay u Shortu zapíše `<short>.thumbs.json` {t} (nejcennější
+  „gift“ moment z `ass.thumbs`, tj. animace dárku) → `meta["thumb_t"]` v `<short>.json`. Starší Shorts bez `thumb_t`:
+  `weekly.anim_moment` hledá od chvíle daru do +9 s snímek, který se nejvíc liší od obrazu těsně před darem (střed klipu, 4 fps).

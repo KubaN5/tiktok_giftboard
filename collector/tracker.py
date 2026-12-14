@@ -1969,6 +1969,14 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
     if proc.returncode != 0 or not out.exists():
         log.warning("@%s: krátký klip se nepovedl: %s", streamer, err.decode(errors="replace")[-400:])
         return None
+    side = out.with_suffix(".thumbs.json")               # 14. 12.: kdy je v klipu animace daru (miniatura kompilace)
+    if side.exists():
+        try:
+            if meta is not None:
+                meta["thumb_t"] = round(float(json.loads(side.read_text(encoding="utf-8"))["t"]), 2)
+        except (OSError, ValueError, KeyError, TypeError) as ex:
+            log.debug("thumbs %s: %s", side.name, ex)
+        side.unlink(missing_ok=True)
     start_dt, _ = video_meta(video.stem)
     when = f" {start_dt.day}. {start_dt.month}. {start_dt.year}" if start_dt else ""
     if meta:
@@ -2000,6 +2008,7 @@ async def render_short(streamer: str, videos: list[Path], events: Path, cfg: Rec
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             creationflags=NO_WINDOW | BELOW_NORMAL)
         _, err = await proc.communicate()
+        clean.with_suffix(".thumbs.json").unlink(missing_ok=True)
         if proc.returncode == 0 and clean.exists():
             try:
                 folder = cfg.share_dir / "_kompilace" / "klipy"

@@ -415,6 +415,30 @@ def concat(ffmpeg: str, parts: list[Path], out: Path) -> None:
          "-movflags", "+faststart", str(out)])
 
 
+def anim_moment(ffmpeg: str, clip: Path, meta: dict) -> float:
+    """Kdy je v klipu animace daru (starší Shorts nemají thumb_t): od chvíle daru se hledá snímek, který se nejvíc
+    liší od obrazu těsně před darem (animace přes celé video) – ve středu klipu, mimo popisek nahoře a vodoznak dole."""
+    lead = float(meta.get("clip_lead") or 12)
+    a0, a1 = max(lead - 1.5, 0), lead + 9
+    w, h, fps = 54, 64, 4
+    r = subprocess.run([ffmpeg, "-v", "error", "-ss", f"{a0:.2f}", "-t", f"{a1 - a0:.2f}", "-i", str(clip),
+                        "-vf", f"fps={fps},crop=iw:ih*0.6:0:ih*0.2,scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
+                       capture_output=True)
+    frames = [r.stdout[i:i + w * h] for i in range(0, len(r.stdout) - w * h + 1, w * h)]
+    if len(frames) < 3:
+        return lead + 1.5
+    base = frames[0]
+    best_i, best_d = 0, -1.0
+    for i, f in enumerate(frames):
+        t = a0 + i / fps
+        if t < lead:
+            continue
+        d = sum(abs(x - y) for x, y in zip(f, base)) / len(f)
+        if d > best_d:
+            best_i, best_d = i, d
+    return a0 + best_i / fps + 0.25
+
+
 # ---------------------------------------------------------------- texty pro YouTube
 def gift_line(meta: dict) -> str:
     import overlay
@@ -522,9 +546,9 @@ async def main() -> int:
         starts.append(clock)
         clock += render_clip(ffmpeg, clip, panel, out)
         parts.append(out)
-        if rank == 1:                                              # snímek pro miniaturu: chvíle daru
+        if rank == 1:                                              # snímek pro miniaturu: animace daru
             frame_n1 = a.work / "frame1.png"
-            t = float(meta.get("clip_lead") or 12) + 1.5
+            t = float(meta["thumb_t"]) if meta.get("thumb_t") else anim_moment(ffmpeg, clip, meta)
             for tt in (t, ffprobe_info(ffmpeg, clip)[0] / 2):
                 subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{tt:.2f}", "-i", str(clip), "-frames:v", "1",
                                 str(frame_n1)], capture_output=True)

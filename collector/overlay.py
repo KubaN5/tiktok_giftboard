@@ -5586,6 +5586,11 @@ def main() -> None:
         code = run_ffmpeg(cmd, tmp)
         if code != 0:
             sys.exit(f"ffmpeg skončil s chybou {code}")
+    if a.frame is None and a.short:                      # 14. 12.: chvíle animace daru ve klipu (miniatura kompilace)
+        gifts_t = [m for m in ass.thumbs if m.get("kind") == "gift"] or ass.thumbs
+        if gifts_t:
+            best = max(gifts_t, key=lambda m: (m.get("score") or 0))
+            out.with_suffix(".thumbs.json").write_text(json.dumps({"t": best["t"]}), encoding="utf-8")
     if a.frame is None and not a.short:                  # 14. 12.: čas vysílání → čas ve videu (odkazy ▶️ na webu)
         out.with_suffix(".sync.json").write_text(json.dumps(
             {"base": round(t0 - a.delay + offset - GIFT_LAG, 3), "len": round(out_len, 3)}), encoding="utf-8")
