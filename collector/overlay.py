@@ -5575,6 +5575,64 @@ def bake_static(ass: "Ass", geo: Geo, vis_end: float) -> list[str]:
     return [l for _, l in sorted(base, key=lambda x: x[0])]
 
 
+# 14. 12. (Jakub vybral simulaci „světlý vzhled + automatický tmavý režim systému“): OVERLAY_POST=systemdark
+# Po složení snímku se v pásech s panely přepočítá jas jako u vynuceného tmavého režimu (bílé plochy → tmavé,
+# tmavý text → světlý, barevné prvky zůstanou; 3D LUT). Prostředek (stream, duel, oznámení darů) se nemění,
+# jen jeho světlé pozadí se nahradí stejnou tmavou barvou jako u panelů.
+POST = os.getenv("OVERLAY_POST", "").strip().lower()
+
+
+def _sysdark_rgb(rgb):
+    """Jeden bod převodu (numpy pole Nx3, 0–255) – stejný výpočet jako u náhledového obrázku."""
+    import numpy as np
+    import cv2
+    im = (np.asarray(rgb, dtype=np.float32).reshape(1, -1, 3)[..., ::-1] / 255).astype(np.float32)
+    L, A, B = cv2.split(cv2.cvtColor(im, cv2.COLOR_BGR2Lab))
+    C = np.sqrt(A * A + B * B)
+    w = np.clip((C - 10) / 20, 0, 1)
+    L2 = (100 - L * 0.92) * (1 - w) + np.minimum(L, 118 - L) * w
+    sat = np.where(L > L2 + 5, 0.8, 1.0).astype(np.float32)
+    out = cv2.cvtColor(cv2.merge([L2.astype(np.float32), A * sat, B * sat]), cv2.COLOR_Lab2BGR)[..., ::-1]
+    return np.clip(out * 255, 0, 255).reshape(-1, 3)
+
+
+def sysdark_files(tmp: Path) -> str:
+    """Zapíše sysdark.cube (65³, bez interpolace = rychlé) do pracovní složky ffmpeg; vrátí tmavé pozadí 0xRRGGBB."""
+    import numpy as np
+    n = 65
+    g = np.linspace(0, 255, n)
+    b_, g_, r_ = np.meshgrid(g, g, g, indexing="ij")         # .cube: R se mění nejrychleji
+    pts = np.stack([r_.ravel(), g_.ravel(), b_.ravel()], 1)
+    lut = _sysdark_rgb(pts) / 255
+    with open(tmp / "sysdark.cube", "w") as f:
+        f.write(f"LUT_3D_SIZE {n}\n")
+        f.writelines(f"{x:.5f} {y:.5f} {z:.5f}\n" for x, y, z in lut)
+    bg = _sysdark_rgb([_hex_rgb(TH["bg"])])[0]
+    return "0x%02X%02X%02X" % tuple(int(round(v)) for v in bg)
+
+
+def sysdark_bg() -> str:
+    """Tmavá barva pozadí (převod světlého pozadí) – do sloupce videa se kreslí rovnou pod obraz."""
+    bg = _sysdark_rgb([_hex_rgb(TH["bg"])])[0]
+    return "0x%02X%02X%02X" % tuple(int(round(v)) for v in bg)
+
+
+def sysdark_tail(geo: "Geo", t_on: float = 0.0, t_off: float | None = None) -> str:
+    """Filtr [out] → [outsd]: LUT jen na pásech s panely (sloupec videa beze změny – pozadí v něm je už tmavé,
+    drawbox v compose_graph). Úvodní titulek a závěrečná karta (přes celý snímek) se nepřebarvují: přebarvení
+    se k nim plynule prolne (t_on = konec úvodu, t_off = začátek závěru). 14. 12.: dřív colorkey v prostředku
+    a plynulá LUT → render 3× pomalejší."""
+    SD_L, SD_R = geo.col                                 # sloupec videa: tam nikdy nejsou panely ani jejich stíny
+    W, H = geo.cw, geo.ch
+    fades = (f",fade=t=in:st={t_on:.3f}:d=0.5:alpha=1" if t_on > 0 else "") + \
+            (f",fade=t=out:st={t_off:.3f}:d=0.8:alpha=1" if t_off is not None else "")
+    lut = f"format=gbrp,lut3d=file=sysdark.cube:interp=nearest,format=yuva420p{fades}"
+    en = f":enable='gte(t,{t_on:.3f})'" if t_on > 0 else ""
+    return (f";[out]split=3[sdo][sda][sdb];"
+            f"[sda]crop={SD_L}:{H}:0:0,{lut}[sdl];[sdb]crop={W - SD_R}:{H}:{SD_R}:0,{lut}[sdr];"
+            f"[sdo][sdl]overlay=0:0:format=yuv420{en}[sdo2];[sdo2][sdr]overlay={SD_R}:0:format=yuv420{en}[outsd]")
+
+
 def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = False, lead: float = 0.0) -> str:
     """filter_complex: pozadí, na něm video (mimo co-host) a výřezy s okny (během co-hostu), titulky a nakonec
     obrazové vrstvy (profilovky, oznámení, obrázky po duelu). layers: [{idx, x, y, enable, scale}]."""
@@ -5620,6 +5678,9 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
             parts.append(f"movie='{bgp}',format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/30/TB[bg]")
         else:
             parts.append(f"color=c={BG_DARK if geo.short else BG_COLOR}:s={geo.cw}x{geo.ch}:r=30[bg]")
+    if POST == "systemdark" and not geo.short and geo.cw == 1920:   # sloupec videa: tmavé pozadí rovnou
+        parts[-1] = parts[-1][:-len("[bg]")] + (f",drawbox=x={geo.col[0]}:y=0:w={geo.col[1] - geo.col[0]}:h={geo.ch}"
+                                                 f":color={sysdark_bg()}:t=fill[bg]")
     spans = lambda lst: "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in lst)
     every = [se for g in groups for se in g[2]]
     hide = f":enable='not({spans(every)})'" if every else ""
@@ -5979,7 +6040,13 @@ def main() -> None:
             layers.append({"idx": idx, "x": x, "y": y, "scale": (dw, dh), "enable": [(s0, s1)], "finite": True,
                            "alpha": cfg})
             idx += 1
-        cmd += ["-filter_complex", compose_graph(geo, layers, outro=outro, lead=v_lead), "-map", "[out]"]
+        graph, vmap = compose_graph(geo, layers, outro=outro, lead=v_lead), "[out]"
+        if POST == "systemdark" and geo.cw == 1920 and not geo.short:   # 14. 12.: světlý + tmavý režim systému
+            sysdark_files(Path(tmp))
+            span = getattr(ass, "span", (0.0, None))
+            graph += sysdark_tail(geo, max(span[0] - 0.5, 0.0) if span[0] else 0.0, span[1] if outro else None)
+            vmap = "[outsd]"
+        cmd += ["-filter_complex", graph, "-map", vmap]
         if a.frame is not None:
             cmd += ["-ss", f"{lead:.3f}", "-frames:v", "1", "-update", "1", str(out)]
         else:

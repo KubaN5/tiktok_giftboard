@@ -1,0 +1,8 @@
+# Zkušební render celého vysílání (workflow „Náhled vzhledu – celé vysílání“) – spustí se pushnutím změny
+# tohoto souboru do větve overlay-galerie. uloha = začátek názvu úlohy v _fronta/hotovo (datum vysílání);
+# víc vysílání ten den → to s nejvíc dary. Řádek = „název: PROMĚNNÉ“, každý běží jako samostatná úloha.
+uloha: 2026-12-09
+1 Sklo grafit: OVERLAY_THEME=grafit OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
+2 Svetly s tmavym rezimem systemu: OVERLAY_THEME=light OVERLAY_POST=systemdark
+3 Galerie grafit: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=grafit
+4 Sklo sede tmavsi: OVERLAY_THEME=seda-tmavsi OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
