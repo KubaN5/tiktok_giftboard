@@ -118,25 +118,27 @@ async def main() -> int:
     if size:
         extra += ["--size", size]
 
-    if a.diag:                                     # 14. 12.: kde je ve videu přehled ztlumených komentářů
-        off = 0.0
-        for idx, video in enumerate(local):
-            flags = [*(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(local) - 1 else [])]
-            r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out",
-                                str(work / "diag.mp4"), "--ffmpeg", ffmpeg, "--frame", "0", *extra, *flags],
-                               env={**os.environ, "OVERLAY_DEBUG": "1"}, capture_output=True, text=True)
-            dur = float(probe(video, "format=duration").split("x")[0] or 0)
-            lines = [x for x in r.stdout.splitlines() if "Ztlumeno / smazáno" in x or "přepnutí (s výstupu)" in x]
-            log.info("DÍL %d (%s, %.0f min, ve spojeném videu od %d:%02d:%02d): %s", idx + 1, video.name, dur / 60,
-                     off // 3600, off % 3600 // 60, off % 60, " | ".join(lines) or "žádný přehled ztlumených / smazaných")
-            for x in lines:
-                if "přepnutí (s výstupu)" in x:
-                    ts = [float(v) for v in x.split(":", 1)[1].split(",") if v.strip()]
-                    log.info("  časy ve spojeném videu: %s", ", ".join(
-                        f"{int((off + t) // 3600)}:{int((off + t) % 3600 // 60):02d}:{int((off + t) % 60):02d}" for t in ts))
-            if r.returncode != 0:
-                log.warning("overlay: %s", r.stderr[-800:])
-            off += dur
+    if a.diag:                                     # 14. 12.: kde je ve videu přehled ztlumených komentářů (každý vzhled)
+        for vname, env in variants:
+            off = 0.0
+            for idx, video in enumerate(local):
+                flags = [*(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(local) - 1 else [])]
+                r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out",
+                                    str(work / "diag.mp4"), "--ffmpeg", ffmpeg, "--frame", "0", *extra, *flags],
+                                   env={**os.environ, **env, "OVERLAY_DEBUG": "1"}, capture_output=True, text=True)
+                dur = float(probe(video, "format=duration").split("x")[0] or 0)
+                lines = [x for x in r.stdout.splitlines() if "Ztlumeno / smazáno" in x]
+                ts = []
+                for x in r.stdout.splitlines():
+                    if "přepnutí (s výstupu)" in x:
+                        ts = [float(v) for v in x.split(":", 1)[1].split(",") if v.strip()]
+                log.info("%s | díl %d: %s | časy ve spojeném videu: %s", vname, idx + 1,
+                         (lines[0].strip() if lines else "žádný přehled"), ", ".join(
+                             f"{int((off + t) // 3600)}:{int((off + t) % 3600 // 60):02d}:{int((off + t) % 60):02d}"
+                             for t in ts) or "–")
+                if r.returncode != 0:
+                    log.warning("overlay: %s", r.stderr[-800:])
+                off += dur
         return 0
 
     # --- render -------------------------------------------------------------------------------------------
