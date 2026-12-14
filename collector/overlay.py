@@ -176,6 +176,18 @@ _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
 TIKTOK = THEME == "tiktok"
+# 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
+# červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
+# tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
+TT_HEAD = os.getenv("OVERLAY_TT_HEAD", "linka").strip().lower()
+if TIKTOK:
+    TH = dict(TH)
+    if TT_HEAD == "tonovane":
+        TH["heads"] = {"board": ("#3A1621", "#FF7A93", "#5A2232", "#FE2C55"),
+                       "panel": ("#0F3333", "#6FF5F0", "#1A4D4D", "#25F4EE")}
+    elif TT_HEAD == "plne":
+        TH["heads"] = {"board": ("#FE2C55", "#FFFFFF", "#FE2C55", "#FE2C55"),
+                       "panel": ("#25F4EE", "#000000", "#25F4EE", "#25F4EE")}
 if TIKTOK and not os.getenv("OVERLAY_FONT"):              # písmo z oficiálních stránek TikToku (collector/fonts)
     FONT = "TikTok Sans"
 # 14. 12. (Jakub: „líbí se mi tenhle vzhled, ale je moc světlý – lehce ztmavit“): OVERLAY_DIM=0.9 apod. = světlý
@@ -1723,6 +1735,9 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if STYLED else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
+    if TIKTOK:
+        tt_header(ass, until, px, py, pw, "board" if box == ass.geo.board else "panel", title)
+        return
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
         head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
         t_col, line_col = hc["title"], None
@@ -1736,6 +1751,33 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
     ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c{t_col}{emb}}}{title}", 2)
     if line_col is not None:
         ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
+
+
+def tt_header(ass: Ass, until: float, px: int, py: int, pw: int, key: str, title: str) -> None:
+    """Hlavička panelu ve vzhledu tiktok (OVERLAY_TT_HEAD)."""
+    red, cyan = "&H552CFE&", "&HEEF425&"
+    acc = red if key == "board" else cyan
+    x, y, w, h = px + 2, py + 2, pw - 4, HEAD_H
+    tx, ty = px + 24, py + 2 + HEAD_H // 2
+    if TT_HEAD in ("tonovane", "plne"):                  # podbarvená hlavička (zaoblená nahoře, rovně dole)
+        fill = HEAD_COLORS[key]["fill"]
+        ass.shape(0, until, x, y, rrect(w, h + 20, 14), fill, layer=0, extra=rf"\clip({x},{y},{x + w},{y + h})")
+        ass.add(0, until, "Text", rf"{{\an4\pos({tx},{ty})\b1\fs{HEAD_FS}\c{HEAD_COLORS[key]['title']}}}{title}", 2)
+        if TT_HEAD == "tonovane":
+            ass.shape(0, until, x, y + h, rect(w, 2), acc, layer=1)
+        return
+    if TT_HEAD == "duo":                                 # nadpis jako logo TikToku: tyrkysový a červený „stín“
+        ass.add(0, until, "Text", rf"{{\an4\pos({tx - 2},{ty - 1})\b1\fs{HEAD_FS}\c{cyan}}}{title}", 2)
+        ass.add(0, until, "Text", rf"{{\an4\pos({tx + 2},{ty + 1})\b1\fs{HEAD_FS}\c{red}}}{title}", 2)
+        ass.add(0, until, "Text", rf"{{\an4\pos({tx},{ty})\b1\fs{HEAD_FS}\c&HFFFFFF&}}{title}", 3)
+        n = 24                                           # linka s přechodem červená → tyrkysová
+        r0, r1 = (254, 44, 85), (37, 244, 238)
+        for i in range(n):
+            xa = x + w * i / n
+            ass.shape(0, until, xa, y + h, rect(w / n + 1, 3), _ass_col(_mix(r0, r1, i / (n - 1))), layer=1)
+        return
+    ass.add(0, until, "Text", rf"{{\an4\pos({tx},{ty})\b1\fs{HEAD_FS}\c&HFFFFFF&}}{title}", 2)   # linka
+    ass.shape(0, until, x, y + h, rect(w, 3), acc, layer=1)
 
 
 def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, row_h: int, who_now: str,
