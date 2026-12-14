@@ -161,6 +161,19 @@ THEMES = {
             "ecard": ((44, 40, 82), (36, 32, 68), (20, 16, 42), (204, 176, 255))},
     # 15. 12. (Jakub: „tmavý vzhled jako na oficiálních stránkách TikToku“) – černé pozadí, ploché tmavě šedé panely
     # bez 3D, bílý text, šedé přezdívky, písmo TikTok Sans (OFL), pořadí 1–3 červeně (#FE2C55) jako seznam diváků
+    # 15. 12. (Jakub: „ve stejném stylu jako web galeriehanby v tmavém režimu“) – barvy z web/index.html (tmavý):
+    # pozadí #0f1115, karty #181b22 s linkou #262a33, text #e8eaed, šedá #8b919c, pořadí zlatá / stříbrná / bronzová
+    # jako tabulka webu, nadpisy písmem Unbounded se zlatou linkou jako hlavička webu
+    "web": {"bg": "#0F1115", "border": "#262A33", "fill": "#181B22", "line": "#262A33", "track": "#262A33",
+            "text": "#E8EAED", "muted": "#8B919C", "faint": "#6B717C", "name": "#8B919C", "strong": "#FFFFFF",
+            "gold": "#FFFFFF", "edge": "#0F1115", "shadow": "#000000", "lift": 0.0, "deep": 0.0, "gloss": "&HFF&",
+            "emboss": False, "medal_dark": False,
+            "heads": {"board": ("#181B22", "#F2C230", "#262A33", "#C9A227"),
+                      "panel": ("#181B22", "#F2C230", "#262A33", "#C9A227")},
+            "plate": ("#262A33", [(0.0, "#1E2129"), (0.42, "#1C1F26"), (0.58, "#1A1D24"), (1.0, "#1D2028")]),
+            "card_edge": "#262A33", "card": "#1E2129",
+            "gcard": ((58, 48, 18), (48, 39, 12), (30, 24, 6), (242, 194, 48), (236, 190, 80)),
+            "ecard": ((46, 38, 70), (38, 31, 60), (24, 19, 40), (214, 186, 255))},
     "tiktok": {"bg": "#000000", "border": "#242428", "fill": "#161619", "line": "#2A2A2F", "track": "#2E2E33",
                "text": "#FFFFFF", "muted": "#A3A3AA", "faint": "#75757D", "name": "#A8A8B0", "strong": "#FFFFFF",
                "gold": "#FFFFFF", "edge": "#000000", "shadow": "#000000", "lift": 0.0, "deep": 0.0, "gloss": "&HFF&",
@@ -176,6 +189,7 @@ _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
 TIKTOK = THEME == "tiktok"
+WEBLOOK = THEME == "web"                                 # 15. 12.: jako web v tmavém režimu
 # 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
 # červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
 # tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
@@ -337,6 +351,8 @@ def medal_text(rank: int) -> str:
     """Barva čísla pořadí: na světlém tmavší odstín medaile (zlatá na bílé není čitelná)."""
     if TIKTOK:                                          # jako seznam diváků na TikToku: 1–3 červeně, dál šedě
         return "&H552CFE&" if rank <= 3 else "&H8A8A8A&"
+    if WEBLOOK:                                         # jako tabulka na webu (.rank.r1 / r2 / r3, jinak šedá)
+        return {1: "&H4AD5FF&", 2: "&HD9D1C9&", 3: "&H629AD3&"}.get(rank, "&H9C918B&")
     m = MEDALS.get(rank)
     dark = TH["medal_dark"] if STYLED else False
     return (m[1] if dark else m[0]) if m else ("&H9A9690&" if dark else "&HBEBEBE&")
@@ -1735,7 +1751,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, ph - 4, 14), P_FILL, layer=0)
     hc = HEAD_COLORS["board" if box == ass.geo.board else "panel"] if STYLED else None
     t_col, line_col, line_h = P_MUTED, P_LINE, 2
-    if TIKTOK:
+    if TIKTOK or WEBLOOK:
         tt_header(ass, until, px, py, pw, "board" if box == ass.geo.board else "panel", title)
         return
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
@@ -1759,6 +1775,16 @@ def tt_header(ass: Ass, until: float, px: int, py: int, pw: int, key: str, title
     acc = red if key == "board" else cyan
     x, y, w, h = px + 2, py + 2, pw - 4, HEAD_H
     tx, ty = px + 24, py + 2 + HEAD_H // 2
+    if WEBLOOK:                                          # jako hlavička webu: Unbounded, zlatá linka s přechodem
+        ass.add(0, until, "Text", rf"{{\an4\pos({tx},{ty + 1})\fnUnbounded\b1\fs{round(HEAD_FS * 1.35)}\c&HFFFFFF&}}{title.upper()}", 2)
+        n = 24                                           # linear-gradient(90deg, transparent, #c9a227 18 %, #f2c230 50 %, …)
+        for i in range(n):
+            k = (i + 0.5) / n
+            g = (242, 194, 48) if 0.3 < k < 0.7 else (201, 162, 39)
+            a_ = max(0.0, min(1.0, (min(k, 1 - k)) / 0.18))
+            alpha = "&H%02X&" % round(255 * (1 - a_))
+            ass.shape(0, until, x + w * i / n, y + h - 1, rect(w / n + 1, 4), _ass_col(g), alpha, layer=1)
+        return
     if TT_HEAD in ("tonovane", "plne"):                  # podbarvená hlavička (zaoblená nahoře, rovně dole)
         fill = HEAD_COLORS[key]["fill"]
         ass.shape(0, until, x, y, rrect(w, h + 20, 14), fill, layer=0, extra=rf"\clip({x},{y},{x + w},{y + h})")
@@ -1790,7 +1816,7 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         cy = y + row_h // 2
         if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
             ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12),
-                      "&HFFFFFF&" if (GALERIE or TIKTOK) else "&H5A3DFF&", "&HD2&" if (GALERIE or TIKTOK) else "&HB0&", layer=1,
+                      "&HFFFFFF&" if (GALERIE or TIKTOK or WEBLOOK) else "&H5A3DFF&", "&HD8&" if WEBLOOK else ("&HD2&" if (GALERIE or TIKTOK) else "&HB0&"), layer=1,
                       extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
         if GALERIE and rank == 1:                       # 14. 12.: 1. místo na světlejším podkladu (šedá, ne do hněda)
