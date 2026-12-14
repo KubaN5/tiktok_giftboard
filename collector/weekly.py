@@ -320,7 +320,7 @@ def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None)
         shadow_text(img, (W // 2, 880), f"odpočet od {total}. místa · TikTok LIVE", font("semi", 36),
                     (210, 214, 224, 255), anchor="ma")
     else:
-        shadow_text(img, (W // 2, 170), "DÍKY VŠEM DÁRCŮM!", font("anton", 150),
+        shadow_text(img, (W // 2, 170), "HANBA VŠEM DÁRCŮM!", font("anton", 150),
                     (255, 255, 255, 255), anchor="ma", blur=12)
         if n1:
             line = f"Největší dar týdne: {overlay.clean(n1.get('who'), 26)} · {czk(n1.get('kc'))}"
