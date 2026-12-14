@@ -339,20 +339,18 @@ def _ass_col(rgb: tuple) -> str:
 
 
 def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: float, key: str, rounded: bool,
-            layer: int = 0, top_head: bool = False) -> None:
+            layer: int = 0) -> None:
     """Decentně vystouplá podbarvená plocha (hlavička / pruh): svislý přechod od světlejšího nahoře k sytějšímu dole
     (vodorovné pruhy s \\clip), tenký lesk nahoře, tmavší spodní hrana a měkký stín pod ní."""
-    lt = top_head and HEAD_TOP_LIGHT                     # hlavička panelu jako ve světlém vzhledu
-    fill, _, soft, _ = (_hex_rgb(c) for c in (HEAD_TOP_RAW if lt else HEAD_RAW)[key])
-    top, bot = _mix(fill, (255, 255, 255), (_LT if lt else TH)["lift"]), _mix(fill, soft, (_LT if lt else TH)["deep"])
+    fill, _, soft, _ = (_hex_rgb(c) for c in HEAD_RAW[key])
+    top, bot = _mix(fill, (255, 255, 255), TH["lift"]), _mix(fill, soft, TH["deep"])
     n = 12
     shape = rrect(w, h + 20, 14) if rounded else rect(w, h)
     for i in range(n):
         ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
         ass.shape(t0, t1, x, y, shape, _ass_col(_mix(top, bot, i / (n - 1))), "&H50&" if GLASS else "&H00&", layer=layer,
                   extra=rf"\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
-    ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&",
-              (_LT if lt else TH)["gloss"],
+    ass.shape(t0, t1, x + (10 if rounded else 0), y + 1, rect(w - (20 if rounded else 0), 1), "&HFFFFFF&", TH["gloss"],
               layer=layer)                                # lesk
     ass.shape(t0, t1, x, y + h + 2, rect(w, 3), PANEL_SHADOW, "&HEC&", layer=layer, extra=r"\blur2")   # jemný stín pod
     ass.shape(t0, t1, x, y + h, rect(w, 2), _ass_col(_mix(soft, (90, 70, 20) if key == "board" else (30, 60, 140), 0.18)),
@@ -360,12 +358,6 @@ def head_3d(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: f
 
 
 HEAD_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v))) for k, v in HEAD_RAW.items()}
-# 15. 12. (Jakub): vzhled tmavy s hlavičkami panelů ze světlého vzhledu (OVERLAY_TM_HEAD=svetle) – jen dvě hlavní
-# hlavičky (podbarvení, nadpis, 3D, lesk, ražené písmo jako light); zbytek panelu („Celkově – top 3“) zůstává tmavý
-HEAD_TOP_LIGHT = THEME == "tmavy" and os.getenv("OVERLAY_TM_HEAD", "").strip().lower() == "svetle"
-_LT = THEMES["light"]
-HEAD_TOP_RAW = HEAD_PALETTES.get(HEAD_PALETTE, HEAD_PALETTES["zlata-modra"]) if HEAD_TOP_LIGHT else HEAD_RAW
-HEAD_TOP_COLORS = {k: dict(zip(("fill", "title", "soft", "strong"), map(_bgr, v))) for k, v in HEAD_TOP_RAW.items()}
 
 
 def medal_text(rank: int) -> str:
@@ -1776,16 +1768,15 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         tt_header(ass, until, px, py, pw, "board" if box == ass.geo.board else "panel", title)
         return
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
-        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True,
-                top_head=True)
-        t_col, line_col = HEAD_TOP_COLORS["board" if box == ass.geo.board else "panel"]["title"], None
+        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
+        t_col, line_col = hc["title"], None
     elif hc and HEAD_TINT == "pastel":                   # podbarvená hlavička (zaoblená jen nahoře)
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, 40, 14), hc["fill"], layer=0)
         ass.shape(0, until, px + 2, py + 22, rect(pw - 4, HEAD_H - 20), hc["fill"], layer=0)
         t_col, line_col = hc["title"], hc["soft"]
     elif hc and HEAD_TINT == "line":                     # bílá hlavička, barevný nadpis a linka pod ní
         t_col, line_col, line_h = hc["title"], hc["strong"], 3
-    emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None and (TH["emboss"] or HEAD_TOP_LIGHT) else ""   # 3D: jemný světlý „ražený“ okraj písma
+    emb = r"\shad1\4c&HFFFFFF&\4a&H30&" if line_col is None and TH["emboss"] else ""   # 3D: jemný světlý „ražený“ okraj písma
     ass.add(0, until, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c{t_col}{emb}}}{title}", 2)
     if line_col is not None:
         ass.shape(0, until, px + 2, py + 2 + HEAD_H, rect(pw - 4, line_h), line_col, layer=1)
