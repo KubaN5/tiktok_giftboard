@@ -2321,6 +2321,34 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             board_rows(ass, start, end, best, sec_y + 58, TOP3_ROW_H, who_now, titles=True)
 
 
+VIDEO_FRAME = os.getenv("OVERLAY_VIDEO_FRAME", "").strip().lower() in ("1", "ano", "on")
+
+
+def build_video_frame(ass: Ass, end: float) -> None:
+    """15. 12. (Jakub): decentní 3D rámeček kolem okna vysílání – kovový lem (horní a levá strana světlejší, spodní
+    a pravá tmavší), tmavá linka u obrazu, stín na pozadí. Kreslí se jen vně obrazu, takže nic z videa nezakryje;
+    při duelu / co-hostu (výřez s okny) se rámeček přesune s obrazem (geo.spans)."""
+    b = 7                                                # šířka lemu
+    for s, e, (x, y, w, h) in ass.geo.spans(end):
+        if e - s < 0.05:
+            continue
+        x0, y0, x1, y1 = x - b, y - b, x + w + b, y + h + b
+        ic = rf"\iclip({x},{y},{x + w},{y + h})"
+        ass.shape(s, e, x0 + 2, y0 + 10, rect(x1 - x0 - 4, y1 - y0), "&H000000&", "&H80&", layer=0,
+                  extra=r"\blur18" + ic)                 # stín na pozadí
+        ass.shape(s, e, x0 - 1, y0 - 1, rect(x1 - x0 + 2, y1 - y0 + 2), "&H7E746E&", layer=0, extra=ic)   # obrys
+        base = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4) if METAL else (226, 229, 234)
+        lt, md, dk = _mix(base, (255, 255, 255), 0.45), base, _mix(base, (60, 66, 78), 0.35)
+        ass.shape(s, e, x0, y0, rect(x1 - x0, b), _ass_col(lt), layer=0)                 # nahoře světlá
+        ass.shape(s, e, x0, y0, rect(b, y1 - y0), _ass_col(_mix(lt, md, 0.5)), layer=0)  # vlevo
+        ass.shape(s, e, x1 - b, y0, rect(b, y1 - y0), _ass_col(_mix(md, dk, 0.6)), layer=0)   # vpravo
+        ass.shape(s, e, x0, y1 - b, rect(x1 - x0, b), _ass_col(dk), layer=0)             # dole tmavší
+        for k in range(b):                               # rohy: šikmý přechod (zkosení)
+            ass.shape(s, e, x1 - b + k, y0 + k, rect(b - k, 1), _ass_col(lt), layer=0)
+            ass.shape(s, e, x0 + k, y1 - b + k, rect(b - k, 1), _ass_col(_mix(lt, md, 0.5)), layer=0)
+        ass.shape(s, e, x - 1, y - 1, rect(w + 2, h + 2), "&H2A2622&", "&H40&", layer=0, extra=ic)   # linka u obrazu
+
+
 def build_watermark(ass: Ass, video_end: float) -> None:
     """Adresa webu průhledně vpravo dole v obraze (i ve výřezu duelu); uprostřed už není potřeba, je i v žebříčku."""
     text = clean(WATERMARK, 60)
@@ -5925,6 +5953,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
                        off=_dbg_off(comments_off(events, video_end), events))
     build_gifts(ass, gifts, lambda t: vt(t) + GIFT_LAG)
     build_watermark(ass, vt(video_end))
+    if VIDEO_FRAME and not ass.geo.short:                # 15. 12.: rámeček kolem okna vysílání
+        build_video_frame(ass, vt(video_end) + 60)
     build_duel_cards(ass, vt, video_end)
     ass.quiet = [(vt(a) + COMMENT_LAG, vt(b) + COMMENT_LAG) for a, b in comments_off(events, video_end)]
     build_center(ass, end_out)
