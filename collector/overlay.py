@@ -3123,9 +3123,20 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                 ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
                 ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 13), _ass_col(col), layer=1,
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
-            ass.shape(-1, forever, cxp + 5, cyp + 5, rrect(cw - 10, ch - 12, 9), "&H000000&", "&HFF&", layer=1,
-                      extra=r"\bord1\3c&H30C2F2&\3a&H90&")   # zlatý rámeček uvnitř (rgba(242,194,48,.45))
-            gold_line(ass, -1, forever, fx_, cyp + ch - 4, fw_, 3)   # zlatá linka dole
+            wp = os.getenv("OVERLAY_WEB_PLATE", "linka").strip().lower()
+            if wp == "linka":                            # zlatá linka jako spodní okraj karty (bez rámečku)
+                ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 14), "&H000000&", "&HFF&", layer=1,
+                          extra=r"\bord1\3c&H41342F&")  # okraj o kousek světlejší (#2f3441)
+                gold_line(ass, -1, forever, cxp + 6, cyp + ch - 3, cw - 12, 3)
+            elif wp == "ramecek":                        # tenký zlatý okraj celé karty
+                ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 14), "&H000000&", "&HFF&", layer=1,
+                          extra=r"\bord1.5\3c&H30C2F2&\3a&H80&")
+            else:                                        # hero: rámeček uvnitř se stejným odsazením + linka u spodního okraje
+                ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 14), "&H000000&", "&HFF&", layer=1,
+                          extra=r"\bord1\3c&H41342F&")
+                ass.shape(-1, forever, cxp + 6, cyp + 6, rrect(cw - 12, ch - 15, 9), "&H000000&", "&HFF&", layer=1,
+                          extra=r"\bord1\3c&H30C2F2&\3a&H90&")
+                gold_line(ass, -1, forever, cxp + 6, cyp + ch - 4, cw - 12, 3)
         elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
             rim, stops = (TH.get("plate") if STYLED and SCORE_PLATE == "stribro" else None) or PLATE_STOPS[SCORE_PLATE]
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
