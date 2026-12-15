@@ -3428,6 +3428,12 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
             ass.shape(-1, forever, x, y, rrect(tw_, th, 10), _ass_col(tint), layer=2)
             ass.shape(-1, forever, x + 8, y + 1, rect(tw_ - 16, 1.5), "&HFFFFFF&", "&H30&", layer=2)
             lab_c = _ass_col(_mix(base_, (30, 30, 40), 0.45))
+        elif SCORE_TILES == "akcent":                    # 15. 12.: světlé dlaždice s barevnou linkou nahoře a popiskem
+            base_ = [(70, 120, 220), (150, 158, 172), (222, 176, 60)][i]
+            ass.shape(-1, forever, x, y, rrect(tw_, th, 10), "&HE4DED8&", layer=2)
+            ass.shape(-1, forever, x, y + 1.5, rrect(tw_, th - 1.5, 10), "&HF6F3F0&", layer=2)
+            ass.shape(-1, forever, x + 10, y + 1.5, rect(tw_ - 20, 3), _ass_col(base_), layer=2)
+            lab_c = _ass_col(_mix(base_, (30, 30, 40), 0.3))
         elif dk_:
             ass.shape(-1, forever, x, y, rrect(tw_, th, 10), "&H1E1A18&", "&H40&", layer=2)
             ass.shape(-1, forever, x, y + th - 1, rect(tw_, 1), "&H70665E&", "&H60&", layer=2)
@@ -3498,7 +3504,7 @@ PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod s
     "displej": ("#7A828E", [(0.0, "#454B55"), (0.44, "#30343C"), (0.56, "#262A31"), (1.0, "#2E323A")]),
 }
 GOLD_BLUE = lambda k: _mix((222, 176, 60), (70, 120, 220), k * k * (3 - 2 * k))   # zlato → modrá (jako hlavičky)
-SCORE_TILES = os.getenv("OVERLAY_SCORE_TILES", "svetle").strip().lower()   # dlaždice bez osy: svetle / elox
+SCORE_TILES = os.getenv("OVERLAY_SCORE_TILES", "svetle").strip().lower()   # dlaždice bez osy: svetle / elox / akcent
 
 
 def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
