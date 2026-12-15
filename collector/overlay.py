@@ -3123,7 +3123,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                 ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
                 ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 13), _ass_col(col), layer=1,
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
-            wp = os.getenv("OVERLAY_WEB_PLATE", "linka").strip().lower()
+            wp = os.getenv("OVERLAY_WEB_PLATE", "ramecek").strip().lower()
             if wp == "linka":                            # zlatá linka jako spodní okraj karty (bez rámečku)
                 ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 14), "&H000000&", "&HFF&", layer=1,
                           extra=r"\bord1\3c&H41342F&")  # okraj o kousek světlejší (#2f3441)

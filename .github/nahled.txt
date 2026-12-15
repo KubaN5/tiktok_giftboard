@@ -7,4 +7,5 @@
 delka: 90
 usek: duel+bez
 # OVERLAY_THEME=tiktok = tmavý vzhled jako web TikToku, OVERLAY_TT_HEAD = hlavičky (linka / duo / tonovane / plne)
-TikTok tonovane hlavicky: OVERLAY_THEME=tiktok OVERLAY_TT_HEAD=tonovane
+# OVERLAY_THEME=web = jako web galeriehanby v tmavém režimu (štítek Aktuálně vybráno: OVERLAY_WEB_PLATE)
+Jako web: OVERLAY_THEME=web
