@@ -2337,7 +2337,7 @@ def build_video_frame(ass: Ass, end: float) -> None:
     """15. 12. (Jakub): decentní 3D rámeček kolem okna vysílání – horní a levá strana světlejší, spodní a pravá
     tmavší, rohy zkosené, tmavá linka u obrazu, stín na pozadí. Kreslí se jen vně obrazu (nic z videa nezakryje);
     při duelu / co-hostu (výřez s okny) se přesune s obrazem (geo.spans).
-    OVERLAY_FRAME_STYLE: kov (broušený hliník), zlatomodry (elox: vlevo zlatý jako dárci → vpravo modrý jako
+    OVERLAY_FRAME_STYLE: stin (bez lemu, jen stín a hrany jako panely), kov (broušený hliník), zlatomodry (elox: vlevo zlatý jako dárci → vpravo modrý jako
     komentáře), zlaty (leštěné zlato), linka (hliník + uvnitř zlato-modrá linka)."""
     b = 7                                                # šířka lemu
     metal = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4) if METAL else (226, 229, 234)
@@ -2362,6 +2362,15 @@ def build_video_frame(ass: Ass, end: float) -> None:
         x0, y0, x1, y1 = x - b, y - b, x + w + b, y + h + b
         W_ = x1 - x0
         ic = rf"\iclip({x},{y},{x + w},{y + h})"
+        if FRAME_STYLE == "stin":                        # bez lemu: jen stín a hrany jako boční panely
+            ass.shape(s, e, x + 3, y + 12, rect(w - 6, h - 2), "&H382E28&", "&H58&", layer=0,
+                      extra=r"\blur14" + ic)            # stín pod videem (jako pod panely)
+            ass.shape(s, e, x - 1, y - 1, rect(w + 2, h + 2), "&H7E746E&", "&H30&", layer=0, extra=ic)   # obrys
+            ass.shape(s, e, x, y, rect(w, 2), "&HFFFFFF&", "&H90&", layer=0)          # světlá horní hrana
+            ass.shape(s, e, x, y + 2, rect(2, h - 4), "&HFFFFFF&", "&HC0&", layer=0)  # vlevo jemně
+            ass.shape(s, e, x, y + h - 2, rect(w, 2), "&H382E28&", "&H90&", layer=0)  # tmavší spodní hrana
+            ass.shape(s, e, x + w - 2, y + 2, rect(2, h - 4), "&H382E28&", "&HB0&", layer=0)
+            continue
         ass.shape(s, e, x0 + 2, y0 + 10, rect(W_ - 4, y1 - y0), "&H000000&", "&H80&", layer=0,
                   extra=r"\blur18" + ic)                 # stín na pozadí
         rim = "&H1E4F7A&" if FRAME_STYLE == "zlaty" else "&H7E746E&"
