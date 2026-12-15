@@ -223,7 +223,10 @@ METAL_FLAT_BG = os.getenv("OVERLAY_METAL_FLATBG", "").strip().lower() in ("1", "
 # 15. 12. (Jakub: „verze ve stylu dřeva“): OVERLAY_WOOD=1 – stěna z ořechových prken, panely z bledého javoru,
 # hlavičky z mořeného dřeva (dárci medově, komentáře do šedomodra), štítek jako světlá dřevěná cedulka
 WOOD = THEME == "light" and os.getenv("OVERLAY_WOOD", "").strip().lower() in ("1", "ano", "on", "drevo")
-MATERIAL = METAL or WOOD                                  # pozadí, panely, hlavičky a štítek kreslí Pillow (metal_base)
+# 15. 12. (Jakub: „z ocelového ještě sklo“): OVERLAY_SKLO=1 – stejné rozložení a pozadí (OVERLAY_BACKDROP), panely
+# a hlavičky jako matné sklo: rozmazané pozadí pod nimi + bílý / zlatý / modrý závoj, lesklé hrany a odlesk
+SKLOMAT = THEME == "light" and os.getenv("OVERLAY_SKLO", "").strip().lower() in ("1", "ano", "on")
+MATERIAL = METAL or WOOD or SKLOMAT                                  # pozadí, panely, hlavičky a štítek kreslí Pillow (metal_base)
 # 15. 12. (Jakub: „šedé pozadí je jednotvárné, nudné“): OVERLAY_BACKDROP = pozadí kolem panelů místo jednolité šedé
 # (světlý vzhled i ocel s hladkým pozadím): prechod – šikmý přechod šedé se světlem za panely, vzor – navíc jemné
 # šikmé proužky, barvy – šedá s mlhavě růžovým a tyrkysovým nádechem (barvy webu / TikToku)
@@ -1772,9 +1775,9 @@ def metal_base(ass: "Ass"):
                 return wood(w, h, (206, 216, 232), (174, 188, 210), period=8, warp=20, seed=22)
             return wood(w, h, (240, 232, 216), (218, 204, 180), period=10, warp=16, seed=31)   # cedulka (jasan)
         if kind == "bg":
-            if METAL_FLAT_BG and os.getenv("OVERLAY_BACKDROP"):     # 15. 12.: místo jednolité šedé přechod / vzor
+            if (METAL_FLAT_BG or SKLOMAT) and os.getenv("OVERLAY_BACKDROP", "zlatomodra" if SKLOMAT else ""):     # 15. 12.: místo jednolité šedé přechod / vzor
                 global BACKDROP
-                BACKDROP = os.getenv("OVERLAY_BACKDROP").strip().lower()
+                BACKDROP = os.getenv("OVERLAY_BACKDROP", "zlatomodra").strip().lower()
                 return backdrop_img(geo, METAL_BG + 4)
             return Image.new("RGB", (w, h), (METAL_BG - 3, METAL_BG, METAL_BG + 4)) if METAL_FLAT_BG \
                 else brushed(w, h, METAL_BG, 9, 9)
@@ -1795,12 +1798,26 @@ def metal_base(ass: "Ass"):
             continue
         x, y, w, h = box
         sh = Image.new("L", (W, H), 0)                    # stín pod deskou
-        ImageDraw.Draw(sh).rounded_rectangle((x + 4, y + 10, x + w - 4, y + h + 8), 18, fill=120)
+        ImageDraw.Draw(sh).rounded_rectangle((x + 4, y + 10, x + w - 4, y + h + 8), 18, fill=70 if SKLOMAT else 120)
         sh = sh.filter(ImageFilter.GaussianBlur(14))
         base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh)
-        plate = mat("panel", w, h).convert("RGBA")
-        # hlavička: pruh z eloxovaného (zbarveného) broušeného hliníku – dárci do zlata, komentáře do modra
-        hb = mat("head_board" if box == geo.board else "head_panel", w - 4, HEAD_H).convert("RGBA")
+        if SKLOMAT:                                       # matné sklo: rozmazané pozadí + bílý závoj
+            under = base.crop((x, y, x + w, y + h)).filter(ImageFilter.GaussianBlur(18))
+            veil = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+            g = Image.linear_gradient("L").resize((w, h))
+            veil.putalpha(g.point(lambda v: round(178 - 30 * v / 255)))    # nahoře víc bílé, dole o kousek méně
+            plate = Image.alpha_composite(under, veil)
+            gl = Image.new("L", (w, h), 0)                # šikmý odlesk přes horní část
+            ImageDraw.Draw(gl).polygon([(0, 0), (w * 0.55, 0), (w * 0.2, h * 0.42), (0, h * 0.42)], fill=26)
+            plate = Image.composite(Image.new("RGBA", (w, h), (255, 255, 255, 255)), plate,
+                                    gl.filter(ImageFilter.GaussianBlur(30)))
+            hb = base.crop((x + 2, y + 2, x + w - 2, y + 2 + HEAD_H)).filter(ImageFilter.GaussianBlur(14))
+            tg = (255, 228, 160) if box == geo.board else (190, 212, 255)
+            hb = Image.alpha_composite(hb, Image.new("RGBA", hb.size, tg + (175,)))
+        else:
+            plate = mat("panel", w, h).convert("RGBA")
+            # hlavička: pruh z eloxovaného (zbarveného) broušeného hliníku – dárci do zlata, komentáře do modra
+            hb = mat("head_board" if box == geo.board else "head_panel", w - 4, HEAD_H).convert("RGBA")
         tint = (236, 206, 140) if WOOD and box == geo.board else (206, 216, 232) if WOOD else \
             (255, 232, 168) if box == geo.board else (196, 216, 255)
         hd = ImageDraw.Draw(hb)
@@ -1813,12 +1830,16 @@ def metal_base(ass: "Ass"):
         # zkosená hrana: světlá nahoře, tmavší dole, tenký obrys
         ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
-        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=RIM, width=2 * S)
-        d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 14 * S, outline=(255, 255, 255, 150), width=S)
+        if SKLOMAT:                                       # skleněná hrana: světlá linka po obvodu, jemně tmavší vnějšek
+            d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=(60, 66, 80, 70), width=S)
+            d.rounded_rectangle((S, S, w * S - 1 - S, h * S - 1 - S), 15 * S, outline=(255, 255, 255, 220), width=2 * S)
+        else:
+            d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=RIM, width=2 * S)
+            d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 14 * S, outline=(255, 255, 255, 150), width=S)
         ov = ov.resize((w, h), Image.LANCZOS)
         grad = Image.linear_gradient("L").resize((w, h))   # spodní část hrany do tmava
         bot = Image.new("RGBA", (w, h), (70, 76, 86, 0))
-        bot.putalpha(grad.point(lambda v: round(70 * max(0.0, (v / 255 - 0.82) / 0.18))))
+        bot.putalpha(grad.point(lambda v: round((25 if SKLOMAT else 70) * max(0.0, (v / 255 - 0.82) / 0.18))))
         plate = Image.alpha_composite(plate, bot)
         plate = Image.alpha_composite(plate, ov)
         m = Image.new("L", (w * S, h * S), 0)
