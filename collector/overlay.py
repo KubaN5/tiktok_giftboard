@@ -4082,7 +4082,10 @@ def build_center(ass: Ass, video_end: float) -> None:
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
         dur = EPIC_HOLD if epic else (TITLE_HOLD if m["kind"] == "title" and TITLE_CARD
                                       else CENTER_HOLD + (0.5 if m["kind"] != "gift" else 0.0))
-        start = take_slot(ass, m["t"], dur, 10.0 if m["kind"] == "gift" else 30.0)
+        t_ = m["t"]
+        if m["kind"] in ("title", "record") and anim_free > t_:   # 15. 12. (Jakub): nejdřív dohraje animace daru
+            t_ = anim_free + 0.4                         # (např. dar, který titul způsobil), karta až po ní
+        start = take_slot(ass, t_, dur, 10.0 if m["kind"] == "gift" else 30.0)
         if start is None or start > video_end:
             continue
         end = start + dur

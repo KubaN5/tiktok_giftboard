@@ -1,14 +1,15 @@
 # Spojená ukázka vzhledu (workflow „Spojená ukázka vzhledu“) – spustí se pushnutím změny tohoto souboru do větve overlay-galerie.
 # usek: <část názvu úlohy> od=H:MM:SS delka=<s> popis="…"  (čas od začátku vysílání)
 # usek: <část názvu úlohy> duel=vyhra|prohra popis="…"     (konec první takové bitvy)
-usek: 2026-12-06_11-15_cely duel=vyhra popis="Výhra v duelu"
-usek: 2026-12-06_11-15_cely od=0:11:08 delka=40 popis="Přehled ztlumených komentářů"
-usek: 2026-12-06_11-15_cely duel=prohra popis="Prohra v duelu"
-usek: 2026-12-06_11-15_cely od=0:38:00 delka=35 popis="Nový RICO"
-usek: 2026-12-06_11-15_cely od=0:39:38 delka=28 popis="Velký dar 1 088 coinů"
+# 15. 12.: jen oprava pořadí animace daru a karty nového titulu (ostatní úseky zakomentované)
+#usek: 2026-12-06_11-15_cely duel=vyhra popis="Výhra v duelu"
+#usek: 2026-12-06_11-15_cely od=0:11:08 delka=40 popis="Přehled ztlumených komentářů"
+#usek: 2026-12-06_11-15_cely duel=prohra popis="Prohra v duelu"
+#usek: 2026-12-06_11-15_cely od=0:38:00 delka=35 popis="Nový RICO"
+#usek: 2026-12-06_11-15_cely od=0:39:38 delka=28 popis="Velký dar 1 088 coinů"
 usek: 2026-12-06_11-15_cely od=0:59:05 delka=45 popis="Dar 1 400 coinů + nový CHARLEY"
-usek: 2026-12-08_21-39 od=0:28:20 delka=40 popis="Adéla vypnula komentáře"
-usek: 2026-12-08_21-39 od=0:36:45 delka=30 popis="Komentáře znovu zapnuté"
+#usek: 2026-12-08_21-39 od=0:28:20 delka=40 popis="Adéla vypnula komentáře"
+#usek: 2026-12-08_21-39 od=0:36:45 delka=30 popis="Komentáře znovu zapnuté"
 # vzhled: ocel zlato-modrá, video na výšku panelů, štítek bez osy s barevnými dlaždicemi
 Ramecek stin: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_FRAME_STYLE=stin
-Ramecek hlinik: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_FRAME_STYLE=kov
+#Ramecek hlinik: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_FRAME_STYLE=kov
