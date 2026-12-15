@@ -1,0 +1,3 @@
+# Nahrání náhledů na YouTube jako neveřejná (workflow „Nahrát náhledy na YouTube (neveřejné)“).
+# slozka = podsložka v <cíl>/_nahledy; volitelně „pouze: Ocel, Sklo“ a „max: 5“.
+slozka: cele_a_d_e_ll_o_ff_i_c_i_a_l__2026-12-09_16-00
