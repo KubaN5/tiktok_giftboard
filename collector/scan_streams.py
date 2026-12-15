@@ -113,6 +113,21 @@ async def main() -> int:
                      sum(1 for g in big if g[0] >= 1000))
             log.info("  nový titul: %s", ", ".join(f"{w} → {t} ({hms(tt)})" for tt, t, w in r["tituly"]) or "–")
             log.info("  přehled ztlumených: %s", ", ".join(hms(t) for t in r["ztlumene"]) or "–")
+            for e in events:                             # 15. 12.: dárky s efektem na obličeji – údaje o délce
+                if e.get("type") == "gift_asset" and int((e.get("asset") or {}).get("resourceType") or 0) == 5:
+                    def durs(d, path=""):
+                        out = []
+                        if isinstance(d, dict):
+                            for k, v in d.items():
+                                out += durs(v, f"{path}.{k}")
+                        elif isinstance(d, list):
+                            for i, v in enumerate(d[:5]):
+                                out += durs(v, f"{path}[{i}]")
+                        elif any(w in path.lower() for w in ("dur", "time", "len", "second")):
+                            out.append(f"{path}={d}")
+                        return out
+                    log.info("  efekt na obličeji %s (%s): %s | klíče: %s", e.get("gift"), e.get("gift_id"),
+                             ", ".join(durs(e))[:600] or "bez údaje o délce", ", ".join(sorted(e))[:300])
         except Exception as ex:                          # noqa: BLE001
             log.exception("%s: chyba průzkumu: %s", name, ex)
     rows.sort(key=lambda r: (-r["score"], not r["video"], -r["delka"]))
