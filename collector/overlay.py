@@ -1668,7 +1668,18 @@ def metal_base(ass: "Ass"):
         ImageDraw.Draw(sh).rounded_rectangle((x + 4, y + 10, x + w - 4, y + h + 8), 18, fill=120)
         sh = sh.filter(ImageFilter.GaussianBlur(14))
         base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh)
-        plate = brushed(w, h, METAL_PANEL, 6, 7).convert("RGBA")
+        plate = brushed(w, h, METAL_PANEL, 12, 14).convert("RGBA")
+        # hlavička: pruh z eloxovaného (zbarveného) broušeného hliníku – dárci do zlata, komentáře do modra
+        hb = brushed(w - 4, HEAD_H, 226, 12, 16)
+        tint = (255, 232, 168) if box == geo.board else (196, 216, 255)
+        hb = Image.merge("RGB", [c.point(lambda v, t=t: round(v * t / 255)) for c, t in zip(hb.split(), tint)]).convert("RGBA")
+        hd = ImageDraw.Draw(hb)
+        hd.line((0, HEAD_H - 2, w, HEAD_H - 2), fill=tuple(round(t * 0.62) for t in tint) + (255,), width=2)   # spodní hrana
+        hd.line((10, 1, w - 14, 1), fill=(255, 255, 255, 170), width=1)                                       # lesk
+        hm = Image.new("L", ((w - 4) * S, (HEAD_H + 20) * S), 0)
+        ImageDraw.Draw(hm).rounded_rectangle((0, 0, (w - 4) * S - 1, (HEAD_H + 20) * S - 1), 14 * S, fill=255)
+        hm = hm.resize((w - 4, HEAD_H + 20), Image.LANCZOS).crop((0, 0, w - 4, HEAD_H))
+        plate.paste(hb, (2, 2), hm)
         # zkosená hrana: světlá nahoře, tmavší dole, tenký obrys
         ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
@@ -1826,7 +1837,8 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         tt_header(ass, until, px, py, pw, "board" if box == ass.geo.board else "panel", title)
         return
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
-        head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
+        if not METAL:                                    # ocel: hlavička je v pozadí (eloxovaný hliník)
+            head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
         t_col, line_col = hc["title"], None
     elif hc and HEAD_TINT == "pastel":                   # podbarvená hlavička (zaoblená jen nahoře)
         ass.shape(0, until, px + 2, py + 2, rrect(pw - 4, 40, 14), hc["fill"], layer=0)
