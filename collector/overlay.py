@@ -209,6 +209,10 @@ METAL = THEME == "light" and os.getenv("OVERLAY_METAL", "").strip().lower() in (
 METAL_BG = int(os.getenv("OVERLAY_METAL_BG", "150"))     # jas oceli v pozadí (0–255)
 METAL_PANEL = int(os.getenv("OVERLAY_METAL_PANEL", "224"))   # jas hliníkových desek
 METAL_FLAT_BG = os.getenv("OVERLAY_METAL_FLATBG", "").strip().lower() in ("1", "ano", "on")   # pozadí hladká šedá
+# 15. 12. (Jakub: „verze ve stylu dřeva“): OVERLAY_WOOD=1 – stěna z ořechových prken, panely z bledého javoru,
+# hlavičky z mořeného dřeva (dárci medově, komentáře do šedomodra), štítek jako světlá dřevěná cedulka
+WOOD = THEME == "light" and os.getenv("OVERLAY_WOOD", "").strip().lower() in ("1", "ano", "on", "drevo")
+MATERIAL = METAL or WOOD                                  # pozadí, panely, hlavičky a štítek kreslí Pillow (metal_base)
 # 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
 # červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
 # tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
@@ -1659,8 +1663,70 @@ def metal_base(ass: "Ass"):
         b = L.point(lambda v: min(255, v + 4))
         return Image.merge("RGB", (r, L, b))
 
-    base = (Image.new("RGB", (W, H), (METAL_BG - 3, METAL_BG, METAL_BG + 4)) if METAL_FLAT_BG   # hladká šedá
-            else brushed(W, H, METAL_BG, 9, 9)).convert("RGBA")
+    def wood(w: int, h: int, light: tuple, dark: tuple, period: float = 7.0, warp: float = 26.0, seed: int = 0,
+             knots: int = 0):
+        """Dřevo s letokruhy: vlnité vodorovné proužky (sinus deformovaný hladkým šumem) + jemná vlákna."""
+        import numpy as np
+        rng = np.random.default_rng(seed)
+
+        def smooth(sx: int, sy: int):
+            a = (rng.random((max(2, sy), max(2, sx))) * 255).astype(np.uint8)
+            return np.asarray(Image.fromarray(a).resize((w, h), Image.BICUBIC), np.float32) / 255
+
+        yy = np.arange(h, dtype=np.float32)[:, None]
+        xx = np.arange(w, dtype=np.float32)[None, :]
+        wp = smooth(w // 260 + 2, h // 60 + 2) * warp + smooth(w // 90 + 2, h // 30 + 2) * warp * 0.3
+        for _ in range(knots):                            # suky: kolem bodu se letokruhy prohnou
+            kx, ky, kr = rng.uniform(0.1, 0.9) * w, rng.uniform(0.1, 0.9) * h, rng.uniform(18, 40)
+            wp += kr * 1.6 * np.exp(-(((xx - kx) / (kr * 3.2)) ** 2 + ((yy - ky) / kr) ** 2))
+        ph = (yy + wp) / period
+        t = 0.5 + 0.5 * np.sin(ph * 2 * np.pi + np.sin(ph * 0.37) * 2.2)
+        t = t ** 2.2                                      # ostřejší tmavé letokruhy, široké světlé dřevo
+        fib = smooth(w // 3 + 2, h // 1 + 2)              # vlákna (krátké vodorovné škrábnutí)
+        t = np.clip(t * 0.75 + fib * 0.32 - 0.05, 0, 1)
+        L, D = np.array(light, np.float32), np.array(dark, np.float32)
+        img = L * (1 - t[..., None]) + D * t[..., None]
+        return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+
+    def wall_planks():
+        """Stěna z ořechových prken (vodorovná prkna se spárami, každé trochu jiné)."""
+        img = Image.new("RGB", (W, H))
+        ph = 136
+        for i, y0 in enumerate(range(0, H, ph)):
+            k = 1.0 + ((i * 37) % 7 - 3) * 0.025
+            pl = wood(W, ph, tuple(round(c * k) for c in (128, 88, 56)), tuple(round(c * k) for c in (84, 54, 32)),
+                      period=9.5, warp=40, seed=11 + i, knots=1)
+            img.paste(pl, (0, y0))
+            d = ImageDraw.Draw(img)
+            d.line((0, y0, W, y0), fill=(46, 30, 18), width=2)
+            d.line((0, y0 + 2, W, y0 + 2), fill=(150, 108, 72), width=1)
+        return img
+
+    def mat(kind: str, w: int, h: int):
+        if WOOD:
+            if kind == "bg":
+                return wall_planks()
+            if kind == "panel":                           # bledý javor
+                return wood(w, h, (232, 220, 198), (215, 199, 170), period=14, warp=34, seed=3 if w < 500 else 4)
+            if kind == "head_board":                      # medově mořené dřevo
+                return wood(w, h, (236, 206, 140), (208, 168, 98), period=8, warp=20, seed=21)
+            if kind == "head_panel":                      # šedomodře mořené dřevo
+                return wood(w, h, (206, 216, 232), (174, 188, 210), period=8, warp=20, seed=22)
+            return wood(w, h, (240, 232, 216), (218, 204, 180), period=10, warp=16, seed=31)   # cedulka (jasan)
+        if kind == "bg":
+            return Image.new("RGB", (w, h), (METAL_BG - 3, METAL_BG, METAL_BG + 4)) if METAL_FLAT_BG \
+                else brushed(w, h, METAL_BG, 9, 9)
+        if kind == "panel":
+            return brushed(w, h, METAL_PANEL, 12, 14)
+        if kind.startswith("head"):
+            hb = brushed(w, h, 226, 12, 16)
+            tint = (255, 232, 168) if kind == "head_board" else (196, 216, 255)
+            return Image.merge("RGB", [c.point(lambda v, t=t: round(v * t / 255)) for c, t in zip(hb.split(), tint)])
+        return brushed(w, h, 206, 13, 18)
+
+    RIM = (92, 62, 38, 255) if WOOD else (110, 116, 126, 255)          # obrys desek
+    SHADE = (60, 38, 22) if WOOD else (40, 46, 56)                     # stín dole na cedulce
+    base = mat("bg", W, H).convert("RGBA")
     S = 2                                                 # zaoblení a hrany vyhlazené (kresleno 2× větší)
     for box in (geo.board, geo.panel):
         if not box:
@@ -1670,11 +1736,11 @@ def metal_base(ass: "Ass"):
         ImageDraw.Draw(sh).rounded_rectangle((x + 4, y + 10, x + w - 4, y + h + 8), 18, fill=120)
         sh = sh.filter(ImageFilter.GaussianBlur(14))
         base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh)
-        plate = brushed(w, h, METAL_PANEL, 12, 14).convert("RGBA")
+        plate = mat("panel", w, h).convert("RGBA")
         # hlavička: pruh z eloxovaného (zbarveného) broušeného hliníku – dárci do zlata, komentáře do modra
-        hb = brushed(w - 4, HEAD_H, 226, 12, 16)
-        tint = (255, 232, 168) if box == geo.board else (196, 216, 255)
-        hb = Image.merge("RGB", [c.point(lambda v, t=t: round(v * t / 255)) for c, t in zip(hb.split(), tint)]).convert("RGBA")
+        hb = mat("head_board" if box == geo.board else "head_panel", w - 4, HEAD_H).convert("RGBA")
+        tint = (236, 206, 140) if WOOD and box == geo.board else (206, 216, 232) if WOOD else \
+            (255, 232, 168) if box == geo.board else (196, 216, 255)
         hd = ImageDraw.Draw(hb)
         hd.line((0, HEAD_H - 2, w, HEAD_H - 2), fill=tuple(round(t * 0.62) for t in tint) + (255,), width=2)   # spodní hrana
         hd.line((10, 1, w - 14, 1), fill=(255, 255, 255, 170), width=1)                                       # lesk
@@ -1685,7 +1751,7 @@ def metal_base(ass: "Ass"):
         # zkosená hrana: světlá nahoře, tmavší dole, tenký obrys
         ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
-        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=(110, 116, 126, 255), width=2 * S)
+        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=RIM, width=2 * S)
         d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 14 * S, outline=(255, 255, 255, 150), width=S)
         ov = ov.resize((w, h), Image.LANCZOS)
         grad = Image.linear_gradient("L").resize((w, h))   # spodní část hrany do tmava
@@ -1702,16 +1768,16 @@ def metal_base(ass: "Ass"):
         sh = Image.new("L", (W, H), 0)
         ImageDraw.Draw(sh).rounded_rectangle((x + 2, y + 5, x + w - 2, y + h + 3), 14, fill=110)
         base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh.filter(ImageFilter.GaussianBlur(5)))
-        pl = brushed(w, h, 206, 13, 18).convert("RGBA")
+        pl = mat("plate", w, h).convert("RGBA")
         vg = Image.linear_gradient("L").resize((w, h))   # leštěná: světlejší nahoře, tmavší dole
         top = Image.new("RGBA", (w, h), (255, 255, 255, 0))
         top.putalpha(vg.point(lambda v: round(60 * max(0.0, 1 - v / 255 / 0.45))))
-        bot = Image.new("RGBA", (w, h), (40, 46, 56, 0))
+        bot = Image.new("RGBA", (w, h), SHADE + (0,))
         bot.putalpha(vg.point(lambda v: round(55 * max(0.0, (v / 255 - 0.6) / 0.4))))
         pl = Image.alpha_composite(Image.alpha_composite(pl, top), bot)
         ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
-        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, outline=(96, 102, 112, 255), width=2 * S)   # obrys
+        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, outline=RIM, width=2 * S)   # obrys
         d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 12 * S,
                             outline=(255, 255, 255, 190), width=S)                                         # zkosení
         pl = Image.alpha_composite(pl, ov.resize((w, h), Image.LANCZOS))
@@ -1833,7 +1899,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                                                     "board" if box == ass.geo.board else "panel"))
         if not GAL_HEAD_ORIG:
             return
-    if PANEL_3D and STYLED and not GLASS and not GALERIE and not METAL:   # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+    if PANEL_3D and STYLED and not GLASS and not GALERIE and not MATERIAL:   # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
         # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
         # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
@@ -1846,7 +1912,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                       extra=rf"\blur18\clip({c[0]},{c[1]},{c[2]},{c[3]})")
         ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0,   # 10. 12.: užší hrana (dřív 6 px)
                   extra=rf"\clip({px},{py + ph - R},{px + pw},{py + ph + 3})")
-    if GALERIE or METAL:                                 # deska je v pozadí, tady jen původní hlavička
+    if GALERIE or MATERIAL:                              # deska je v pozadí, tady jen původní hlavička
         pass
     elif GLASS:                                          # sklo: průsvitná výplň + světlý okraj (jen obrys)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), P_FILL, GLASS_A, layer=0)
@@ -1861,7 +1927,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
         tt_header(ass, until, px, py, pw, "board" if box == ass.geo.board else "panel", title)
         return
     if hc and HEAD_TINT == "pastel" and HEAD_3D:        # decentně 3D hlavička
-        if not METAL:                                    # ocel: hlavička je v pozadí (eloxovaný hliník)
+        if not MATERIAL:                                 # ocel / dřevo: hlavička je v pozadí
             head_3d(ass, 0, until, px + 2, py + 2, pw - 4, HEAD_H, "board" if box == ass.geo.board else "panel", True)
         t_col, line_col = hc["title"], None
     elif hc and HEAD_TINT == "pastel":                   # podbarvená hlavička (zaoblená jen nahoře)
@@ -3199,7 +3265,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        if GALERIE or METAL:                             # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
+        if GALERIE or MATERIAL:                          # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
             ass.chrome["score"] = (cxp, cyp, cw, ch)     # 15. 12.: ocel – kovová cedulka (metal_base)
         elif GLASS:                                      # sklo: světlejší průsvitná kartička se světlým okrajem
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&" if _L else _th("card", "&H221E1E&"),
@@ -6165,9 +6231,9 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
-        if (GALERIE or METAL) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
+        if (GALERIE or MATERIAL) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
             try:
-                (metal_base(ass) if METAL else galerie_base(ass)).save(Path(tmp) / "wall.png", compress_level=1)
+                (metal_base(ass) if MATERIAL else galerie_base(ass)).save(Path(tmp) / "wall.png", compress_level=1)
                 geo.wall_png = str(Path(tmp) / "wall.png")
             except Exception as ex:
                 print(f"Pozadí galerie se nepodařilo nakreslit ({type(ex).__name__}: {ex})")
