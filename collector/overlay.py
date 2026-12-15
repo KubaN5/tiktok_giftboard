@@ -4061,7 +4061,7 @@ def build_center(ass: Ass, video_end: float) -> None:
             # 15. 12. (Jakub): efekt na obličeji hraje přímo v obraze – karta nového titulu počká, až skončí. Délku
             # TikTok neposílá → odhad podle ceny (drahé efekty hrají déle), OVERLAY_FACE_HOLD přepíše
             anim_free = max(anim_free, m["t"] + (FACE_HOLD if FACE_HOLD > 0 else
-                                                  (14.0 if (m.get("total") or 0) >= 1000 else 9.0 if (m.get("total") or 0) >= 300 else 5.0)))
+                                                  (9.0 if (m.get("total") or 0) >= 1000 else 7.0 if (m.get("total") or 0) >= 300 else 5.0)))
             if m["t"] <= video_end:
                 ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
                 ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
