@@ -55,6 +55,7 @@ jobs:
       OVERLAY_SCORE_STYLE: tiles
       OVERLAY_SCORE_TILES: elox
       OVERLAY_SCORE_PLATE: ocel-svetla                   # 15. 12. večer: štítek světlá šedá ocel (dlaždice duely stříbrná)
+      OVERLAY_METAL_CARDS: "1"                           # zlaté a fialové kartičky v komentářích broušené (elox)
       # profilovky dárců v žebříčku overlaye: veřejný bucket avatars (adresa projektu není tajná, je i na webu)
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rkyewweuirnnzrfpazbf.supabase.co' }}
       # veřejný klíč webu (jen čtení) – doplnění chybějících údajů úlohy z databáze
