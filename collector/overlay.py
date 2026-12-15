@@ -3547,7 +3547,7 @@ PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod s
     "ocel-svetla": ("#A2AAB6", [(0.0, "#EEF0F3"), (0.42, "#E0E3E8"), (0.58, "#D2D6DC"), (1.0, "#CACED5")]),
     "displej": ("#7A828E", [(0.0, "#454B55"), (0.44, "#30343C"), (0.56, "#262A31"), (1.0, "#2E323A")]),
 }
-SCORE_MID = (240, 242, 246)                              # 15. 12.: dlaždice „duely“ na šedém štítku (ať nesplývá)
+SCORE_MID = (205, 210, 220)                              # 15. 12.: dlaždice „duely“ na šedém štítku (ať nesplývá)
 GOLD_BLUE = lambda k: _mix((222, 176, 60), (70, 120, 220), k * k * (3 - 2 * k))   # zlato → modrá (jako hlavičky)
 SCORE_TILES = os.getenv("OVERLAY_SCORE_TILES", "svetle").strip().lower()   # dlaždice bez osy: svetle / elox / akcent
 
