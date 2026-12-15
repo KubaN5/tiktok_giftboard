@@ -3463,7 +3463,7 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
     dk_ = SCORE_PLATE == "displej"
     for i, (x, lab) in enumerate(zip(xs, labels)):
         if SCORE_TILES == "elox":                        # 15. 12.: dlaždice jako elox hlaviček (zlatá / modrá / zlatá)
-            base_ = [(70, 120, 220), (150, 158, 172), (222, 176, 60)][i]   # do konce modrá, duely ocel, dar zlatá
+            base_ = [(70, 120, 220), (SCORE_MID if SCORE_PLATE.startswith("ocel") else (150, 158, 172)), (222, 176, 60)][i]   # do konce modrá, duely ocel, dar zlatá
             tint = _mix(base_, (255, 255, 255), 0.62)
             ass.shape(-1, forever, x, y + 2, rrect(tw_, th, 10), _ass_col(_mix(tint, (60, 66, 78), 0.3)), layer=2)
             ass.shape(-1, forever, x, y, rrect(tw_, th, 10), _ass_col(tint), layer=2)
@@ -3547,6 +3547,7 @@ PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod s
     "ocel-svetla": ("#A2AAB6", [(0.0, "#EEF0F3"), (0.42, "#E0E3E8"), (0.58, "#D2D6DC"), (1.0, "#CACED5")]),
     "displej": ("#7A828E", [(0.0, "#454B55"), (0.44, "#30343C"), (0.56, "#262A31"), (1.0, "#2E323A")]),
 }
+SCORE_MID = (112, 124, 146)                              # 15. 12.: dlaždice „duely“ na šedém štítku (ať nesplývá)
 GOLD_BLUE = lambda k: _mix((222, 176, 60), (70, 120, 220), k * k * (3 - 2 * k))   # zlato → modrá (jako hlavičky)
 SCORE_TILES = os.getenv("OVERLAY_SCORE_TILES", "svetle").strip().lower()   # dlaždice bez osy: svetle / elox / akcent
 
