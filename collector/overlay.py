@@ -202,6 +202,17 @@ _TN = os.getenv("OVERLAY_THEME", "light").strip().lower()
 THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
 TIKTOK = THEME == "tiktok"
+# 15. 12. (Jakub: „jako web – ne tak černé pozadí“): OVERLAY_WEB_LIFT=10 apod. = pozadí, panely, linky i štítek
+# o tolik úrovní světlejší (poměry mezi nimi zůstávají jako na webu)
+WEB_LIFT = int(os.getenv("OVERLAY_WEB_LIFT", "0") or 0)
+if THEME == "web" and WEB_LIFT:
+    def _lift(h: str, d: int = WEB_LIFT) -> str:
+        h = h.lstrip("#")
+        return "#%02X%02X%02X" % tuple(min(255, int(h[i:i + 2], 16) + d) for i in (0, 2, 4))
+    TH = dict(THEMES["web"])
+    for _k in ("bg", "border", "fill", "line", "track", "edge", "card_edge", "card"):
+        TH[_k] = _lift(TH[_k])
+    TH["heads"] = {k: (_lift(v[0]), v[1], _lift(v[2]), v[3]) for k, v in TH["heads"].items()}
 WEBLOOK = THEME == "web"                                 # 15. 12.: jako web v tmavém režimu
 # 15. 12. (Jakub: „světlý, ale víc do kovova – broušená ocel“): OVERLAY_METAL=1 – pozadí z tmavší broušené oceli,
 # panely jako světlé desky z broušeného hliníku (Pillow, jednou do pozadí); hlavičky, štítek a písmo jako světlý
@@ -213,6 +224,10 @@ METAL_FLAT_BG = os.getenv("OVERLAY_METAL_FLATBG", "").strip().lower() in ("1", "
 # hlavičky z mořeného dřeva (dárci medově, komentáře do šedomodra), štítek jako světlá dřevěná cedulka
 WOOD = THEME == "light" and os.getenv("OVERLAY_WOOD", "").strip().lower() in ("1", "ano", "on", "drevo")
 MATERIAL = METAL or WOOD                                  # pozadí, panely, hlavičky a štítek kreslí Pillow (metal_base)
+# 15. 12. (Jakub: „šedé pozadí je jednotvárné, nudné“): OVERLAY_BACKDROP = pozadí kolem panelů místo jednolité šedé
+# (světlý vzhled i ocel s hladkým pozadím): prechod – šikmý přechod šedé se světlem za panely, vzor – navíc jemné
+# šikmé proužky, barvy – šedá s mlhavě růžovým a tyrkysovým nádechem (barvy webu / TikToku)
+BACKDROP = os.getenv("OVERLAY_BACKDROP", "").strip().lower() if THEME == "light" else ""
 # 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
 # červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
 # tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
@@ -1544,6 +1559,11 @@ GAL_TONES = {   # 14. 12. (Jakub): neutrální tmavě šedá, ne do hněda
     # 14. 12. (Jakub): stěna skoro tak světlá jako původní vzhled, panely zůstávají tmavě šedé
     "svetla-stena": {"wall": ((242, 243, 246), (226, 228, 232), (206, 208, 213)), "face": ((76, 77, 81), (68, 69, 73)),
                      "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
+    # 15. 12. (Jakub: „grafit celkem dobrý, možná trochu zesvětlit pozadí“) – panely jako grafit, stěna světlejší
+    "grafit-svetlejsi": {"wall": ((90, 91, 96), (62, 63, 67), (44, 45, 48)), "face": ((66, 67, 71), (58, 59, 63)),
+                         "head": ((82, 83, 88), (74, 75, 80)), "well": ((44, 45, 49), (50, 51, 55))},
+    "grafit-svetlejsi2": {"wall": ((110, 111, 116), (80, 81, 86), (58, 59, 63)), "face": ((66, 67, 71), (58, 59, 63)),
+                          "head": ((82, 83, 88), (74, 75, 80)), "well": ((44, 45, 49), (50, 51, 55))},
     "stredni": {"wall": ((156, 157, 161), (128, 129, 133), (104, 105, 109)), "face": ((76, 77, 81), (68, 69, 73)),
                 "head": ((92, 93, 98), (84, 85, 90)), "well": ((53, 54, 58), (59, 60, 64))},
 }
@@ -1638,6 +1658,34 @@ def plate_img(rank: int, text: str, h: int = 24):
     return out.resize((round(W_ / S), h + 2), Image.LANCZOS)
 
 
+def backdrop_img(geo: "Geo", lum: int = 160):
+    """Pozadí kolem panelů (OVERLAY_BACKDROP): plynulý šikmý přechod chladné šedé, světlo za panely, ztmavené rohy."""
+    import numpy as np
+    from PIL import Image
+    W, H = geo.cw, geo.ch
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u, v = xx / W, yy / H
+    t = np.clip(0.55 * u + 0.45 * v, 0, 1)               # šikmo: vlevo nahoře světlejší
+    L = lum + 22 - 44 * t
+    for box in (geo.board, geo.panel):                   # měkké světlo za panely
+        if box:
+            x, y, w, h = box
+            cx, cy = x + w / 2, y + h / 2
+            L += 20 * np.exp(-(((xx - cx) / (w * 0.95)) ** 2 + ((yy - cy) / (h * 0.75)) ** 2))
+    L -= 26 * np.clip(((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2.2 - 0.18, 0, 1)   # rohy do tmava
+    rgb = np.stack([L - 4, L, L + 6], -1)                # chladná šedá jako dnešní světlý vzhled
+    if BACKDROP == "barvy":                              # mlhavý nádech barev webu: růžová vlevo nahoře, tyrkysová vpravo dole
+        pink = np.exp(-(((xx - W * 0.12) / (W * 0.33)) ** 2 + ((yy - H * 0.15) / (H * 0.6)) ** 2))[..., None]
+        cyan = np.exp(-(((xx - W * 0.9) / (W * 0.33)) ** 2 + ((yy - H * 0.88) / (H * 0.6)) ** 2))[..., None]
+        rgb += pink * np.array([22, -8, -2], np.float32) + cyan * np.array([-12, 10, 12], np.float32)
+    if BACKDROP == "vzor":                               # jemné šikmé proužky (jako rýhovaný plech / papír)
+        st = ((xx + yy) % 14 < 1.6).astype(np.float32)
+        rgb += (st * 7)[..., None]
+    rng = np.random.default_rng(7)                       # zrno proti pruhům v přechodu
+    rgb += rng.normal(0, 1.6, rgb.shape[:2])[..., None]
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+
+
 def metal_base(ass: "Ass"):
     """15. 12.: pozadí vzhledu „ocel“ – broušená ocel (vodorovné vlásečnice, svislé odlesky), panely jako desky
     z broušeného hliníku se zkosenou hranou a stínem. Titulky (hlavičky, jména, částky) jdou přes něj."""
@@ -1720,6 +1768,10 @@ def metal_base(ass: "Ass"):
                 return wood(w, h, (206, 216, 232), (174, 188, 210), period=8, warp=20, seed=22)
             return wood(w, h, (240, 232, 216), (218, 204, 180), period=10, warp=16, seed=31)   # cedulka (jasan)
         if kind == "bg":
+            if METAL_FLAT_BG and os.getenv("OVERLAY_BACKDROP"):     # 15. 12.: místo jednolité šedé přechod / vzor
+                global BACKDROP
+                BACKDROP = os.getenv("OVERLAY_BACKDROP").strip().lower()
+                return backdrop_img(geo, METAL_BG + 4)
             return Image.new("RGB", (w, h), (METAL_BG - 3, METAL_BG, METAL_BG + 4)) if METAL_FLAT_BG \
                 else brushed(w, h, METAL_BG, 9, 9)
         if kind == "panel":
@@ -3285,7 +3337,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             fx_, fy_, fw_, fh_ = cxp + 1, cyp + 1, cw - 2, ch - 2
             n_ = 20
             for i in range(n_):                          # #262a36 → #14161c (radial-gradient webu, shora)
-                col = _mix((40, 44, 57), (29, 32, 40), min(1.0, (i + 0.5) / n_ / 0.8))
+                col = _mix(tuple(c + WEB_LIFT for c in (40, 44, 57)), tuple(c + WEB_LIFT for c in (29, 32, 40)),
+                           min(1.0, (i + 0.5) / n_ / 0.8))
                 ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
                 ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 13), _ass_col(col), layer=1,
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
@@ -6237,9 +6290,10 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
-        if (GALERIE or MATERIAL) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
+        if (GALERIE or MATERIAL or BACKDROP) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
             try:
-                (metal_base(ass) if MATERIAL else galerie_base(ass)).save(Path(tmp) / "wall.png", compress_level=1)
+                (metal_base(ass) if MATERIAL else galerie_base(ass) if GALERIE
+                 else backdrop_img(geo, int(os.getenv("OVERLAY_BACKDROP_LUM", "160")))).save(Path(tmp) / "wall.png", compress_level=1)
                 geo.wall_png = str(Path(tmp) / "wall.png")
             except Exception as ex:
                 print(f"Pozadí galerie se nepodařilo nakreslit ({type(ex).__name__}: {ex})")
