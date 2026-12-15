@@ -208,6 +208,7 @@ WEBLOOK = THEME == "web"                                 # 15. 12.: jako web v t
 METAL = THEME == "light" and os.getenv("OVERLAY_METAL", "").strip().lower() in ("1", "ano", "on", "ocel")
 METAL_BG = int(os.getenv("OVERLAY_METAL_BG", "150"))     # jas oceli v pozadí (0–255)
 METAL_PANEL = int(os.getenv("OVERLAY_METAL_PANEL", "224"))   # jas hliníkových desek
+METAL_FLAT_BG = os.getenv("OVERLAY_METAL_FLATBG", "").strip().lower() in ("1", "ano", "on")   # pozadí hladká šedá
 # 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
 # červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
 # tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
@@ -1658,7 +1659,8 @@ def metal_base(ass: "Ass"):
         b = L.point(lambda v: min(255, v + 4))
         return Image.merge("RGB", (r, L, b))
 
-    base = brushed(W, H, METAL_BG, 9, 9).convert("RGBA")
+    base = (Image.new("RGB", (W, H), (METAL_BG - 3, METAL_BG, METAL_BG + 4)) if METAL_FLAT_BG   # hladká šedá
+            else brushed(W, H, METAL_BG, 9, 9)).convert("RGBA")
     S = 2                                                 # zaoblení a hrany vyhlazené (kresleno 2× větší)
     for box in (geo.board, geo.panel):
         if not box:
@@ -1712,11 +1714,6 @@ def metal_base(ass: "Ass"):
         d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, outline=(96, 102, 112, 255), width=2 * S)   # obrys
         d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 12 * S,
                             outline=(255, 255, 255, 190), width=S)                                         # zkosení
-        for sx, sy in ((10, 10), (w - 10, 10), (10, h - 10), (w - 10, h - 10)):   # nýty v rozích
-            r = 3.2
-            d.ellipse(((sx - r) * S, (sy - r + 0.8) * S, (sx + r) * S, (sy + r + 0.8) * S), fill=(70, 76, 86, 200))
-            d.ellipse(((sx - r) * S, (sy - r) * S, (sx + r) * S, (sy + r) * S), fill=(214, 219, 226, 255))
-            d.ellipse(((sx - r * 0.5) * S, (sy - r * 0.6) * S, (sx + r * 0.2) * S, (sy - r * 0.05) * S), fill=(255, 255, 255, 230))
         pl = Image.alpha_composite(pl, ov.resize((w, h), Image.LANCZOS))
         m = Image.new("L", (w * S, h * S), 0)
         ImageDraw.Draw(m).rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, fill=255)
