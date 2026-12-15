@@ -54,7 +54,8 @@ def main() -> int:
                                     str(local)], capture_output=True, text=True).stdout.strip() or 0)
         spans = overlay.detect_crops(ffmpeg, local, w, h, 0.0, 0.0)
         # klíčové snímky: rozestup
-        r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey", "-i",
+        r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey",
+                            "-reinit_filter", "0", "-i",
                             str(local), "-an", "-vf", f"{overlay.normalize_vf(w, h)},{overlay.fix_pts()},showinfo",
                             "-f", "null", "-"], capture_output=True, text=True, errors="replace")
         kts = [float(m.group(1)) for m in re.finditer(r"pts_time:(-?[\d.]+)", r.stderr)]
@@ -62,7 +63,8 @@ def main() -> int:
         print(f"\n=== {Path(vid).name}: {hms(dur)} (ve spojeném videu od {hms(joined)}), klíčových snímků {len(kts)}, "
               f"rozestup medián {gaps[len(gaps) // 2] if gaps else 0:.2f} s, max {gaps[-1] if gaps else 0:.2f} s", flush=True)
         # každý snímek (zmenšeně kvůli rychlosti), stejná pravidla „vypadá jako duel“ jako detect_crops
-        r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-i", str(local), "-an", "-vf",
+        r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-reinit_filter", "0", "-i",
+                            str(local), "-an", "-vf",
                             f"{overlay.normalize_vf(w, h)},{overlay.fix_pts()},fps=10,"
                             "cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"],
                            capture_output=True, text=True, errors="replace")
@@ -87,6 +89,9 @@ def main() -> int:
                 ctx = [f for f in frames if near_e[0] - 3 <= f[0] <= near_e[0] + 6][::5]
                 print("     okolí konce:", "; ".join(f"{f[0]:.1f} {'D' if f[1] else '-'} {f[2][2]}x{f[2][3]}@{f[2][1]}"
                                                      for f in ctx))
+        tail = [f for f in frames if f[0] >= (frames[-1][0] - 20 if frames else 0)][::5]
+        print("  posledních 20 s:", "; ".join(f"{f[0]:.1f} {'D' if f[1] else '-'} {f[2][2]}x{f[2][3]}@{f[2][1]}" for f in tail))
+        print("  klíčové snímky na konci:", ", ".join(f"{t:.2f}" for t in kts[-8:]))
         joined += dur
         local.unlink(missing_ok=True)
     return 0
