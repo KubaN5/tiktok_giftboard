@@ -1646,8 +1646,14 @@ def metal_base(ass: "Ass"):
     W, H = geo.cw, geo.ch
 
     def brushed(w: int, h: int, base: int, amp: float, sheen: float):
-        n1 = Image.effect_noise((max(8, w // 90), h), 70).resize((w, h), Image.BICUBIC)   # dlouhé vlásečnice
-        n2 = Image.effect_noise((max(8, w // 14), h), 70).resize((w, h), Image.BICUBIC)   # jemné škrábance
+        import numpy as np
+        rng = np.random.default_rng(w * 7919 + h * 104729 + base)   # stejný šum v každém dílu vysílání
+
+        def nz(sx: int):
+            a = np.clip(rng.normal(128, 70, (h, sx)), 0, 255).astype(np.uint8)
+            return Image.fromarray(a, "L").resize((w, h), Image.BICUBIC)
+        n1 = nz(max(8, w // 90))                          # dlouhé vlásečnice
+        n2 = nz(max(8, w // 14))                          # jemné škrábance
         n = ImageChops.add(n1, n2, scale=2.0)
         lut = [max(0, min(255, round(base + (v - 128) / 128 * amp))) for v in range(256)]
         L = n.point(lut)
