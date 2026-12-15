@@ -2489,6 +2489,8 @@ COMMENTS_OFF_TEXT = "Adélka musela vypnout komentáře, tak si laskavě uvědom
 # nástup při vypnutí komentářů: velký nápis písmem Anton (OFL, přibalené v collector/fonts), pak hláška výše
 COMMENTS_OFF_ALERT = os.getenv("OVERLAY_OFF_ALERT", r"ADÉLA PRÁVĚ\NVYPNULA\NKOMENTÁŘE!")
 COMMENTS_ON_ALERT = os.getenv("OVERLAY_ON_ALERT", r"KOMENTÁŘE\NJSOU ZPĚT!")
+# 15. 12.: ocel – nápisy v barvě hlavičky komentářů (tmavě modré, bílý obrys jako ražené do kovu) místo žlutých
+ALERT_METAL = r"\1c&HA84F1F&\3c&HFFFFFF&\bord3\shad3\4c&H000000&\4a&HB0&" if METAL else ""
 OFF_INTRO = 3.5          # s
 ALERT_FONT = os.getenv("OVERLAY_ALERT_FONT", "Anton")
 ALERT_FS = 84
@@ -2616,18 +2618,18 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         clip = off_clip(ass, vt(a) + 0.5, vt(b), px, pw, clip_top, bottom)
         if clip:
             c_end = clip
-            ass.add(vt(a), c_end, "Alert", rf"{{\an8\pos({cx},{top + 14})\fs{fs_top}{shake}\fad(80,300)}}"
+            ass.add(vt(a), c_end, "Alert", rf"{{\an8\pos({cx},{top + 14})\fs{fs_top}{ALERT_METAL}{shake}\fad(80,300)}}"
                                            + COMMENTS_OFF_ALERT, 4)
             t_msg = c_end
         else:
             intro = min(OFF_INTRO, max(vt(b) - vt(a) - 1.0, 0.0))
             if intro >= 1.5:                             # nástup: velký nápis, naskočí, zatřese se a zmizí
-                ass.add(vt(a), vt(a) + intro, "Alert", rf"{{\an5\pos({cx},{cy}){shake}}}" + COMMENTS_OFF_ALERT, 4)
+                ass.add(vt(a), vt(a) + intro, "Alert", rf"{{\an5\pos({cx},{cy}){ALERT_METAL}{shake}}}" + COMMENTS_OFF_ALERT, 4)
             t_msg = vt(a) + intro
         ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
         if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
             ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
-                    rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}\fscx40\fscy40\fad(80,300)"
+                    rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
                     rf"\t(0,220,\fscx112\fscy112)\t(220,380,\fscx100\fscy100)}}{COMMENTS_ON_ALERT}", 4)
     comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)]
     first = vt(comments[0]["t"]) if comments else forever
@@ -4018,26 +4020,50 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         cx, hb = px + pw // 2, 196                       # střed, výška hlavičky
         ass.shape(s0, s1, px, py + 8, rrect(pw, ph, 22), "&H000000&", "&HC0&" if _L else "&H60&", layer=9,
                   extra=r"\blur14" + fade)               # měkký stín pod kartou
-        ass.shape(s0, s1, px, py, rrect(pw, ph, 22), P_BORDER, layer=10, extra=fade)
-        ass.shape(s0, s1, px + 1, py + 1, rrect(pw - 2, ph - 2, 21), P_FILL, layer=10, extra=fade)
         clip = rf"\clip({px},{py},{px + pw},{py + hb})"
-        ass.shape(s0, s1, px, py, rrect(pw, hb + 40, 22), accent, layer=10, extra=clip + fade)
-        steps = 12                                       # přechod do tmavší barvy dole (pruhy s rostoucím krytím)
-        for k in range(steps):
-            ass.shape(s0, s1, px, py + round(hb * k / steps), rect(pw, hb - round(hb * k / steps)), deep,
-                      f"&H{255 - round(150 / steps):02X}&", layer=10, extra=clip + fade)
+        if METAL:                                        # 15. 12.: karta jako deska z broušeného hliníku, hlavička
+            # eloxovaná (výhra zlatá jako hlavička dárců, prohra modrá jako komentáře, remíza ocelová)
+            tint = {"win": (255, 228, 160), "lose": (190, 212, 255), "draw": (214, 218, 224)}[res]
+            ink = {"win": "&H005A8A&", "lose": "&HA84F1F&", "draw": "&H584F4A&"}[res]   # #8A5A00 / #1F4FA8 / #4A4F58
+            body = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4)
+            ass.shape(s0, s1, px, py, rrect(pw, ph, 22), "&H7E746E&", layer=10, extra=fade)          # obrys
+            ass.shape(s0, s1, px + 1, py + 1, rrect(pw - 2, ph - 2, 21), _ass_col(body), layer=10, extra=fade)
+            ass.shape(s0, s1, px, py, rrect(pw, hb + 40, 22), _ass_col(tint), layer=10, extra=clip + fade)
+            rs = random.Random(int(b["finish"]))         # broušení: tenké vodorovné vlásečnice (světlé / tmavé)
+            bclip = rf"\clip({px + 2},{py + 2},{px + pw - 2},{py + ph - 2})"
+            for yy in range(py + 2, py + ph - 2, 2):
+                v = rs.random()
+                if v < 0.55:
+                    ass.shape(s0, s1, px + 2, yy, rect(pw - 4, 1),
+                              "&HFFFFFF&" if v < 0.3 else "&H40392F&", "&H%02X&" % (222 + round(v * 50)),
+                              layer=10, extra=bclip + fade)
+            ass.shape(s0, s1, px, py + hb - 3, rect(pw, 3), _ass_col(tuple(round(t * 0.62) for t in tint)),
+                      layer=10, extra=fade)              # spodní hrana hlavičky
+            ass.shape(s0, s1, px + 14, py + 2, rect(pw - 28, 1), "&HFFFFFF&", "&H50&", layer=10, extra=fade)   # lesk
+            accent, deep = ink, ink
+        else:
+            ass.shape(s0, s1, px, py, rrect(pw, ph, 22), P_BORDER, layer=10, extra=fade)
+            ass.shape(s0, s1, px + 1, py + 1, rrect(pw - 2, ph - 2, 21), P_FILL, layer=10, extra=fade)
+            ass.shape(s0, s1, px, py, rrect(pw, hb + 40, 22), accent, layer=10, extra=clip + fade)
+            steps = 12                                   # přechod do tmavší barvy dole (pruhy s rostoucím krytím)
+            for k in range(steps):
+                ass.shape(s0, s1, px, py + round(hb * k / steps), rect(pw, hb - round(hb * k / steps)), deep,
+                          f"&H{255 - round(150 / steps):02X}&", layer=10, extra=clip + fade)
         sheen = f"m 0 0 l 70 0 l 10 {hb} l -60 {hb}"      # odlesk přejede přes hlavičku
         ass.add(s0, s0 + 1.4, "Shape", rf"{{\an7\move({px - 140},{py},{px + pw + 80},{py},250,1100)\p1\bord0\shad0"
                                        rf"\c&HFFFFFF&\1a&H90&\blur6{clip}}}{sheen}", 10)
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 44})\b1\fs17\fsp4\c&HFFFFFF&\1a&H38&{fade}}}VÝSLEDEK DUELU", 11)
-        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 108})\fn{ALERT_FONT}\fs92\fsp3\c&HFFFFFF&"
-                                rf"\shad3\4c{deep}\4a&H40&{fade}\fscx60\fscy60\t(0,250,\fscx108\fscy108)"
+        lab_c, cap_c, cap_sh = ("&HFFFFFF&", "&HFFFFFF&", rf"\shad3\4c{deep}\4a&H40&") if not METAL else \
+            (ink, ink, r"\shad2\4c&HFFFFFF&\4a&H40&")     # ocel: ražené tmavé písmo s bílým odleskem
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 44})\b1\fs17\fsp4\c{lab_c}\1a&H38&{fade}}}VÝSLEDEK DUELU", 11)
+        ass.add(s0, s1, "Text", rf"{{\an5\pos({cx},{py + 108})\fn{ALERT_FONT}\fs92\fsp3\c{cap_c}"
+                                rf"{cap_sh}{fade}\fscx60\fscy60\t(0,250,\fscx108\fscy108)"
                                 rf"\t(250,450,\fscx100\fscy100)}}{cap}", 11)
         if res == "win":                                 # třpytky kolem nápisu
             star = "m 0 -14 b 2 -3 3 -2 14 0 b 3 2 2 3 0 14 b -2 3 -3 2 -14 0 b -3 -2 -2 -3 0 -14"
             for k, (dx, dy, sc) in enumerate(((-170, -38, 100), (168, -30, 70), (-150, 40, 60), (176, 44, 90), (128, -62, 50))):
                 d0 = 300 + 220 * k
-                ass.add(s0, s1, "Shape", rf"{{\an7\pos({cx + dx},{py + 118 + dy})\p1\bord0\shad0\c&HFFFFFF&"
+                ass.add(s0, s1, "Shape", rf"{{\an7\pos({cx + dx},{py + 118 + dy})\p1\bord0\shad0"
+                                         rf"\c{'&H2AA6E8&' if METAL else '&HFFFFFF&'}"
                                          rf"\fscx{sc}\fscy{sc}\alpha&HFF&\t({d0},{d0 + 250},\alpha&H00&)"
                                          rf"\t({d0 + 600},{d0 + 1200},\alpha&H70&){fade}}}{star}", 11)
         # skóre: Adél | VS | soupeř
