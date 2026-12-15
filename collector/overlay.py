@@ -3417,7 +3417,8 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
     gap, th = 10, 50
     tw_ = (x1 - x0 - 2 * gap) / 3
     xs = [x0 + i * (tw_ + gap) for i in range(3)]
-    labels = ["do konce", "duely", "největší dar"]
+    viewers = getattr(ass, "viewers", None) or []        # 15. 12.: diváci místo „do konce“ (sběrač od 15. 12.)
+    labels = ["diváci" if viewers else "do konce", "duely", "největší dar"]
     dk_ = SCORE_PLATE == "displej"
     for i, (x, lab) in enumerate(zip(xs, labels)):
         if SCORE_TILES == "elox":                        # 15. 12.: dlaždice jako elox hlaviček (zlatá / modrá / zlatá)
@@ -3438,8 +3439,16 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
         ass.add(-1, forever, "Text", rf"{{\an8\pos({round(x + tw_ / 2)},{y + 6})\fs15\c{lab_c}{SCORE_FN}}}{lab}", 3)
     cx = [round(x + tw_ / 2) for x in xs]
     vy = y + th - 13
+    if viewers:                                          # aktuální počet diváků (mění se nejvýš po 20 s)
+        steps_v = [(-1.0, None)] + [(vt(t), n) for t, n in viewers]
+        for i, (t, n) in enumerate(steps_v):
+            t1 = steps_v[i + 1][0] if i + 1 < len(steps_v) else forever
+            if t1 - max(t, -1.0) < 0.02:
+                continue
+            txt = num(n) if n else "–"
+            ass.add(max(t, -1.0), t1, "Text", rf"{{\an2\pos({cx[0]},{vy + 8})\b1\fs21\c{'&HF0ECE8&' if dk_ else P_STRONG}}}{txt}", 3)
     m0 = max(0, int((a - out0) // 60))
-    m1 = int((b - out0) // 60) + 1
+    m1 = int((b - out0) // 60) + 1 if not viewers else -1
     for m in range(m0, m1 + 1):                          # do konce (po minutách)
         t0_, t1_ = out0 + m * 60, out0 + (m + 1) * 60
         left = span - m * 60
@@ -6011,6 +6020,7 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         print("Vánoční vzhled zapnutý")
     ass.new_ids = {str(x) for x in ass.stats.get("new") or []}
     gifts = [e for e in events if e.get("type") == "gift"]
+    ass.viewers = [(e["t"], int(e.get("n") or 0)) for e in events if e.get("type") == "viewers" and e.get("n")]   # 15. 12.
     ts = [e["t"] for e in events if isinstance(e.get("t"), (int, float))]
     if ts:
         ass.stream_span = (min(ts), max(ts))
