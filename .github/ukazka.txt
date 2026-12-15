@@ -1,7 +1,7 @@
 # Spojená ukázka vzhledu (workflow „Spojená ukázka vzhledu“) – spustí se pushnutím změny tohoto souboru do větve overlay-galerie.
 # usek: <část názvu úlohy> od=H:MM:SS delka=<s> popis="…"  (čas od začátku vysílání)
 # usek: <část názvu úlohy> duel=vyhra|prohra popis="…"     (konec první takové bitvy)
-# 15. 12.: jen oprava pořadí animace daru a karty nového titulu (ostatní úseky zakomentované)
+# 15. 12.: jen oprava pořadí efektu daru a karty nového titulu (ostatní úseky zakomentované) – 2. pokus
 #usek: 2026-12-06_11-15_cely duel=vyhra popis="Výhra v duelu"
 #usek: 2026-12-06_11-15_cely od=0:11:08 delka=40 popis="Přehled ztlumených komentářů"
 #usek: 2026-12-06_11-15_cely duel=prohra popis="Prohra v duelu"

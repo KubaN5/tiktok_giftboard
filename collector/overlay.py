@@ -4043,6 +4043,7 @@ def build_title_card(ass: Ass, m: dict, start: float, end: float) -> None:
 
 
 ANIM_QUEUE = os.getenv("OVERLAY_ANIM_QUEUE", "1").strip().lower() not in ("0", "off", "no")
+FACE_HOLD = float(os.getenv("OVERLAY_FACE_HOLD", "0") or 0)   # s – jak dlouho hraje efekt na obličeji (0 = podle ceny)
 ANIM_GAP = 0.3                                             # s – pauza mezi dvěma animacemi darů ve frontě
 
 
@@ -4057,6 +4058,10 @@ def build_center(ass: Ass, video_end: float) -> None:
         # 4. 12.: při vypnutých komentářích zlatý řádek v chatu není vidět → kdo poslal a za kolik ukáže oznámení
         quiet = m["kind"] == "gift" and any(a <= m["t"] < b for a, b in ass.quiet)
         if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts and not quiet:   # efekt v obraze → chat
+            # 15. 12. (Jakub): efekt na obličeji hraje přímo v obraze – karta nového titulu počká, až skončí. Délku
+            # TikTok neposílá → odhad podle ceny (drahé efekty hrají déle), OVERLAY_FACE_HOLD přepíše
+            anim_free = max(anim_free, m["t"] + (FACE_HOLD if FACE_HOLD > 0 else
+                                                  (14.0 if (m.get("total") or 0) >= 1000 else 9.0 if (m.get("total") or 0) >= 300 else 5.0)))
             if m["t"] <= video_end:
                 ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
                 ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
