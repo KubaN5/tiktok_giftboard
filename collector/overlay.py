@@ -226,6 +226,11 @@ WOOD = THEME == "light" and os.getenv("OVERLAY_WOOD", "").strip().lower() in ("1
 # 15. 12. (Jakub: „z ocelového ještě sklo“): OVERLAY_SKLO=1 – stejné rozložení a pozadí (OVERLAY_BACKDROP), panely
 # a hlavičky jako matné sklo: rozmazané pozadí pod nimi + bílý / zlatý / modrý závoj, lesklé hrany a odlesk
 SKLOMAT = THEME == "light" and os.getenv("OVERLAY_SKLO", "").strip().lower() in ("1", "ano", "on")
+if METAL:                                                 # 15. 12.: kartičky v komentářích z eloxovaného hliníku
+    TH = dict(TH)
+    TH["gcard"] = ((255, 236, 182), (240, 212, 140), (184, 146, 66), (104, 66, 0), (128, 90, 14))     # zlatý elox
+    TH["ecard"] = ((232, 224, 252), (212, 200, 246), (150, 132, 204), (84, 48, 156))                  # fialový elox
+METAL_HL = os.getenv("OVERLAY_METAL_HL", "").strip().lower()    # zlata = zvýraznění dárce zlatým pruhem místo růžového
 MATERIAL = METAL or WOOD or SKLOMAT                                  # pozadí, panely, hlavičky a štítek kreslí Pillow (metal_base)
 # 15. 12. (Jakub: „šedé pozadí je jednotvárné, nudné“): OVERLAY_BACKDROP = pozadí kolem panelů místo jednolité šedé
 # (světlý vzhled i ocel s hladkým pozadím): prechod – šikmý přechod šedé se světlem za panely, vzor – navíc jemné
@@ -1541,6 +1546,50 @@ def initial(name: str) -> str:
     return next((ch for ch in name if ch.isalnum()), "?").upper()
 
 
+def metal_stripes(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: float, r: float, layer: int,
+                  fad: str = "", seed: int = 0, step: int = 2) -> None:
+    """15. 12.: broušení v titulcích – tenké vodorovné vlásečnice (světlé / tmavé, náhodné krytí), v zaoblených
+    rozích zkrácené, aby nepřetékaly mimo kartu."""
+    import math
+    import random as _rnd
+    rs = _rnd.Random(seed)
+    for yy in range(round(y) + 2, round(y + h) - 2, step):
+        v = rs.random()
+        if v >= 0.55:
+            continue
+        dy = min(yy - y, y + h - yy)
+        ins = r - math.sqrt(max(0.0, r * r - (r - dy) ** 2)) if dy < r else 0.0
+        ass.shape(t0, t1, x + 2 + ins, yy, rect(max(1.0, w - 4 - 2 * ins), 1),
+                  "&HFFFFFF&" if v < 0.3 else "&H40392F&", "&H%02X&" % (222 + round(v * 50)), layer=layer, extra=fad)
+
+
+def metal_plate_ass(ass: "Ass", t0: float, t1: float, x: float, y: float, w: float, h: float, r: float, layer: int,
+                    fad: str = "", seed: int = 0, shadow: bool = True) -> None:
+    """15. 12.: deska z broušeného hliníku kreslená titulky (karty, úvod, závěr) – stín, kovový obrys, plocha,
+    vlásečnice a lesk na horní hraně (jako panely vzhledu ocel)."""
+    body = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4)
+    if shadow:
+        ass.shape(t0, t1, x + 4, y + 12, rrect(w - 8, h, r), "&H000000&", "&H90&", layer=layer, extra=r"\blur14" + fad)
+    ass.shape(t0, t1, x, y, rrect(w, h, r), "&H7E746E&", layer=layer, extra=fad)
+    ass.shape(t0, t1, x + 1, y + 1, rrect(w - 2, h - 2, max(1, r - 1)), _ass_col(body), layer=layer, extra=fad)
+    metal_stripes(ass, t0, t1, x, y, w, h, r, layer, fad, seed)
+    ass.shape(t0, t1, x + r, y + 2, rect(max(1, w - 2 * r), 1), "&HFFFFFF&", "&H40&", layer=layer, extra=fad)
+
+
+def brushify(img, amp: float = 9.0, seed: int = 0):
+    """15. 12.: Pillow obrázek (RGBA) „přebrousit“ – vodorovné vlásečnice přes plochu (kartičky v komentářích)."""
+    import numpy as np
+    from PIL import Image
+    w, h = img.size
+    rng = np.random.default_rng(seed + w * 31 + h)
+    n = rng.normal(0, 1, (h, max(4, w // 60))).astype(np.float32)
+    n = np.asarray(Image.fromarray(((n * 40 + 128).clip(0, 255)).astype(np.uint8)).resize((w, h), Image.BICUBIC),
+                   np.float32) - 128
+    a = np.asarray(img, np.float32)
+    a[..., :3] = np.clip(a[..., :3] + (n * amp / 40)[..., None], 0, 255)
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
 def _vgrad(w: int, h: int, top: tuple, bottom: tuple):
     """Svislý přechod barev (Pillow RGBA)."""
     from PIL import Image
@@ -2079,7 +2128,8 @@ def board_rows(ass: Ass, start: float, end: float, order: list[dict], y0: int, r
         cy = y + row_h // 2
         if d["key"] == who_now:                         # právě daroval: řádek krátce zvýrazněný
             ass.shape(start, min(end, start + 2.5), px + 10, y + 3, rrect(pw - 20, row_h - 6, 12),
-                      "&HFFFFFF&" if (GALERIE or TIKTOK or WEBLOOK) else "&H5A3DFF&", "&HD8&" if WEBLOOK else ("&HD2&" if (GALERIE or TIKTOK) else "&HB0&"), layer=1,
+                      "&HFFFFFF&" if (GALERIE or TIKTOK or WEBLOOK) else ("&H6CC8F2&" if METAL and METAL_HL == "zlata" else "&H5A3DFF&"),
+                      "&HD8&" if WEBLOOK else ("&HD2&" if (GALERIE or TIKTOK) else ("&H90&" if METAL and METAL_HL == "zlata" else "&HB0&")), layer=1,
                       extra=r"\fad(150,600)")
         medal = MEDALS.get(rank)
         if GALERIE and rank == 1:                       # 14. 12.: 1. místo na světlejším podkladu (šedá, ne do hněda)
@@ -2919,6 +2969,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             ImageDraw.Draw(big).rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S,
                                                   fill=e_edge + (255,))   # spodní hrana
             face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, e_top, e_bot)
+            if METAL:
+                face = brushify(face, 8, 5)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
@@ -2949,6 +3001,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             dr = ImageDraw.Draw(big)
             dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=g_edge + (255,))  # hrana
             face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, g_top, g_bot)
+            if METAL:
+                face = brushify(face, 9, 3)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
             big.paste(face, (x0_ * S, y0_ * S), m)
@@ -4029,14 +4083,7 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
             ass.shape(s0, s1, px, py, rrect(pw, ph, 22), "&H7E746E&", layer=10, extra=fade)          # obrys
             ass.shape(s0, s1, px + 1, py + 1, rrect(pw - 2, ph - 2, 21), _ass_col(body), layer=10, extra=fade)
             ass.shape(s0, s1, px, py, rrect(pw, hb + 40, 22), _ass_col(tint), layer=10, extra=clip + fade)
-            rs = random.Random(int(b["finish"]))         # broušení: tenké vodorovné vlásečnice (světlé / tmavé)
-            bclip = rf"\clip({px + 2},{py + 2},{px + pw - 2},{py + ph - 2})"
-            for yy in range(py + 2, py + ph - 2, 2):
-                v = rs.random()
-                if v < 0.55:
-                    ass.shape(s0, s1, px + 2, yy, rect(pw - 4, 1),
-                              "&HFFFFFF&" if v < 0.3 else "&H40392F&", "&H%02X&" % (222 + round(v * 50)),
-                              layer=10, extra=bclip + fade)
+            metal_stripes(ass, s0, s1, px, py, pw, ph, 22, 10, fade, int(b["finish"]))   # broušení
             ass.shape(s0, s1, px, py + hb - 3, rect(pw, 3), _ass_col(tuple(round(t * 0.62) for t in tint)),
                       layer=10, extra=fade)              # spodní hrana hlavičky
             ass.shape(s0, s1, px + 14, py + 2, rect(pw - 28, 1), "&HFFFFFF&", "&H50&", layer=10, extra=fade)   # lesk
@@ -4293,6 +4340,12 @@ def build_intro_glass(ass: Ass) -> None:
     try:
         fad = r"\fad(350,550)"
         ass.shape(s0, s1, 0, 0, rect(cw_, ch_), "&H2A1A10&", "&H58&", layer=20, extra=r"\fad(400,600)")
+        if METAL:                                        # 15. 12.: ocel – deska z broušeného hliníku pod nápisy
+            metal_plate_ass(ass, s0, s1, cx - 520, cy - 235, 1040, 560, 30, 21, fad, 17)
+        T_TITLE = r"\c&H38302B&\bord0\shad2\4c&HFFFFFF&\4a&H30&" if METAL else \
+            r"\c&HFFFFFF&\bord0\shad4\4c&H000000&\4a&H80&"
+        T_SUB = r"\c&H005A8A&\bord0\shad1\4c&HFFFFFF&\4a&H60&" if METAL else r"\c&HFFFFFF&\bord0\shad1\4a&HA0&"
+        T_SITE = r"\c&H005A8A&\bord0\shad1\4c&HFFFFFF&\4a&H60&" if METAL else r"\c&H6BD6FF&\bord0\shad1\4a&HA0&"
         # štítek LIVE (červená pilulka, blikající tečka)
         lab = live_label(ass)
         parts_ = [x.strip() for x in lab.split("·")] if lab else []
@@ -4314,7 +4367,7 @@ def build_intro_glass(ass: Ass) -> None:
         # nadpis
         ty = cy - 70
         ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\move({cx},{ty + 30},{cx},{ty},0,500)\fn{ALERT_FONT}\fs140\fsp6"
-                                      rf"\c&HFFFFFF&\bord0\shad4\4c&H000000&\4a&H80&\blur4\t(0,500,\blur0){fad}}}GALERIE HANBY", 22)
+                                      rf"{T_TITLE}\blur4\t(0,500,\blur0){fad}}}GALERIE HANBY", 22)
         # zlatá linka s kosočtvercem
         ly = cy + 22
         for side in (-1, 1):
@@ -4323,7 +4376,7 @@ def build_intro_glass(ass: Ass) -> None:
                                             rf"\fscx0\t(0,500,\fscx100){fad}}}m 0 0 l 200 0 l 200 3 l 0 3", 22)
         ass.add(s0 + 0.55, s1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45{fad}}}"
                                         rf"m 0 0 l 9 0 l 9 9 l 0 9", 22)
-        ass.add(s0 + 0.7, s1, "Text", rf"{{\an5\pos({cx},{ly + 56})\fnInter\b700\fs46\c&HFFFFFF&\bord0\shad1\4a&HA0&"
+        ass.add(s0 + 0.7, s1, "Text", rf"{{\an5\pos({cx},{ly + 56})\fnInter\b700\fs46{T_SUB}"
                                       rf"{fad}}}Shopaholic Adel", 22)
         # skleněná pilulka s datem
         if when:
@@ -4338,8 +4391,8 @@ def build_intro_glass(ass: Ass) -> None:
             ass.add(s0 + 0.85, s1, "Text", rf"{{\an5\pos({cx},{dy + 26})\fnInter\b700\fs{df}\c{NAVY}\bord0\shad0{fad}}}{when}", 22)
         site = clean(WATERMARK, 60)
         if site:
-            ass.add(s0 + 1.0, s1, "Text", rf"{{\an5\pos({cx},{ly + 222})\fnInter\b800\fs34\c&H6BD6FF&\bord0\shad1"
-                                          rf"\4a&HA0&{fad}}}{site}", 22)
+            ass.add(s0 + 1.0, s1, "Text", rf"{{\an5\pos({cx},{ly + 222})\fnInter\b800\fs34{T_SITE}"
+                                          rf"{fad}}}{site}", 22)
         # zlaté jiskry
         rnd = _r.Random(11)
         for _ in range(40):
@@ -4432,6 +4485,9 @@ def _outro_glass_body(ass: Ass, start: float, end: float, cw: int, ch: int, cx: 
     ass.add(start + 0.15, end, "Text", rf"{{\an5\pos({cx},172)\fnInter\fs30\c&HF0E6DC&\bord0\shad1\4a&HA0&{fade(600)}}}{sub}", 21)
 
     def glass(t0: float, x: float, y: float, w: float, h: float, r: float, layer: int = 21) -> None:
+        if METAL:                                        # 15. 12.: ocel – karty z broušeného hliníku
+            metal_plate_ass(ass, t0, end, x, y, w, h, r, layer, fade(300), round(x * 7 + y))
+            return
         ass.shape(t0, end, x + 4, y + 14, rrect(w - 8, h, r), "&H000000&", "&HA0&", layer=layer, extra=r"\blur14" + fade(300))
         ass.shape(t0, end, x, y, rrect(w, h, r), "&HFFFFFF&", "&H50&", layer=layer, extra=fade(300))
         ass.shape(t0, end, x, y, rrect(w, h, r), "&HFFFFFF&", "&HFF&", layer=layer,
