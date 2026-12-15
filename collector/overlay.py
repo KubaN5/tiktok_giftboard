@@ -1764,6 +1764,11 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         L += 34 * np.exp(-(((xx - cx_) / (W * 0.2)) ** 2 + ((yy - H * 0.45) / (H * 0.75)) ** 2))
         L -= 22 * np.clip(((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2.4 - 0.1, 0, 1)
     rgb = np.stack([L - 4, L, L + 6], -1)                # chladná šedá jako dnešní světlý vzhled
+    if BACKDROP == "bridlice-vyvazena":                  # 15. 12. (Jakub: modrá převažuje): neutrální šedý střed,
+        rgb = np.stack([L - 3, L - 1, L + 3], -1)        # zlatá vlevo stejně silná jako modrá vpravo
+        gold = np.exp(-(((xx - W * 0.12) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
+        blue = np.exp(-(((xx - W * 0.88) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
+        rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32)
     if BACKDROP == "bridlice":                           # 15. 12. návrh: tmavší modrošedá břidlice, panely vystoupí
         rgb = np.stack([L - 12, L - 3, L + 12], -1)
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
