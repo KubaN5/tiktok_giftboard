@@ -2,8 +2,5 @@
 # tohoto souboru do větve overlay-galerie. uloha = část názvu úlohy v _fronta/hotovo (datum vysílání);
 # víc vysílání ten den → to s nejvíc dary. Řádek = „název: PROMĚNNÉ“, každý běží jako samostatná úloha.
 uloha: 2026-12-09
-1 Svetly ktery tolik nesviti: OVERLAY_THEME=light OVERLAY_BG=A2A7B0 OVERLAY_PANEL_DIM=0.91
-2 Ocel brousene pozadi: OVERLAY_THEME=light OVERLAY_METAL=1
-3 Ocel hladke sede pozadi: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1
-4 Tmavy zrcadlo svetleho: OVERLAY_THEME=tmavy
-5 Jako web: OVERLAY_THEME=web
+6 Ocel zlato-modra: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra
+7 Sklo zlato-modra: OVERLAY_THEME=light OVERLAY_SKLO=1 OVERLAY_BACKDROP=zlatomodra
