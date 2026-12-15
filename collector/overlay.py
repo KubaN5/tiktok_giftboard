@@ -203,6 +203,11 @@ THEME = "dark" if _TN == "dark" else (_TN if _TN in THEMES else "light")
 TH = THEMES.get(THEME, THEMES["light"])
 TIKTOK = THEME == "tiktok"
 WEBLOOK = THEME == "web"                                 # 15. 12.: jako web v tmavém režimu
+# 15. 12. (Jakub: „světlý, ale víc do kovova – broušená ocel“): OVERLAY_METAL=1 – pozadí z tmavší broušené oceli,
+# panely jako světlé desky z broušeného hliníku (Pillow, jednou do pozadí); hlavičky, štítek a písmo jako světlý
+METAL = THEME == "light" and os.getenv("OVERLAY_METAL", "").strip().lower() in ("1", "ano", "on", "ocel")
+METAL_BG = int(os.getenv("OVERLAY_METAL_BG", "150"))     # jas oceli v pozadí (0–255)
+METAL_PANEL = int(os.getenv("OVERLAY_METAL_PANEL", "224"))   # jas hliníkových desek
 # 15. 12. (Jakub: „hlavičky klidně obarvit nebo předesignovat“) – hlavičky vzhledu tiktok: linka (bílý nadpis,
 # červená / tyrkysová linka pod ním), duo (nadpis s červeno-tyrkysovým stínem jako logo TikToku + linka s přechodem),
 # tonovane (tmavě podbarvené do červena / tyrkysova, barevný nadpis), plne (plná červená / tyrkysová jako tlačítka)
@@ -1628,6 +1633,59 @@ def plate_img(rank: int, text: str, h: int = 24):
     return out.resize((round(W_ / S), h + 2), Image.LANCZOS)
 
 
+def metal_base(ass: "Ass"):
+    """15. 12.: pozadí vzhledu „ocel“ – broušená ocel (vodorovné vlásečnice, svislé odlesky), panely jako desky
+    z broušeného hliníku se zkosenou hranou a stínem. Titulky (hlavičky, jména, částky) jdou přes něj."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageChops
+    geo = ass.geo
+    W, H = geo.cw, geo.ch
+
+    def brushed(w: int, h: int, base: int, amp: float, sheen: float):
+        n1 = Image.effect_noise((max(8, w // 90), h), 70).resize((w, h), Image.BICUBIC)   # dlouhé vlásečnice
+        n2 = Image.effect_noise((max(8, w // 14), h), 70).resize((w, h), Image.BICUBIC)   # jemné škrábance
+        n = ImageChops.add(n1, n2, scale=2.0)
+        lut = [max(0, min(255, round(base + (v - 128) / 128 * amp))) for v in range(256)]
+        L = n.point(lut)
+        # odlesky kolmo na broušení: plynulé světlejší / tmavší svislé pásy
+        import math
+        band = Image.new("L", (w, 1))
+        band.putdata([max(0, min(255, round(128 + sheen * (0.65 * math.sin(x / w * math.pi * 2.2 + 0.6)
+                                                           + 0.35 * math.sin(x / w * math.pi * 5.1 + 1.9)))))
+                      for x in range(w)])
+        band = band.resize((w, h))
+        L = ImageChops.add(L, band, scale=1.0, offset=-128)
+        r = L.point(lambda v: max(0, v - 3))
+        b = L.point(lambda v: min(255, v + 4))
+        return Image.merge("RGB", (r, L, b))
+
+    base = brushed(W, H, METAL_BG, 9, 9).convert("RGBA")
+    S = 2                                                 # zaoblení a hrany vyhlazené (kresleno 2× větší)
+    for box in (geo.board, geo.panel):
+        if not box:
+            continue
+        x, y, w, h = box
+        sh = Image.new("L", (W, H), 0)                    # stín pod deskou
+        ImageDraw.Draw(sh).rounded_rectangle((x + 4, y + 10, x + w - 4, y + h + 8), 18, fill=120)
+        sh = sh.filter(ImageFilter.GaussianBlur(14))
+        base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh)
+        plate = brushed(w, h, METAL_PANEL, 6, 7).convert("RGBA")
+        # zkosená hrana: světlá nahoře, tmavší dole, tenký obrys
+        ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, outline=(110, 116, 126, 255), width=2 * S)
+        d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 14 * S, outline=(255, 255, 255, 150), width=S)
+        ov = ov.resize((w, h), Image.LANCZOS)
+        grad = Image.linear_gradient("L").resize((w, h))   # spodní část hrany do tmava
+        bot = Image.new("RGBA", (w, h), (70, 76, 86, 0))
+        bot.putalpha(grad.point(lambda v: round(70 * max(0.0, (v / 255 - 0.82) / 0.18))))
+        plate = Image.alpha_composite(plate, bot)
+        plate = Image.alpha_composite(plate, ov)
+        m = Image.new("L", (w * S, h * S), 0)
+        ImageDraw.Draw(m).rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, fill=255)
+        base.paste(plate, (x, y), m.resize((w, h), Image.LANCZOS))
+    return base.convert("RGB")
+
+
 def galerie_base(ass: "Ass"):
     """14. 12.: pozadí vzhledu GALERIE – stěna se světlem za streamem a jemným zrnem, panely jako matné desky
     se stínem, hlavičky s nadpisy (písmo webu Unbounded), oddíl „Celkově – top 3“, patička a zapuštěné okénko
@@ -1740,7 +1798,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                                                     "board" if box == ass.geo.board else "panel"))
         if not GAL_HEAD_ORIG:
             return
-    if PANEL_3D and STYLED and not GLASS and not GALERIE:   # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
+    if PANEL_3D and STYLED and not GLASS and not GALERIE and not METAL:   # 3D: stín a spodní hrana pod panelem (vnitřek stejný)
         # 10. 12.: stín i hrana jsou velké jako celý panel a ffmpeg je do každého snímku míchá celé (i pod panelem,
         # kde nejsou vidět) – render byl o ~30 % pomalejší. Proto je kreslíme jen v pásech kolem panelu (\clip):
         # vypadá to stejně, míchá se jen okraj. M = dosah rozmazání stínu, R = zaoblení rohů panelu.
@@ -1753,7 +1811,7 @@ def draw_panel(ass: Ass, box: tuple[int, int, int, int], title: str, until: floa
                       extra=rf"\blur18\clip({c[0]},{c[1]},{c[2]},{c[3]})")
         ass.shape(0, until, px, py + 3, rrect(pw, ph, 16), PANEL_EDGE, layer=0,   # 10. 12.: užší hrana (dřív 6 px)
                   extra=rf"\clip({px},{py + ph - R},{px + pw},{py + ph + 3})")
-    if GALERIE:                                          # deska je v pozadí, tady jen původní hlavička
+    if GALERIE or METAL:                                 # deska je v pozadí, tady jen původní hlavička
         pass
     elif GLASS:                                          # sklo: průsvitná výplň + světlý okraj (jen obrys)
         ass.shape(0, until, px, py, rrect(pw, ph, 16), P_FILL, GLASS_A, layer=0)
@@ -6071,9 +6129,9 @@ def main() -> None:
                     shutil.copyfile(f, Path(tmp) / "fonts" / f.name)
         ass_file = Path(tmp) / "overlay.ass"            # krátké jméno bez diakritiky → bez escapování ve filtru
         ass_file.write_text(ass_text, encoding="utf-8")
-        if GALERIE and not geo.short:                    # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
+        if (GALERIE or METAL) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
             try:
-                galerie_base(ass).save(Path(tmp) / "wall.png", compress_level=1)
+                (metal_base(ass) if METAL else galerie_base(ass)).save(Path(tmp) / "wall.png", compress_level=1)
                 geo.wall_png = str(Path(tmp) / "wall.png")
             except Exception as ex:
                 print(f"Pozadí galerie se nepodařilo nakreslit ({type(ex).__name__}: {ex})")
