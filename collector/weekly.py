@@ -46,6 +46,10 @@ SHORT_RE = re.compile(r"^(?P<streamer>.+?)_(?P<stem>(?P<d>\d{4}-\d{2}-\d{2})_(?P
 MONTHS = ("ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října",
           "listopadu", "prosince")
 PINK, TEAL, GOLD = (254, 44, 85), (37, 244, 238), (255, 200, 61)
+GLOW_A, GLOW_B = (150, 20, 60), (10, 110, 112)          # záře úvodní / závěrečné karty (vlevo nahoře, vpravo dole)
+if (os.getenv("WEEKLY_STYLE") or "").strip().lower() == "zlatomodra":   # 15. 12. návrh: barvy nového overlaye
+    PINK, TEAL = (236, 184, 64), (104, 156, 244)         # akcent zlatá (místo růžové), modrá (místo tyrkysové)
+    GLOW_A, GLOW_B = (150, 108, 22), (22, 62, 150)
 
 
 def rclone(*args: str, capture: bool = False) -> subprocess.CompletedProcess:
@@ -307,8 +311,8 @@ def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None)
     img = Image.new("RGBA", (W, H), (14, 14, 20, 255))
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((-400, -420, 900, 640), fill=(150, 20, 60, 255))
-    gd.ellipse((1100, 420, 2400, 1500), fill=(10, 110, 112, 255))
+    gd.ellipse((-400, -420, 900, 640), fill=GLOW_A + (255,))
+    gd.ellipse((1100, 420, 2400, 1500), fill=GLOW_B + (255,))
     img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(170)))
     d = ImageDraw.Draw(img)
     if kind == "intro":
