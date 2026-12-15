@@ -3463,12 +3463,20 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                 except Exception as ex:
                     log.debug("emote: %s", ex)
 
+            viewers_rec = {"n": 0, "t": 0.0}                # poslední počet diváků zapsaný do záznamu
+
             @client.on(RoomUserSeqEvent)
             async def _on_viewers(ev: RoomUserSeqEvent):
                 try:                                        # 14. 12.: počet diváků pro banner na webu
                     n = int(getattr(ev, "total", 0) or 0)
                     if n > 0:
                         live_push(viewers=n)
+                        # 15. 12. (Jakub): počet diváků i do záznamu (overlay: dlaždice „diváci“) – nejvýš 1× za
+                        # 20 s, a jen když se změnil
+                        now = time.time()
+                        if n != viewers_rec["n"] and now - viewers_rec["t"] >= 20:
+                            viewers_rec.update(n=n, t=now)
+                            rec_event({"type": "viewers", "n": n}, ev)
                 except Exception as ex:
                     log.debug("diváci: %s", ex)
 
