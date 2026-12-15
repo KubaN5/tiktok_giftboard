@@ -1678,6 +1678,10 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         pink = np.exp(-(((xx - W * 0.12) / (W * 0.33)) ** 2 + ((yy - H * 0.15) / (H * 0.6)) ** 2))[..., None]
         cyan = np.exp(-(((xx - W * 0.9) / (W * 0.33)) ** 2 + ((yy - H * 0.88) / (H * 0.6)) ** 2))[..., None]
         rgb += pink * np.array([22, -8, -2], np.float32) + cyan * np.array([-12, 10, 12], np.float32)
+    if BACKDROP == "zlatomodra":                         # 15. 12.: barvy hlaviček – zlatá od panelu dárců (vlevo),
+        gold = np.exp(-(((xx - W * 0.1) / (W * 0.36)) ** 2 + ((yy - H * 0.3) / (H * 0.85)) ** 2))[..., None]
+        blue = np.exp(-(((xx - W * 0.9) / (W * 0.36)) ** 2 + ((yy - H * 0.7) / (H * 0.85)) ** 2))[..., None]
+        rgb += gold * np.array([24, 12, -20], np.float32) + blue * np.array([-16, -2, 22], np.float32)   # modrá vpravo
     if BACKDROP == "vzor":                               # jemné šikmé proužky (jako rýhovaný plech / papír)
         st = ((xx + yy) % 14 < 1.6).astype(np.float32)
         rgb += (st * 7)[..., None]
