@@ -1,0 +1,2 @@
+# Diagnostika výřezu duelu: uloha = část názvu úlohy v _fronta/hotovo
+uloha: 2026-12-09_16-00
