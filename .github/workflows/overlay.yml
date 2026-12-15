@@ -42,6 +42,18 @@ jobs:
       DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       JOB: ${{ inputs.job }}
       OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}
+      # 15. 12. (Jakub vybral): vzhled „ocel zlato-modrá“ – broušené panely, pozadí v přechodu zlatá → modrá, video na
+      # výšku panelů jen se stínem (bez rámečku), štítek Aktuálně vybráno bez osy s barevnými dlaždicemi (diváci / do
+      # konce, duely, největší dar). Návrat k předchozímu vzhledu = smazat tyto řádky. Proměnná repa OVERLAY_* je přepíše.
+      OVERLAY_THEME: light
+      OVERLAY_METAL: "1"
+      OVERLAY_METAL_FLATBG: "1"
+      OVERLAY_BACKDROP: zlatomodra
+      OVERLAY_VIDEO_FRAME: "1"
+      OVERLAY_VIDEO_INSET: "1"
+      OVERLAY_FRAME_STYLE: stin
+      OVERLAY_SCORE_STYLE: tiles
+      OVERLAY_SCORE_TILES: elox
       # profilovky dárců v žebříčku overlaye: veřejný bucket avatars (adresa projektu není tajná, je i na webu)
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rkyewweuirnnzrfpazbf.supabase.co' }}
       # veřejný klíč webu (jen čtení) – doplnění chybějících údajů úlohy z databáze
