@@ -198,8 +198,11 @@ async def main() -> int:
                 continue
             render_job.rclone_ok("copyto", str(out), f"{dest}/{out.name}")
             small = out.with_name(out.stem + "_720p.mp4")
-            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-c:v",
-                            "libx264", "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k",
+            # 15. 12.: YouTube některé 720p verze nezpracoval („Zpracování zrušeno“, soubor jinak v pořádku); se
+            # standardním 30 fps, GOP 2 s a profilem High prošly → stejné nastavení i tady
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=1280:720,setsar=1", "-r", "30",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-profile:v", "high",
+                            "-pix_fmt", "yuv420p", "-g", "60", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
                             "-movflags", "+faststart", str(small)], capture_output=True)
             if small.exists() and small.stat().st_size > 48 * 1024 * 1024:    # dlouhý duel → menší rozlišení
                 subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-vf", "scale=854:480,setsar=1", "-c:v",

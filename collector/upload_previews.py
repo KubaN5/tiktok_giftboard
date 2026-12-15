@@ -31,6 +31,13 @@ async def main() -> int:
             cfg[k.strip().lower()] = v.strip()
     folder = cfg["slozka"].strip("/")
     remote = (os.getenv("DRIVE_REMOTE") or "gdrive:Shopadel").rstrip("/")
+    if folder.lower() == "posledni":                     # 15. 12.: nejnovější složka s krátkými náhledy (RRRR-MM-DD_HH-MM)
+        dirs = sorted(d["Name"] for d in json.loads(render_job.rclone("lsjson", f"{remote}/_nahledy", "--dirs-only",
+                                                                      capture=True).stdout or "[]") if d["Name"][:2] == "20")
+        if not dirs:
+            raise SystemExit("V _nahledy není žádná složka s náhledy")
+        folder = dirs[-1]
+        log.info("Nejnovější složka: %s", folder)
     src = f"{remote}/_nahledy/{folder}"
     yt = YouTube.from_env()
     if not yt:
