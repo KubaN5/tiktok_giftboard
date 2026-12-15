@@ -3418,10 +3418,24 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
     tw_ = (x1 - x0 - 2 * gap) / 3
     xs = [x0 + i * (tw_ + gap) for i in range(3)]
     labels = ["do konce", "duely", "největší dar"]
-    for x, lab in zip(xs, labels):
-        ass.shape(-1, forever, x, y + 2, rrect(tw_, th, 12), "&HE6DFDA&", layer=2)      # spodní hrana
-        ass.shape(-1, forever, x, y, rrect(tw_, th, 12), "&HFAF7F5&", layer=2)
-        ass.add(-1, forever, "Text", rf"{{\an8\pos({round(x + tw_ / 2)},{y + 6})\fs15\c{P_FAINT}}}{lab}", 3)
+    dk_ = SCORE_PLATE == "displej"
+    for i, (x, lab) in enumerate(zip(xs, labels)):
+        if SCORE_TILES == "elox":                        # 15. 12.: dlaždice jako elox hlaviček (zlatá / modrá / zlatá)
+            base_ = [(70, 120, 220), (150, 158, 172), (222, 176, 60)][i]   # do konce modrá, duely ocel, dar zlatá
+            tint = _mix(base_, (255, 255, 255), 0.62)
+            ass.shape(-1, forever, x, y + 2, rrect(tw_, th, 10), _ass_col(_mix(tint, (60, 66, 78), 0.3)), layer=2)
+            ass.shape(-1, forever, x, y, rrect(tw_, th, 10), _ass_col(tint), layer=2)
+            ass.shape(-1, forever, x + 8, y + 1, rect(tw_ - 16, 1.5), "&HFFFFFF&", "&H30&", layer=2)
+            lab_c = _ass_col(_mix(base_, (30, 30, 40), 0.45))
+        elif dk_:
+            ass.shape(-1, forever, x, y, rrect(tw_, th, 10), "&H1E1A18&", "&H40&", layer=2)
+            ass.shape(-1, forever, x, y + th - 1, rect(tw_, 1), "&H70665E&", "&H60&", layer=2)
+            lab_c = "&HA8A29C&"
+        else:                                            # zapuštěné do štítku: o kousek tmavší, stín nahoře
+            ass.shape(-1, forever, x, y, rrect(tw_, th, 10), "&HE4DED8&", layer=2)
+            ass.shape(-1, forever, x, y + 1.5, rrect(tw_, th - 1.5, 10), "&HF6F3F0&", layer=2)
+            lab_c = P_FAINT
+        ass.add(-1, forever, "Text", rf"{{\an8\pos({round(x + tw_ / 2)},{y + 6})\fs15\c{lab_c}{SCORE_FN}}}{lab}", 3)
     cx = [round(x + tw_ / 2) for x in xs]
     vy = y + th - 13
     m0 = max(0, int((a - out0) // 60))
@@ -3432,7 +3446,7 @@ def score_tiles(ass: Ass, gifts: list[dict], vt, x0: int, x1: int, y: int, forev
         if t1_ <= a or left < 0:
             continue
         txt = fmt_left(left) if left >= 60 else "konec"
-        ass.add(max(t0_, a), min(t1_, forever), "Text", rf"{{\an2\pos({cx[0]},{vy + 8})\b1\fs21\c{P_STRONG}}}{txt}", 3)
+        ass.add(max(t0_, a), min(t1_, forever), "Text", rf"{{\an2\pos({cx[0]},{vy + 8})\b1\fs21\c{'&HF0ECE8&' if dk_ else P_STRONG}}}{txt}", 3)
     wins = losses = 0                                    # duely
     marks: list[tuple[float, int, int]] = [(-1.0, 0, 0)]
     for d in ass.battle_results:
@@ -3468,7 +3482,14 @@ SCORE_PLATE = os.getenv("OVERLAY_SCORE_PLATE", "stribro").strip().lower()   # 11
 PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod středem)
     "stribro": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),   # 11. 12.: decentnější
     "zlato": ("#C29235", [(0.0, "#FFF6DA"), (0.40, "#F8E3A6"), (0.56, "#EDCD7C"), (1.0, "#FAEBC0")]),
+    # 15. 12. návrhy k oceli: linka = stříbro + zlato-modrá linka dole (jako rámeček D), elox = stříbro jemně
+    # zabarvené zleva zlatě → vpravo modře s okrajem v přechodu, displej = tmavý grafit se zlatou částkou
+    "linka": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),
+    "elox": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),
+    "displej": ("#7A828E", [(0.0, "#454B55"), (0.44, "#30343C"), (0.56, "#262A31"), (1.0, "#2E323A")]),
 }
+GOLD_BLUE = lambda k: _mix((222, 176, 60), (70, 120, 220), k * k * (3 - 2 * k))   # zlato → modrá (jako hlavičky)
+SCORE_TILES = os.getenv("OVERLAY_SCORE_TILES", "svetle").strip().lower()   # dlaždice bez osy: svetle / elox
 
 
 def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
@@ -3479,7 +3500,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     rec = (ass.stats.get("record") or {}) if ass.stats else {}
     record = int(rec.get("diamonds") or 0)
     y0 = py + 70 - HEAD_D
-    card = SCORE_STYLE == "card"
+    card = SCORE_STYLE in ("card", "tiles")             # 15. 12.: dlaždice taky na štítku
     x0, x1 = (px + 30, px + pw - 30) if card else (px + 24, px + pw - 24)
     bar_y, bar_h, bar_w = y0 + 58, 10, x1 - x0         # níž pod součtem – ikonky nad osou nesmí sahat k textu
     if card:
@@ -3524,7 +3545,13 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
         elif SCORE_PLATE in PLATE_STOPS:                 # 11. 12. (návrh): kovový štítek (stříbro / zlato)
             rim, stops = (TH.get("plate") if STYLED and SCORE_PLATE == "stribro" else None) or PLATE_STOPS[SCORE_PLATE]
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")
-            ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 16), _ass_col(_hex_rgb(rim)), layer=1)        # kovový okraj
+            if SCORE_PLATE == "elox":                    # okraj v přechodu zlato → modrá
+                for i in range(24):
+                    xa, xb = round(cxp + cw * i / 24), round(cxp + cw * (i + 1) / 24)
+                    ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 16), _ass_col(_mix(GOLD_BLUE((i + 0.5) / 24),
+                              (255, 255, 255), 0.25)), layer=1, extra=rf"\clip({xa},{cyp - 2},{xb},{cyp + ch + 2})")
+            else:
+                ass.shape(-1, forever, cxp, cyp, rrect(cw, ch, 16), _ass_col(_hex_rgb(rim)), layer=1)    # kovový okraj
             fx_, fy_, fw_, fh_ = cxp + 1.5, cyp + 1.5, cw - 3, ch - 4
             n_ = 26
             for i in range(n_):
@@ -3536,8 +3563,20 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
                 ya, yb = fy_ + fh_ * i / n_, fy_ + fh_ * (i + 1) / n_ + 1
                 ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 14.5), _ass_col(col), layer=1,
                           extra=rf"\clip({fx_:.0f},{ya:.2f},{fx_ + fw_:.0f},{yb:.2f})")
-            ass.shape(-1, forever, fx_ + 12, fy_ + 1, rect(fw_ - 24, 1.5), "&HFFFFFF&", "&H10&" if _L else "&HC0&",
-                      layer=1)   # lesk
+            if SCORE_PLATE == "elox":                    # jemné zabarvení plochy zleva zlatě → vpravo modře
+                for i in range(24):
+                    xa, xb = round(fx_ + fw_ * i / 24), round(fx_ + fw_ * (i + 1) / 24)   # bez překryvu (jinak švy)
+                    c_ = _mix((255, 214, 120), (130, 170, 245), (i + 0.5) / 24)
+                    ass.shape(-1, forever, fx_, fy_, rrect(fw_, fh_, 14.5), _ass_col(c_), "&HD0&", layer=1,
+                              extra=rf"\clip({xa},{fy_ - 1:.0f},{xb},{fy_ + fh_ + 1:.0f})")
+            if SCORE_PLATE == "linka":                   # zlato-modrá linka dole (jako rámeček videa D)
+                lx, lw = fx_ + 16, fw_ - 32
+                for i in range(40):
+                    xa, xb = lx + lw * i / 40, lx + lw * (i + 1) / 40
+                    ass.shape(-1, forever, xa, fy_ + fh_ - 7, rect(xb - xa + 0.6, 2.5),
+                              _ass_col(GOLD_BLUE((i + 0.5) / 40)), layer=1)
+            ass.shape(-1, forever, fx_ + 12, fy_ + 1, rect(fw_ - 24, 1.5), "&HFFFFFF&",
+                      "&H90&" if SCORE_PLATE == "displej" else ("&H10&" if _L else "&HC0&"), layer=1)   # lesk
         else:
             ass.shape(-1, forever, cxp + 2, cyp + 3, rrect(cw - 4, ch, 16), PANEL_SHADOW, "&HD8&", layer=1, extra=r"\blur4")   # 10. 12.: jemnější
             ass.shape(-1, forever, cxp, cyp + 2, rrect(cw, ch, 16), _th("card_edge", "&HEEE4DF&"), layer=1)   # hrana
@@ -3571,9 +3610,13 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
             kc_txt = "≈ " + kc(v).replace("≈", "").strip()
             kc_w = inter_w(kc_txt, 19)
             ax_ = x1 - kc_w - 8 - 20 - 6
-            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c{'&H906A6A&' if THEME == 'light' else P_MUTED}{SCORE_FN}}}Aktuálně vybráno", 2)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{'&H004C7A&' if SCORE_PLATE == 'zlato' else P_GOLD}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
-            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c{'&HA8938A&' if THEME == 'light' else P_MUTED}{SCORE_FN}}}{kc_txt}", 2)
+            dk_ = SCORE_PLATE == "displej" and not (GALERIE or WOOD or WEBLOOK or GLASS)
+            lab_c = "&HD2CCC6&" if dk_ else ('&H906A6A&' if THEME == 'light' else P_MUTED)
+            num_c = "&H30C8F6&" if dk_ else ('&H004C7A&' if SCORE_PLATE == 'zlato' else P_GOLD)
+            kc_c = "&HA8A29C&" if dk_ else ('&HA8938A&' if THEME == 'light' else P_MUTED)
+            ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 28})\b600\fs23\c{lab_c}{SCORE_FN}}}Aktuálně vybráno", 2)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({round(ax_)},{y0 + 26})\b1\fs32\c{num_c}}}{num(v)}", 2)   # číslo původním písmem (Jakub 9. 12.)
+            ass.add(s0, s1, "Text", rf"{{\an6\pos({x1},{y0 + 29})\b0\fs19\c{kc_c}{SCORE_FN}}}{kc_txt}", 2)
             coin_at.append((s0, s1, x1 - kc_w - 8 - 20, y0 + 27 - 10))
             continue
         ass.add(s0, s1, "Text", rf"{{\an4\pos({x0},{y0 + 22})\fs22\c{P_MUTED}}}Aktuálně vybráno", 2)
@@ -3588,13 +3631,17 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     a, b = max(0.0, -1.0), end_all                       # kreslí se po celou délku výstupu
     if SCORE_STYLE == "tiles":                           # bez osy: dlaždice
         ass.bar_rect = None
+        ass.tl = Pics((x0 - 26, y0 + 8, bar_w + 52, 40), "tl")
+        for s0_, s1_, cx_, cy_ in coin_at:               # zlatá mince za částkou
+            ass.tl.image(s0_, s1_, cx_, cy_, ("coin", 20), lambda: coin_img(20), 5)
         score_tiles(ass, gifts, vt, x0, x1, y0 + 46, forever, out0, span, a, b)
         return
     clean = SCORE_STYLE in ("clean", "card")
     if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
         bar_y, bar_h = bar_y - 2, 12
         ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    track = ({"stribro": "&HE6E0DB&", "zlato": "&HDCF4FF&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light" and DIM >= 0.999
+    track = ({"stribro": "&HE6E0DB&", "linka": "&HE6E0DB&", "elox": "&HE6E0DB&", "zlato": "&HDCF4FF&",
+              "displej": "&H40393A&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light" and DIM >= 0.999
              else P_TRACK) if card else P_TRACK
     ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), track, layer=2)
     if card and SCORE_PLATE in PLATE_STOPS:              # štítek: dráha mírně zapuštěná (stín nahoře)
