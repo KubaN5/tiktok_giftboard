@@ -6020,6 +6020,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
             build_duel_outro(ass, vt(b["finish"]), ass.geo.at(vt(b["finish"]) + 0.5)[0], big)
 
 
+SHORT_STYLE = os.getenv("OVERLAY_SHORT_STYLE", "sklo").strip().lower()   # 15. 12.: Shorts – sklo / kov / elox
+
+
 def build_short_caption(ass: Ass, title: str, end: float) -> None:
     """Klip na výšku: nahoře značka a popisek momentu, na konci odkaz na celý záznam – ve stylu úvodu a závěru
     hlavního videa (10. 12.): GALERIE HANBY písmem Anton, zlatá linka, popisek ve skleněné pilulce.
@@ -6031,6 +6034,20 @@ def build_short_caption(ass: Ass, title: str, end: float) -> None:
     top = SHORT_CAP_Y
 
     def glass(t0: float, x: float, y: float, w: float, h: float, r: float, extra: str = "") -> None:
+        if SHORT_STYLE == "kov":                         # 15. 12.: broušený hliník jako panely hlavního videa
+            metal_plate_ass(ass, t0, end + 1, x, y, w, h, r, 12, extra, seed=round(y))
+            return
+        if SHORT_STYLE == "elox":                        # zleva zlatá → vpravo modrá (jako pozadí a hlavičky)
+            ass.shape(t0, end + 1, x + 4, y + 10, rrect(w - 8, h, r), "&H000000&", "&H90&", layer=12, extra=r"\blur10" + extra)
+            n = 32
+            for i in range(n):
+                xa, xb = round(x + w * i / n), round(x + w * (i + 1) / n)
+                ass.shape(t0, end + 1, x, y, rrect(w, h, r), _ass_col(_mix(GOLD_BLUE((i + 0.5) / n), (255, 255, 255), 0.6)),
+                          layer=12, extra=rf"\clip({xa},{round(y) - 1},{xb},{round(y + h) + 1})" + extra)
+            ass.shape(t0, end + 1, x + r * 0.6, y + 1.5, rect(w - r * 1.2, 1.5), "&HFFFFFF&", "&H30&", layer=12, extra=extra)
+            ass.shape(t0, end + 1, x, y, rrect(w, h, r), "&HFFFFFF&", "&HFF&", layer=12,
+                      extra=r"\bord1.4\3c&H6E7E8E&\3a&H60&" + extra)
+            return
         ass.shape(t0, end + 1, x + 4, y + 10, rrect(w - 8, h, r), "&H000000&", "&H90&", layer=12, extra=r"\blur10" + extra)
         ass.shape(t0, end + 1, x, y, rrect(w, h, r), "&HFFFFFF&", "&H38&", layer=12, extra=extra)
         ass.shape(t0, end + 1, x, y, rrect(w, h, r), "&HFFFFFF&", "&HFF&", layer=12,
@@ -6039,11 +6056,19 @@ def build_short_caption(ass: Ass, title: str, end: float) -> None:
     ass.add(0, end + 1, "Text", rf"{{\an8\pos({cx},{top})\fn{ALERT_FONT}\fs62\fsp5\c&HFFFFFF&\bord0\shad3"
                                 rf"\4c&H000000&\4a&H60&}}GALERIE HANBY", 13)
     ly = top + 92
-    for side in (-1, 1):
-        an = 6 if side < 0 else 4
-        ass.add(0, end + 1, "Shape", rf"{{\an{an}\pos({cx + side * 14},{ly})\p1\bord0\shad0\c&H4AC8F2&}}"
-                                     rf"m 0 0 l 150 0 l 150 3 l 0 3", 13)
-    ass.add(0, end + 1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45}}m 0 0 l 8 0 l 8 8 l 0 8", 13)
+    if SHORT_STYLE in ("kov", "elox"):                   # 15. 12.: linka zleva zlatá → vpravo modrá
+        n = 30
+        for i in range(n):
+            xa = cx - 164 + 328 * i / n
+            ass.shape(0, end + 1, xa, ly - 1.5, rect(328 / n + 0.6, 3), _ass_col(GOLD_BLUE((i + 0.5) / n)), layer=13)
+        ass.add(0, end + 1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&HFFFFFF&\frz45}}"
+                                     "m 0 0 l 8 0 l 8 8 l 0 8", 13)
+    else:
+        for side in (-1, 1):
+            an = 6 if side < 0 else 4
+            ass.add(0, end + 1, "Shape", rf"{{\an{an}\pos({cx + side * 14},{ly})\p1\bord0\shad0\c&H4AC8F2&}}"
+                                         rf"m 0 0 l 150 0 l 150 3 l 0 3", 13)
+        ass.add(0, end + 1, "Shape", rf"{{\an5\pos({cx},{ly + 1})\p1\bord0\shad0\c&H4AC8F2&\frz45}}m 0 0 l 8 0 l 8 8 l 0 8", 13)
     t = clean(title, 44) if title else ""
     if t:
         fs = 48
