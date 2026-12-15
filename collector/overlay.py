@@ -2330,29 +2330,69 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
 
 
 
+FRAME_STYLE = os.getenv("OVERLAY_FRAME_STYLE", "kov").strip().lower()
+
+
 def build_video_frame(ass: Ass, end: float) -> None:
-    """15. 12. (Jakub): decentní 3D rámeček kolem okna vysílání – kovový lem (horní a levá strana světlejší, spodní
-    a pravá tmavší), tmavá linka u obrazu, stín na pozadí. Kreslí se jen vně obrazu, takže nic z videa nezakryje;
-    při duelu / co-hostu (výřez s okny) se rámeček přesune s obrazem (geo.spans)."""
+    """15. 12. (Jakub): decentní 3D rámeček kolem okna vysílání – horní a levá strana světlejší, spodní a pravá
+    tmavší, rohy zkosené, tmavá linka u obrazu, stín na pozadí. Kreslí se jen vně obrazu (nic z videa nezakryje);
+    při duelu / co-hostu (výřez s okny) se přesune s obrazem (geo.spans).
+    OVERLAY_FRAME_STYLE: kov (broušený hliník), zlatomodry (elox: vlevo zlatý jako dárci → vpravo modrý jako
+    komentáře), zlaty (leštěné zlato), linka (hliník + uvnitř zlato-modrá linka)."""
     b = 7                                                # šířka lemu
+    metal = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4) if METAL else (226, 229, 234)
+    GOLD_, BLUE_ = (236, 200, 112), (128, 166, 232)
+
+    def base_at(u: float) -> tuple:                      # barva lemu v místě u (0 = vlevo, 1 = vpravo)
+        if FRAME_STYLE == "zlatomodry":
+            k = min(1.0, max(0.0, (u - 0.15) / 0.7))
+            return _mix(GOLD_, BLUE_, k * k * (3 - 2 * k))
+        if FRAME_STYLE == "zlaty":
+            return (214, 172, 74)
+        return metal
+
+    def lt(c): return _mix(c, (255, 255, 255), 0.42)
+    def md(c): return _mix(lt(c), c, 0.5)
+    def dk(c): return _mix(c, (50, 44, 40) if FRAME_STYLE == "zlaty" else (60, 66, 78), 0.38)
+    def rt(c): return _mix(c, dk(c), 0.6)
+
     for s, e, (x, y, w, h) in ass.geo.spans(end):
         if e - s < 0.05:
             continue
         x0, y0, x1, y1 = x - b, y - b, x + w + b, y + h + b
+        W_ = x1 - x0
         ic = rf"\iclip({x},{y},{x + w},{y + h})"
-        ass.shape(s, e, x0 + 2, y0 + 10, rect(x1 - x0 - 4, y1 - y0), "&H000000&", "&H80&", layer=0,
+        ass.shape(s, e, x0 + 2, y0 + 10, rect(W_ - 4, y1 - y0), "&H000000&", "&H80&", layer=0,
                   extra=r"\blur18" + ic)                 # stín na pozadí
-        ass.shape(s, e, x0 - 1, y0 - 1, rect(x1 - x0 + 2, y1 - y0 + 2), "&H7E746E&", layer=0, extra=ic)   # obrys
-        base = (METAL_PANEL - 3, METAL_PANEL, METAL_PANEL + 4) if METAL else (226, 229, 234)
-        lt, md, dk = _mix(base, (255, 255, 255), 0.45), base, _mix(base, (60, 66, 78), 0.35)
-        ass.shape(s, e, x0, y0, rect(x1 - x0, b), _ass_col(lt), layer=0)                 # nahoře světlá
-        ass.shape(s, e, x0, y0, rect(b, y1 - y0), _ass_col(_mix(lt, md, 0.5)), layer=0)  # vlevo
-        ass.shape(s, e, x1 - b, y0, rect(b, y1 - y0), _ass_col(_mix(md, dk, 0.6)), layer=0)   # vpravo
-        ass.shape(s, e, x0, y1 - b, rect(x1 - x0, b), _ass_col(dk), layer=0)             # dole tmavší
-        for k in range(b):                               # rohy: šikmý přechod (zkosení)
-            ass.shape(s, e, x1 - b + k, y0 + k, rect(b - k, 1), _ass_col(lt), layer=0)
-            ass.shape(s, e, x0 + k, y1 - b + k, rect(b - k, 1), _ass_col(_mix(lt, md, 0.5)), layer=0)
-        ass.shape(s, e, x - 1, y - 1, rect(w + 2, h + 2), "&H2A2622&", "&H40&", layer=0, extra=ic)   # linka u obrazu
+        rim = "&H1E4F7A&" if FRAME_STYLE == "zlaty" else "&H7E746E&"
+        ass.shape(s, e, x0 - 1, y0 - 1, rect(W_ + 2, y1 - y0 + 2), rim, layer=0, extra=ic)   # obrys
+        n = 48 if FRAME_STYLE == "zlatomodry" else 1     # přechod po šířce: horní a spodní lišta po plátcích
+        for i in range(n):
+            xa, xb = x0 + round(W_ * i / n), x0 + round(W_ * (i + 1) / n)
+            c = base_at((i + 0.5) / n)
+            ass.shape(s, e, xa, y0, rect(xb - xa, b), _ass_col(lt(c)), layer=0)          # nahoře světlá
+            ass.shape(s, e, xa, y1 - b, rect(xb - xa, b), _ass_col(dk(c)), layer=0)     # dole tmavší
+        cl, cr = base_at(0.0), base_at(1.0)
+        ass.shape(s, e, x0, y0 + b, rect(b, y1 - y0 - 2 * b), _ass_col(md(cl)), layer=0)     # vlevo
+        ass.shape(s, e, x1 - b, y0 + b, rect(b, y1 - y0 - 2 * b), _ass_col(rt(cr)), layer=0)  # vpravo
+        for k in range(b):                               # rohy: zkosení (vpravo nahoře, vlevo dole)
+            ass.shape(s, e, x1 - b + k, y0 + k, rect(b - k, 1), _ass_col(lt(cr)), layer=0)
+            ass.shape(s, e, x1 - b, y0 + k + 1, rect(k + 1, 1), _ass_col(rt(cr)), layer=0)
+            ass.shape(s, e, x0 + k, y1 - b + k, rect(b - k, 1), _ass_col(md(cl)), layer=0)
+        if FRAME_STYLE == "zlaty":                       # leštěné zlato: světlá ryska uprostřed lemu
+            ass.shape(s, e, x0 + 2, y0 + 3, rect(W_ - 4, 1), "&HD8F4FF&", "&H40&", layer=0)
+        if FRAME_STYLE == "linka":                       # hliník + uvnitř zlato-modrá linka
+            m = 48
+            for i in range(m):
+                xa, xb = x - 3 + round((w + 6) * i / m), x - 3 + round((w + 6) * (i + 1) / m)
+                kk = min(1.0, max(0.0, ((i + 0.5) / m - 0.15) / 0.7))
+                c = _ass_col(_mix((222, 176, 60), (70, 120, 220), kk * kk * (3 - 2 * kk)))
+                ass.shape(s, e, xa, y - 3, rect(xb - xa, 2), c, layer=0)
+                ass.shape(s, e, xa, y + h + 1, rect(xb - xa, 2), c, layer=0)
+            ass.shape(s, e, x - 3, y - 3, rect(2, h + 6), "&H3CB0DE&", layer=0)
+            ass.shape(s, e, x + w + 1, y - 3, rect(2, h + 6), "&HDC7846&", layer=0)
+        else:
+            ass.shape(s, e, x - 1, y - 1, rect(w + 2, h + 2), "&H2A2622&", "&H40&", layer=0, extra=ic)   # linka u obrazu
 
 
 def build_watermark(ass: Ass, video_end: float) -> None:
