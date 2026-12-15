@@ -1694,6 +1694,33 @@ def metal_base(ass: "Ass"):
         m = Image.new("L", (w * S, h * S), 0)
         ImageDraw.Draw(m).rounded_rectangle((0, 0, w * S - 1, h * S - 1), 16 * S, fill=255)
         base.paste(plate, (x, y), m.resize((w, h), Image.LANCZOS))
+    sc = getattr(ass, "chrome", {}).get("score")
+    if sc:                                                # „Aktuálně vybráno“: kovová cedulka z broušené oceli
+        x, y, w, h = (round(v) for v in sc)
+        sh = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(sh).rounded_rectangle((x + 2, y + 5, x + w - 2, y + h + 3), 14, fill=110)
+        base = Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), base, sh.filter(ImageFilter.GaussianBlur(5)))
+        pl = brushed(w, h, 206, 13, 18).convert("RGBA")
+        vg = Image.linear_gradient("L").resize((w, h))   # leštěná: světlejší nahoře, tmavší dole
+        top = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+        top.putalpha(vg.point(lambda v: round(60 * max(0.0, 1 - v / 255 / 0.45))))
+        bot = Image.new("RGBA", (w, h), (40, 46, 56, 0))
+        bot.putalpha(vg.point(lambda v: round(55 * max(0.0, (v / 255 - 0.6) / 0.4))))
+        pl = Image.alpha_composite(Image.alpha_composite(pl, top), bot)
+        ov = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, outline=(96, 102, 112, 255), width=2 * S)   # obrys
+        d.rounded_rectangle((2 * S, 2 * S, w * S - 1 - 2 * S, h * S - 1 - 2 * S), 12 * S,
+                            outline=(255, 255, 255, 190), width=S)                                         # zkosení
+        for sx, sy in ((10, 10), (w - 10, 10), (10, h - 10), (w - 10, h - 10)):   # nýty v rozích
+            r = 3.2
+            d.ellipse(((sx - r) * S, (sy - r + 0.8) * S, (sx + r) * S, (sy + r + 0.8) * S), fill=(70, 76, 86, 200))
+            d.ellipse(((sx - r) * S, (sy - r) * S, (sx + r) * S, (sy + r) * S), fill=(214, 219, 226, 255))
+            d.ellipse(((sx - r * 0.5) * S, (sy - r * 0.6) * S, (sx + r * 0.2) * S, (sy - r * 0.05) * S), fill=(255, 255, 255, 230))
+        pl = Image.alpha_composite(pl, ov.resize((w, h), Image.LANCZOS))
+        m = Image.new("L", (w * S, h * S), 0)
+        ImageDraw.Draw(m).rounded_rectangle((0, 0, w * S - 1, h * S - 1), 14 * S, fill=255)
+        base.paste(pl, (x, y), m.resize((w, h), Image.LANCZOS))
     return base.convert("RGB")
 
 
@@ -3175,8 +3202,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        if GALERIE:                                      # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
-            ass.chrome["score"] = (cxp, cyp, cw, ch)
+        if GALERIE or METAL:                             # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
+            ass.chrome["score"] = (cxp, cyp, cw, ch)     # 15. 12.: ocel – kovová cedulka (metal_base)
         elif GLASS:                                      # sklo: světlejší průsvitná kartička se světlým okrajem
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&" if _L else _th("card", "&H221E1E&"),
                       "&H60&" if _L else "&H30&", layer=1)
