@@ -1768,7 +1768,9 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         gold = np.exp(-(((xx - W * 0.1) / (W * 0.36)) ** 2 + ((yy - H * 0.3) / (H * 0.85)) ** 2))[..., None]
         blue = np.exp(-(((xx - W * 0.9) / (W * 0.36)) ** 2 + ((yy - H * 0.7) / (H * 0.85)) ** 2))[..., None]
         k_ = float(os.getenv("OVERLAY_BACKDROP_SAT", "1") or 1)   # 15. 12.: sytost barev (1 = dosavadní)
-        rgb += (gold * np.array([24, 12, -20], np.float32) + blue * np.array([-16, -2, 22], np.float32)) * k_   # modrá vpravo
+        kg = float(os.getenv("OVERLAY_BACKDROP_SAT_GOLD", "") or k_)  # zvlášť zlatá (vlevo) a modrá (vpravo)
+        kb = float(os.getenv("OVERLAY_BACKDROP_SAT_BLUE", "") or k_)
+        rgb += gold * np.array([24, 12, -20], np.float32) * kg + blue * np.array([-16, -2, 22], np.float32) * kb   # modrá vpravo
     if BACKDROP == "vzor":                               # jemné šikmé proužky (jako rýhovaný plech / papír)
         st = ((xx + yy) % 14 < 1.6).astype(np.float32)
         rgb += (st * 7)[..., None]
