@@ -3472,9 +3472,9 @@ async def watch(streamer: str, store: Store, interval: int, rec_cfg: RecordConfi
                     if n > 0:
                         live_push(viewers=n)
                         # 15. 12. (Jakub): počet diváků i do záznamu (overlay: dlaždice „diváci“) – nejvýš 1× za
-                        # 20 s, a jen když se změnil
+                        # 10 s, a jen když se změnil
                         now = time.time()
-                        if n != viewers_rec["n"] and now - viewers_rec["t"] >= 20:
+                        if n != viewers_rec["n"] and now - viewers_rec["t"] >= 10:
                             viewers_rec.update(n=n, t=now)
                             rec_event({"type": "viewers", "n": n}, ev)
                 except Exception as ex:
