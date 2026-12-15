@@ -3327,7 +3327,8 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     ass.bar_rect = (x0, bar_y, bar_w, bar_h)
     if card:                                             # vystouplá kartička (stín, spodní hrana, bílá)
         cxp, cyp, cw, ch = px + 14, y0 + 4, pw - 28, SCORE_H - 12
-        if GALERIE or MATERIAL:                          # 14. 12.: zapuštěné okénko kreslí Pillow (galerie_base)
+        if GALERIE or WOOD or (METAL and os.getenv("OVERLAY_METAL_PLATE", "") == "kov"):   # 15. 12.: ocel má
+            # štítek jako dnešní ostrá výroba (Jakub), broušená cedulka jen s OVERLAY_METAL_PLATE=kov
             ass.chrome["score"] = (cxp, cyp, cw, ch)     # 15. 12.: ocel – kovová cedulka (metal_base)
         elif GLASS:                                      # sklo: světlejší průsvitná kartička se světlým okrajem
             ass.shape(-1, forever, cxp, cyp, rrect(cw, ch - 1, 16), "&HFFFFFF&" if _L else _th("card", "&H221E1E&"),
