@@ -1407,6 +1407,30 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if end - start >= 0.02 and end > 0:
             self.lines.append((start, f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},{style},,0,0,0,,{text}"))
 
+    def cut_lines(self, i0: int, i1: int, windows: list[tuple[float, float]]) -> None:
+        """15. 12.: titulky self.lines[i0:i1] se v časových oknech schovají (např. štítek Aktuálně vybráno
+        během přehledu ztlumených komentářů)."""
+        def secs_(v: str) -> float:
+            h, m, x = v.split(":")
+            return int(h) * 3600 + int(m) * 60 + float(x)
+        out = []
+        for st, ln in self.lines[i0:i1]:
+            head, a_, b_, rest = ln.split(",", 3)
+            spans = [(max(st, 0.0), secs_(b_))]
+            for ws, we in windows:
+                nxt = []
+                for s0, s1 in spans:
+                    if s1 <= ws or s0 >= we:
+                        nxt.append((s0, s1))
+                        continue
+                    if s0 < ws:
+                        nxt.append((s0, ws))
+                    if s1 > we:
+                        nxt.append((we, s1))
+                spans = nxt
+            out += [(s0, f"{head},{ass_time(s0)},{ass_time(s1)},{rest}") for s0, s1 in spans if s1 - s0 >= 0.02]
+        self.lines[i0:i1] = out
+
     def shape(self, start, end, x, y, drawing, color, alpha="&H00&", layer=1, extra=""):
         self.add(start, end, "Shape", rf"{{\an7\pos({round(x)},{round(y)})\p1\bord0\shad0\c{color}\1a{alpha}{extra}}}{drawing}",
                  layer)
@@ -2778,6 +2802,7 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
 
     if os.getenv("OVERLAY_RICH_COMMENTS", "1").strip().lower() not in ("0", "off", "no", "ne"):
         try:
+            ass.score_ext = header                       # 15. 12.: přehled ztlumených smí nahoru místo štítku
             build_comments_rich(ass, comments, vt, video_end, top, bottom, off, seg_start)
             return
         except Exception as ex:                          # chybí písmo / Pillow → původní titulky (bez emoji)
@@ -2951,6 +2976,7 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
     return im
 
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
+DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
 
 
@@ -2965,6 +2991,8 @@ def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
         ya, yb = y + h * i / n, y + h * (i + 1) / n + 1
         ass.shape(t0, t1, x, y, rrect(w, h + 20, 14), _ass_col(_mix(top, bot, i / (n - 1))), layer=3,
                   extra=rf"{fade}\clip({x:.0f},{ya:.1f},{x + w:.0f},{yb:.1f})")
+    if METAL:                                            # 15. 12. (Jakub): ocel – červený elox s broušením
+        metal_stripes(ass, t0, t1, x, y, w, h, 14, 3, fade, seed=11)
     ass.shape(t0, t1, x + 10, y + 1, rect(w - 20, 1), "&HFFFFFF&", "&H70&", layer=3, extra=fade)
     ass.shape(t0, t1, x, y + h, rect(w, 2), "&H2C2CA8&", layer=3, extra=fade)                   # tmavší hrana
     ass.add(t0, t1, "Text", rf"{{\an4\pos({px + 24},{py + 2 + HEAD_H // 2})\b1\fs{HEAD_FS}\c&HFFFFFF&\shad1\4c&H202080&\4a&H80&"
@@ -2978,7 +3006,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     from PIL import Image
     px, py, pw, ph = ass.geo.panel
     box_h = py + ph - 4 - top
-    ass.cm = Pics((px, top, pw, box_h), "cm")
+    ext = max(0, getattr(ass, "score_ext", 0) - 4) if DEL_HIDE_SCORE and getattr(ass, "score_lines", None) else 0
+    ass.cm = Pics((px, top - ext, pw, box_h + ext), "cm")   # ext: místo štítku (jen pro přehled ztlumených)
     fs_n, fs_t, av, pad, gap = 23, 28, 48, 8, 10
     if GALERIE:                                          # 14. 12.: bubliny potřebují víc vzduchu, mezery menší
         pad, gap = 13, 6
@@ -3236,7 +3265,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     f_head = rich_font(26, True)
     red_head = DEL_HEAD == "header" and STYLED   # 10. 12.: místo pruhu se zčervená hlavička panelu
     head_h = 0 if red_head else 52
-    room = box_h - head_h - gap
+    room = box_h - head_h - gap + ext
     last_of: dict[str, int] = {}
     dels = []
     for j, c in enumerate(comments):
@@ -3297,6 +3326,10 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             pending = [q for q in pending if q not in fit]
     if windows:
         ass.cm.cut([(w0, w1) for w0, w1, _ in windows])
+        if ext:                                          # 15. 12. (Jakub): štítek Aktuálně vybráno na tu chvíli zmizí
+            ass.cut_lines(*ass.score_lines, [(w0, w1) for w0, w1, _ in windows])
+            if ass.tl is not None:
+                ass.tl.cut([(w0, w1) for w0, w1, _ in windows])
         from PIL import ImageDraw
 
         def head_img(n: int):
@@ -3318,11 +3351,11 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                 a0 = w0 + dt
                 a1 = w0 + fade[k + 1][0] if k + 1 < len(fade) else w1
                 if not red_head:
-                    ass.cm.image(a0, a1, px, top, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
+                    ass.cm.image(a0, a1, px, top - ext, ("delh", len(fit), al), lambda n=len(fit), al=al: _faded(head_img(n), al))
                 yy = head_h + gap
                 for jj in fit:
                     r = rw(jj)
-                    ass.cm.image(a0, a1, px, top + yy, ("cmd" if jj in merged else "cm", jj, al, True),
+                    ass.cm.image(a0, a1, px, top - ext + yy, ("cmd" if jj in merged else "cm", jj, al, True),
                                  lambda r=r, al=al: _faded(render_cached(r, True), al))
                     yy += r["h"] + gap
         print(f"Ztlumeno / smazáno: {len(dels)} komentářů (od ztlumených jen poslední), přepnutí panelu {len(windows)}× "
@@ -6068,7 +6101,9 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         build_board(ass, gifts, lambda t: vt(t) + GIFT_LAG, panel_end, alltime)
     build_battles(ass, lag_battles(parse_battles(events), BATTLE_LAG), our_side(events, streamer), vt, video_end)
     if not geo.short:
+        n0 = len(ass.lines)
         build_scoreboard(ass, gifts, vt, video_end)
+        ass.score_lines = (n0, len(ass.lines))          # 15. 12.: schová se během přehledu ztlumených
         if ass.xmas:
             build_xmas_decor(ass, panel_end - t0 + delay - offset + 60)
         n_del = mark_deleted(events)
