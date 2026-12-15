@@ -3308,15 +3308,22 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
     for td, j in dels:
         pending.append(j)
         while True:
-            used, fit = 0, []
-            for jj in sorted(pending, key=lambda q: comments[q]["t"]):
-                if used + rw(jj)["h"] + gap > room:
-                    break
-                used += rw(jj)["h"] + gap
-                fit.append(jj)
-            full = len(fit) < len(pending) or used + 60 > room       # obrazovka plná (další by se nevešel)
+            def fill(cap):
+                used_, fit_ = 0, []
+                for jj in sorted(pending, key=lambda q: comments[q]["t"]):
+                    if used_ + rw(jj)["h"] + gap > cap:
+                        break
+                    used_ += rw(jj)["h"] + gap
+                    fit_.append(jj)
+                return used_, fit_
+            # 15. 12.: kdy se přehled ukáže, rozhoduje původní výška (bez místa štítku) – časy zůstanou stejné;
+            # místo štítku se jen využije pro další čekající smazané komentáře
+            used, fit = fill(room - ext)
+            full = len(fit) < len(pending) or used + 60 > room - ext  # obrazovka plná (další by se nevešel)
             if not (full and fit):
                 break
+            if ext:
+                used, fit = fill(room)
             t0 = max(td, last + DEL_GAP)
             w0, w1 = vt(t0) + 0.6, vt(t0) + 0.6 + DEL_SHOW
             if w1 > vt(video_end) or any(a_ < t0 + 0.6 + DEL_SHOW and t0 < b_ for a_, b_ in off):

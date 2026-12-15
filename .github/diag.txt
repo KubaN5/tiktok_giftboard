@@ -1,7 +1,3 @@
 # Diagnostika (workflow „Diagnostika – přehled ztlumených komentářů“): uloha = datum vysílání
-uloha: 2026-12-09
-1 Sklo grafit: OVERLAY_THEME=grafit OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
-2 Svetly s tmavym rezimem systemu: OVERLAY_THEME=light OVERLAY_POST=systemdark
-3 Galerie grafit: OVERLAY_THEME=galerie OVERLAY_GAL_TONE=grafit
-4 Sklo sede tmavsi: OVERLAY_THEME=seda-tmavsi OVERLAY_GLASS=barvy OVERLAY_GLASS_A=&H48&
-0 Ostra vyroba dnes: OVERLAY_THEME=light
+uloha: 2026-12-06_11-15_cely
+Ocel dlazdice: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_FRAME_STYLE=stin
