@@ -1,0 +1,2 @@
+# Průzkum vysílání (workflow „Průzkum vysílání“): uloha = část názvu úlohy v _fronta/hotovo, prázdné = všechny
+uloha:

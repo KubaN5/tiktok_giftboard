@@ -9,4 +9,5 @@ delka: 90
 # OVERLAY_THEME=web = jako web galeriehanby v tmavém režimu (štítek Aktuálně vybráno: OVERLAY_WEB_PLATE)
 usek: duel
 # OVERLAY_METAL=1 ocel, OVERLAY_METAL_FLATBG=1 hladké pozadí, OVERLAY_BACKDROP=zlatomodra pozadí v barvách hlaviček
-Ocel zlato-modra: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra
+# OVERLAY_VIDEO_FRAME=1 rámeček kolem videa (OVERLAY_FRAME_STYLE kov / zlatomodry / zlaty / linka), OVERLAY_VIDEO_INSET=1 video na výšku panelů
+Ocel zlato-modra: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=zlatomodra OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=linka

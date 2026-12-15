@@ -2330,7 +2330,7 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
 
 
 
-FRAME_STYLE = os.getenv("OVERLAY_FRAME_STYLE", "kov").strip().lower()
+FRAME_STYLE = os.getenv("OVERLAY_FRAME_STYLE", "linka").strip().lower()
 
 
 def build_video_frame(ass: Ass, end: float) -> None:
