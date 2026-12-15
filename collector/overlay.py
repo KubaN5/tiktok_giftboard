@@ -3542,6 +3542,9 @@ PLATE_STOPS = {   # okraj, přechod plochy odshora (mírný „horizont“ pod s
     # zabarvené zleva zlatě → vpravo modře s okrajem v přechodu, displej = tmavý grafit se zlatou částkou
     "linka": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),
     "elox": ("#CDD3DC", [(0.0, "#FFFFFF"), (0.42, "#F6F7F9"), (0.58, "#EBEEF2"), (1.0, "#F8F9FB")]),
+    # 15. 12. (Jakub, podle starší verze): šedá ocel – nahoře světlá, dolů tmavší šedá (jako panel, ne bílá)
+    "ocel": ("#8E96A2", [(0.0, "#E4E7EC"), (0.40, "#D2D6DC"), (0.58, "#BEC3CA"), (1.0, "#B4B9C0")]),
+    "ocel-svetla": ("#A2AAB6", [(0.0, "#EEF0F3"), (0.42, "#E0E3E8"), (0.58, "#D2D6DC"), (1.0, "#CACED5")]),
     "displej": ("#7A828E", [(0.0, "#454B55"), (0.44, "#30343C"), (0.56, "#262A31"), (1.0, "#2E323A")]),
 }
 GOLD_BLUE = lambda k: _mix((222, 176, 60), (70, 120, 220), k * k * (3 - 2 * k))   # zlato → modrá (jako hlavičky)
@@ -3696,7 +3699,7 @@ def build_scoreboard(ass: Ass, gifts: list[dict], vt, video_end: float) -> None:
     if SCORE_STYLE == "clean":                           # uklizená osa: silnější pruh
         bar_y, bar_h = bar_y - 2, 12
         ass.bar_rect = (x0, bar_y, bar_w, bar_h)
-    track = ({"stribro": "&HE6E0DB&", "linka": "&HE6E0DB&", "elox": "&HE6E0DB&", "zlato": "&HDCF4FF&",
+    track = ({"stribro": "&HE6E0DB&", "linka": "&HE6E0DB&", "ocel": "&HD8D2CE&", "ocel-svetla": "&HE2DCD8&", "elox": "&HE6E0DB&", "zlato": "&HDCF4FF&",
               "displej": "&H40393A&"}.get(SCORE_PLATE, "&HF2EAE7&") if THEME == "light" and DIM >= 0.999
              else P_TRACK) if card else P_TRACK
     ass.shape(-1, forever, x0, bar_y, rrect(bar_w, bar_h, bar_h / 2), track, layer=2)
