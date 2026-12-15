@@ -1285,6 +1285,10 @@ def even(x: float) -> int:
     return max(2, int(round(x / 2)) * 2)
 
 
+VIDEO_FRAME = os.getenv("OVERLAY_VIDEO_FRAME", "").strip().lower() in ("1", "ano", "on")   # 15. 12.: rámeček videa
+VIDEO_INSET = os.getenv("OVERLAY_VIDEO_INSET", "").strip().lower() in ("1", "ano", "on")   # video na výšku panelů
+
+
 class Geo:
     """Rozvržení výstupního snímku: vlevo žebříček dárců, uprostřed sloupec s videem, vpravo komentáře.
     Video (w×h = sjednocený rozměr zdroje) se zmenší na celou výšku snímku. Během co-hostu / duelu (černé pruhy
@@ -1306,11 +1310,14 @@ class Geo:
         self.crops: list[tuple[float, float, tuple, tuple]] = []   # (od, do [s výstupu], výřez ve w×h, kam na snímku)
 
     def fit(self, box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-        """Kam na snímek patří obraz / výřez: co největší ve sloupci videa, na střed."""
+        """Kam na snímek patří obraz / výřez: co největší ve sloupci videa, na střed.
+        15. 12.: OVERLAY_VIDEO_INSET=1 – obraz jen na výšku postranních panelů (stejný horní a dolní okraj)."""
         col_w = self.col[1] - self.col[0]
-        k = min(col_w / box[2], self.ch / box[3])
+        top = (MARGIN + (7 if VIDEO_FRAME else 0)) if (VIDEO_INSET and not self.short) else 0   # rámeček = okraj panelů
+        avail_h = self.ch - 2 * top
+        k = min(col_w / box[2], avail_h / box[3])
         dw, dh = even(box[2] * k), even(box[3] * k)
-        return self.col[0] + (col_w - dw) // 2, (self.ch - dh) // 2, dw, dh
+        return self.col[0] + (col_w - dw) // 2, top + (avail_h - dh) // 2, dw, dh
 
     place = fit
 
@@ -2321,7 +2328,6 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
             board_rows(ass, start, end, best, sec_y + 58, TOP3_ROW_H, who_now, titles=True)
 
 
-VIDEO_FRAME = os.getenv("OVERLAY_VIDEO_FRAME", "").strip().lower() in ("1", "ano", "on")
 
 
 def build_video_frame(ass: Ass, end: float) -> None:
