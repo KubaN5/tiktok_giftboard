@@ -5120,16 +5120,21 @@ def normalize_vf(w: int, h: int) -> str:
 def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length: float,
                  lead: float = 0.0) -> list[tuple]:
     """Úseky, kdy má obraz nahoře a dole černé pruhy (co-host / duel – TikTok posílá vždy 9:16 a okna jsou
-    uprostřed). Projde jen klíčové snímky (rychlé i u dvouhodinového videa) přes cropdetect.
+    uprostřed). Projde každý snímek (5 vzorků/s) přes cropdetect.
     Vrací [(od, do, (x, y, šířka, výška))] v sekundách výstupu a v souřadnicích obrazu w×h."""
-    cmd = [ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey", "-reinit_filter", "0"]
+    # 15. 12.: dřív jen klíčové snímky (-skip_frame nokey) – jejich časová osa se ale od skutečné lišila (9. 12. díl 3
+    # o +6,9 s: výřez duelu naskočil i skončil o 7 s později, po odpojení soupeřky byl obraz pár sekund přiblížený).
+    # Teď se dekóduje každý snímek se stejným přepočtem času jako render, do cropdetect jde 5 snímků/s
+    # (dvouhodinové video ~2–3 min navíc na runneru).
+    cmd = [ffmpeg, "-hide_banner", "-nostats", "-loglevel", "info", "-reinit_filter", "0"]
     if offset:
         cmd += ["-ss", f"{offset:.3f}"]
     cmd += ["-i", str(video)]
     if length:
         cmd += ["-t", f"{length:.3f}"]
     # klíčové snímky bývají po 2–4 s → skok do 30 s je skutečná mezera, ne rozbitá časová značka
-    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(lead=lead)},cropdetect=limit=24:round=2:reset=1:skip=0", "-f", "null", "-"]
+    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(lead=lead)},fps=5,cropdetect=limit=24:round=2:reset=1:skip=0",
+            "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=1800)
     except (subprocess.TimeoutExpired, OSError) as ex:
