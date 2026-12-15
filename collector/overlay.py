@@ -1759,12 +1759,21 @@ def backdrop_img(geo: "Geo", lum: int = 160):
             cx, cy = x + w / 2, y + h / 2
             L += 20 * np.exp(-(((xx - cx) / (w * 0.95)) ** 2 + ((yy - cy) / (h * 0.75)) ** 2))
     L -= 26 * np.clip(((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2.2 - 0.18, 0, 1)   # rohy do tmava
+    if BACKDROP == "reflektor":                          # 15. 12. návrh: světlo za videem, okraje tmavší (oko jde na stream)
+        cx_ = (geo.col[0] + geo.col[1]) / 2 if geo.col else W / 2
+        L += 34 * np.exp(-(((xx - cx_) / (W * 0.2)) ** 2 + ((yy - H * 0.45) / (H * 0.75)) ** 2))
+        L -= 22 * np.clip(((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2.4 - 0.1, 0, 1)
     rgb = np.stack([L - 4, L, L + 6], -1)                # chladná šedá jako dnešní světlý vzhled
+    if BACKDROP == "bridlice":                           # 15. 12. návrh: tmavší modrošedá břidlice, panely vystoupí
+        rgb = np.stack([L - 12, L - 3, L + 12], -1)
+        gold = np.exp(-(((xx - W * 0.12) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
+        blue = np.exp(-(((xx - W * 0.88) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
+        rgb += gold * np.array([22, 12, -12], np.float32) + blue * np.array([-8, 2, 20], np.float32)
     if BACKDROP == "barvy":                              # mlhavý nádech barev webu: růžová vlevo nahoře, tyrkysová vpravo dole
         pink = np.exp(-(((xx - W * 0.12) / (W * 0.33)) ** 2 + ((yy - H * 0.15) / (H * 0.6)) ** 2))[..., None]
         cyan = np.exp(-(((xx - W * 0.9) / (W * 0.33)) ** 2 + ((yy - H * 0.88) / (H * 0.6)) ** 2))[..., None]
         rgb += pink * np.array([22, -8, -2], np.float32) + cyan * np.array([-12, 10, 12], np.float32)
-    if BACKDROP == "zlatomodra":                         # 15. 12.: barvy hlaviček – zlatá od panelu dárců (vlevo),
+    if BACKDROP in ("zlatomodra", "reflektor"):          # 15. 12.: barvy hlaviček – zlatá od panelu dárců (vlevo),
         gold = np.exp(-(((xx - W * 0.1) / (W * 0.36)) ** 2 + ((yy - H * 0.3) / (H * 0.85)) ** 2))[..., None]
         blue = np.exp(-(((xx - W * 0.9) / (W * 0.36)) ** 2 + ((yy - H * 0.7) / (H * 0.85)) ** 2))[..., None]
         k_ = float(os.getenv("OVERLAY_BACKDROP_SAT", "1") or 1)   # 15. 12.: sytost barev (1 = dosavadní)
