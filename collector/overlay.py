@@ -2582,7 +2582,7 @@ def sys_strings(e: dict) -> list[str]:
 
 def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = None) -> list[dict]:
     """Události TikToku, které se v panelu komentářů ukážou jako zvýrazněný řádek: efekt/filtr, pauza,
-    připnutý komentář, Galerie darů, příchod top dárce. Opakování stejné události do 2 min se vynechá."""
+    připnutý komentář, příchod top dárce (Galerie darů od 15. 12. vypnutá). Opakování stejné události do 2 min se vynechá."""
     out: list[dict] = []
     seen: dict[str, float] = {}
     host = "Adéla"                                       # 10. 12.: Jakub chce „Adéla“, ne „Adél“
@@ -2652,7 +2652,8 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
             if text and "unpin" not in str(d.get("action") or "").lower():
                 short = text if len(text) <= 60 else text[:59].rstrip() + "…"
                 add(t, "📌", f"{host} připnula komentář{(' od ' + who) if who else ''}: „{short}“", "pin:" + text)
-        elif m == "WebcastGiftGalleryMessage":
+        elif m == "WebcastGiftGalleryMessage" and os.getenv("OVERLAY_GALLERY_NOTE", "0").strip().lower() in ("1", "ano", "on"):
+            # 15. 12. (Jakub): „rozsvítil(a) dar v Galerii darů“ v chatu vypnuto – divákům nic neříká (OVERLAY_GALLERY_NOTE=1 zapne)
             ti = next((i for i, x in enumerate(strs) if "Gift Gallery" in x or "{0:user}" in x), -1)
             names = [x for x in strs[ti + 1:] if not x.startswith(("#", "http", "ttlive", "pm_", "Webcast"))
                      and "{" not in x and len(x) <= 40 and not re.fullmatch(r"[\W\d_]*", x)]
