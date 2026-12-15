@@ -226,7 +226,10 @@ WOOD = THEME == "light" and os.getenv("OVERLAY_WOOD", "").strip().lower() in ("1
 # 15. 12. (Jakub: „z ocelového ještě sklo“): OVERLAY_SKLO=1 – stejné rozložení a pozadí (OVERLAY_BACKDROP), panely
 # a hlavičky jako matné sklo: rozmazané pozadí pod nimi + bílý / zlatý / modrý závoj, lesklé hrany a odlesk
 SKLOMAT = THEME == "light" and os.getenv("OVERLAY_SKLO", "").strip().lower() in ("1", "ano", "on")
-if METAL:                                                 # 15. 12.: kartičky v komentářích z eloxovaného hliníku
+# 15. 12. (Jakub): zlaté a fialové kartičky v komentářích zpátky hladké a v původních barvách; elox s broušením
+# jen s OVERLAY_METAL_CARDS=1
+METAL_CARDS = METAL and os.getenv("OVERLAY_METAL_CARDS", "").strip().lower() in ("1", "ano", "on")
+if METAL_CARDS:                                           # 15. 12.: kartičky v komentářích z eloxovaného hliníku
     TH = dict(TH)
     TH["gcard"] = ((255, 236, 182), (240, 212, 140), (184, 146, 66), (104, 66, 0), (128, 90, 14))     # zlatý elox
     TH["ecard"] = ((232, 224, 252), (212, 200, 246), (150, 132, 204), (84, 48, 156))                  # fialový elox
@@ -3082,7 +3085,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             ImageDraw.Draw(big).rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S,
                                                   fill=e_edge + (255,))   # spodní hrana
             face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, e_top, e_bot)
-            if METAL:
+            if METAL_CARDS:
                 face = brushify(face, 8, 5)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
@@ -3114,7 +3117,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             dr = ImageDraw.Draw(big)
             dr.rounded_rectangle((x0_ * S, y0_ * S, x1_ * S, y1_ * S), radius=15 * S, fill=g_edge + (255,))  # hrana
             face = _vgrad((x1_ - x0_) * S, (y1_ - y0_ - 2) * S, g_top, g_bot)
-            if METAL:
+            if METAL_CARDS:
                 face = brushify(face, 9, 3)
             m = Image.new("L", face.size, 0)
             ImageDraw.Draw(m).rounded_rectangle((0, 0, face.width - 1, face.height - 1), radius=15 * S, fill=255)
