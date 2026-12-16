@@ -1359,6 +1359,7 @@ class Ass:
         self.duel_photos: dict = {}                      # adresa → profilovka soupeřky (úvod duelu)
         self.xmas = False                                # 9. 12.: vánoční vzhled (xmas.py, 21.–26. 12.)
         self.xm_l: Pics | None = None                    # vánoční výzdoba vlevo / vpravo (věnce, vločky, čepice sněhu)
+        self.xm_v: Pics | None = None                    # 16. 12.: sněhová čepice na horní hraně okna vysílání
         self.xm_c: Pics | None = None                    # 16. 12.: vánoční věnec přes horní okraj videa (jednoduché vysílání)
         self.xm_r: Pics | None = None
         self.bar_rect: tuple | None = None               # časová osa vysílání v panelu komentářů (lízátko)
@@ -3019,6 +3020,7 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
 
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
 XMAS_CHAIN = os.getenv("OVERLAY_XMAS_CHAIN", "1").strip().lower() not in ("0", "off", "no")   # 16. 12.: věnec mezi panely
+XMAS_VIDEO_SNOW = os.getenv("OVERLAY_XMAS_VIDEO_SNOW", "1").strip().lower() not in ("0", "off", "no")
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
@@ -4422,6 +4424,19 @@ def build_xmas_decor(ass: Ass, until: float) -> None:
     try:
         ass.xm_l = Pics((0, 0, col0, geo.ch), "xml")
         ass.xm_r = Pics((col1, 0, geo.cw - col1, geo.ch), "xmr")
+        if XMAS_VIDEO_SNOW:                              # 16. 12. (Jakub): sníh i na horní hraně okna vysílání
+            ass.xm_v = Pics((col0, 0, col1 - col0, geo.ch), "xmv")
+            caps: dict = {}
+
+            def cap_img(w_: int):
+                if w_ not in caps:
+                    c = xmas.Canvas(w_ + 12, 40, seed=w_)
+                    c.snow_cap(0, w_ + 12, 16, 11)
+                    caps[w_] = c.image(shadow=0.25)
+                return caps[w_]
+            for s_, e_, (vx, vy, vw, vh) in geo.spans(until):
+                if e_ - s_ > 0.05:
+                    ass.xm_v.image(max(s_, -1.0), e_, vx - 6, max(0, vy - 14), ("xsn", vw), lambda w_=vw: cap_img(w_))
         if XMAS_CHAIN and geo.board and geo.panel:      # 16. 12. (Jakub): u jednoduchého vysílání věnec přes obraz
             hh = round(geo.board[1] + 10 + XMAS_CHAIN_SAG + 14 * 4)
             ass.xm_c = Pics((col0, 0, col1 - col0, hh), "xmc")
@@ -4578,7 +4593,7 @@ def build_intro_card(ass: Ass) -> None:
                                          rf"{y - rnd.uniform(90, 170) * k:.0f})\p1\bord0\shad0\c&H7AE0FF&\1a{a_}"
                                          rf"\blur{r_ * 0.6:.1f}\fad(250,500)}}{rrect(2 * r_, 2 * r_, r_)}", 13)
     if ass.xmas:                                         # vánočně: nápis nad kartou, výzdoba panelů až po úvodu
-        for xm in (ass.xm_l, ass.xm_r, ass.xm_c):
+        for xm in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c):
             if xm:
                 xm.cut([(-10.0, s1 - 0.25)])
         ass.add(s0 + 0.2, s1, "Shadowed", rf"{{\an5\pos({cx},{y0 - round(34 * k)})\fn{ALERT_FONT}\fs{round(40 * k)}\fsp3"
@@ -4595,7 +4610,7 @@ def build_intro_glass(ass: Ass) -> None:
     s0, s1 = 0.3, 0.3 + INTRO_LEN
     NAVY = "&H4A2A1B&"
     ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw_, ch_, 0, s0, s1 + 0.3, True)]
-    for layer in (ass.xm_l, ass.xm_r, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
+    for layer in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(-10.0, s1 - 0.2)])
     main_lines, ass.lines = ass.lines, []
@@ -4702,7 +4717,7 @@ def build_intro(ass: Ass, stamp: datetime | None) -> None:
     if site:                                             # odkaz na web hned v úvodu
         ass.add(s0 + 0.3, s1, "Shadowed", rf"{{\an5\pos({cx},{cy + round(124 * u)})\b1\fs{round(30*u)}\c{GOLD}\fad(500,500)}}{site}", 13)
     if ass.xmas:                                         # 9. 12.: věnce podél pruhu a „Veselé Vánoce“
-        for xm in (ass.xm_l, ass.xm_r, ass.xm_c):                  # výzdoba panelů by ležela přes pruh → naskočí až po úvodu
+        for xm in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c):                  # výzdoba panelů by ležela přes pruh → naskočí až po úvodu
             if xm:
                 xm.cut([(-10.0, s1 - 0.25)])
         ass.add(s0 + 0.2, s1, "Shadowed", rf"{{\an5\pos({cx},{cy - round(108 * u)})\fn{ALERT_FONT}\fs{round(34*u)}\fsp3"
@@ -4729,7 +4744,7 @@ def build_outro_glass(ass: Ass, start: float, end: float) -> None:
     cx = cw // 2
     NAVY, GREYT = "&H4A2A1B&", "&H7A6A5E&"
     ass.geo.blurs = getattr(ass.geo, "blurs", []) + [(0, 0, cw, ch, 0, start, None, True)]   # přes panely, do konce
-    for layer in (ass.xm_l, ass.xm_r, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
+    for layer in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb):   # obrázky by ležely přes rozmazání
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start + 0.15, start + 10 ** 6)])
     main_lines, ass.lines = ass.lines, []                # karta do zvláštních titulků (outro.ass) nad rozmazáním
@@ -4847,7 +4862,7 @@ def build_outro(ass: Ass, start: float, stamp: datetime | None) -> None:
     # 2. 12.: obrázkové vrstvy (komentáře, ikonky na ose, profilovky, nálepky) se skládají přes titulky → bez
     # vyříznutí prosvítaly přes závěrečnou kartu; od začátku karty pryč
     # 3. 12.: až po náběhu karty (\fad 500 ms) – dřív zmizely komentáře a profilovky hned na začátku prolínání
-    for layer in (ass.xm_l, ass.xm_r, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
+    for layer in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c, ass.pics, ass.tl, ass.cm, ass.gb, ass.fx):
         if layer is not None and hasattr(layer, "cut"):
             layer.cut([(start + 0.5, start + 10 ** 6)])
     if OUTRO_STYLE == "sklo":
@@ -6760,7 +6775,7 @@ def main() -> None:
         cmd += ["-reinit_filter", "0", "-i", str(video)]
         layers: list[dict] = []
         idx = 1
-        for xm in (ass.xm_l, ass.xm_r, ass.xm_c):                  # 9. 12.: vánoční výzdoba (pod profilovkami a ikonkami)
+        for xm in (ass.xm_l, ass.xm_r, ass.xm_v, ass.xm_c):                  # 9. 12.: vánoční výzdoba (pod profilovkami a ikonkami)
             if xm and xm.items:
                 lst = xm.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
                 if lst:
