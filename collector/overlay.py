@@ -1769,6 +1769,16 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
         blue = np.exp(-(((xx - W * 0.88) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
         rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32)
+    if BACKDROP in ("bridlice-3", "bridlice-4"):         # 16. 12. (Jakub: levá strana u C hezčí než u C2): základ C,
+        rgb = np.stack([L - 12, L - 3, L + 12], -1)      # vpravo méně modré, ať nepřevažuje
+        gold = np.exp(-(((xx - W * 0.12) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
+        blue = np.exp(-(((xx - W * 0.88) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
+        if BACKDROP == "bridlice-3":                     # C3: modrá vpravo poloviční, zlatá stejná jako u C
+            rgb += gold * np.array([22, 12, -12], np.float32) + blue * np.array([-4, 1, 10], np.float32)
+        else:                                            # C4: střed neutrálnější (modrý nádech jen po krajích)
+            mid = np.exp(-(((xx - W * 0.5) / (W * 0.24)) ** 2))[..., None]
+            rgb += mid * np.array([8, 2, -8], np.float32)
+            rgb += gold * np.array([22, 12, -12], np.float32) + blue * np.array([-8, 2, 20], np.float32)
     if BACKDROP == "bridlice":                           # 15. 12. návrh: tmavší modrošedá břidlice, panely vystoupí
         rgb = np.stack([L - 12, L - 3, L + 12], -1)
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
