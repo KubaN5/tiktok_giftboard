@@ -29,7 +29,7 @@ rc("copyto", f"{remote}/{job['events']}", str(tmp / "ev.jsonl"))
 rc("copyto", f"{remote}/YouTube/{stem}_overlay.sync.json", str(tmp / "sync.json"))
 rc("copyto", f"{remote}/YouTube/{stem}_overlay.mp4", str(tmp / "final.mp4"))
 sync = json.loads((tmp / "sync.json").read_text())
-segs = sync if isinstance(sync, list) else next(iter(sync.values()))
+segs = sync["segments"] if isinstance(sync, dict) else sync
 print("úseky:", segs)
 gifts = []
 for line in (tmp / "ev.jsonl").open(encoding="utf-8"):

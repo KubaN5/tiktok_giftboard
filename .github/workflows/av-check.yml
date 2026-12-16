@@ -52,7 +52,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/av"
           if [ "$EVENT" = "push" ]; then
-            FILES=$(grep -v '^#' .github/av-check.txt | grep -v '^\(najdi\|obrazky\|udalosti\):' | tr '\n' ' ')
+            FILES=$(grep -v '^#' .github/av-check.txt | grep -v '^\(najdi\|obrazky\|udalosti\|dary\):' | tr '\n' ' ')
             EVENTS=$(grep '^udalosti:' .github/av-check.txt | head -1 | cut -d: -f2- | xargs || true)
             for pat in $(grep '^najdi:' .github/av-check.txt | cut -d: -f2-); do
               echo "=== soubory s „$pat“:"; rclone lsf -R --max-depth 3 --include "*$pat*" "$DRIVE_REMOTE" | head -50
