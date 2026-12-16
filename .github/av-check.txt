@@ -1,3 +1,2 @@
-# Kontrola zvuku (workflow „Kontrola zvuku“) – spustí se pushnutím změny do overlay-galerie.
-# Řádky = videa na Drivu; „najdi:“, „obrazky:“, „dary: úloha“, „duely: soubor událostí“ (výpis zpráv o duelech).
-duely: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-16_15-59.events.jsonl
+# Kontrola zvuku – „render: video|události“ = zkušební render s výpisem (diagnostika přepočtu času podle kamery).
+render: _prace/2026-12-16_15-59/2026-12-16_15-59_dil6.mp4|a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-16_15-59.events.jsonl
