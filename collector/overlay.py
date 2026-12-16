@@ -3024,6 +3024,7 @@ XMAS_VIDEO_SNOW = os.getenv("OVERLAY_XMAS_VIDEO_SNOW", "1").strip().lower() not 
 XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "12"))   # o kolik px níž pruh duelu pod sněhem
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
+XMAS_SNOWMAN = float(os.getenv("OVERLAY_XMAS_ELF_SNOWMAN", "900") or 0)   # 16. 12.: sněhulák zhruba každých N s (0 = vyp.)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
 DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
@@ -6786,6 +6787,7 @@ def main() -> None:
                     layers.append({"idx": idx, "x": xm.box[0], "y": xm.box[1], "enable": xm.spans(layer_end)})
                     idx += 1
         if ass.xmas and XMAS_ELF and ass.xm_l and ass.xm_l.items and geo.board and geo.panel:
+            scenes_e: list = []
             try:                                         # 16. 12.: skřítek na věnci (elf.py), jen během vysílání
                 import elf
                 x0e, x1e, ye = geo.board[0] + geo.board[2] - 6, geo.panel[0] + 6, geo.board[1] + 10
@@ -6795,11 +6797,19 @@ def main() -> None:
                                        out_len + (OUTRO_LEN if outro else 0.0) + 60,
                                        seed=int(ass.stamp.strftime("%Y%m%d%H%M")), scale=XMAS_ELF_SCALE,
                                        magic_every=float(os.getenv("OVERLAY_XMAS_ELF_MAGIC", "300") or 300),
-                                       ffmpeg=ffmpeg)
-                print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s")
+                                       ffmpeg=ffmpeg, rect_at=geo.at, snowman_every=XMAS_SNOWMAN, scenes=scenes_e)
+                print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s, sněhuláci: " + ", ".join(f"{s_[0]:.0f} s ({Path(s_[1]).stem})" for s_ in scenes_e))
                 cmd += ["-f", "concat", "-safe", "0", "-i", lst_e]
-                layers.append({"idx": idx, "x": box_e[0], "y": box_e[1], "enable": ass.xm_l.spans(layer_end)})
+                elf_spans = ass.xm_l.spans(layer_end)
+                layers.append({"idx": idx, "x": box_e[0], "y": box_e[1], "enable": elf_spans})
                 idx += 1
+                for s0, f_, sb, ln in scenes_e:          # 16. 12.: sněhulák – vlastní vrstva jen na dobu scény
+                    en = [(max(a_, s0), min(b_, s0 + ln)) for a_, b_ in elf_spans if b_ > s0 and a_ < s0 + ln]
+                    if not en:
+                        continue
+                    cmd += ["-itsoffset", f"{s0:.3f}", "-i", f_]
+                    layers.append({"idx": idx, "x": sb[0], "y": sb[1], "enable": en, "finite": True})
+                    idx += 1
             except Exception as ex:
                 print(f"Skřítek na věnci nejde ({type(ex).__name__}: {ex})")
         if ass.pics:
