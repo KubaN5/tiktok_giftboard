@@ -57,6 +57,9 @@ jobs:
             for pat in $(grep '^najdi:' .github/av-check.txt | cut -d: -f2-); do
               echo "=== soubory s „$pat“:"; rclone lsf -R --max-depth 3 --include "*$pat*" "$DRIVE_REMOTE" | head -50
             done
+            for pat in $(grep '^dary:' .github/av-check.txt | cut -d: -f2-); do
+              python collector/diag_thumbs.py "$pat" "$DRIVE_REMOTE" || true
+            done
             for pat in $(grep '^obrazky:' .github/av-check.txt | cut -d: -f2-); do
               mkdir -p "$RUNNER_TEMP/img"
               rclone copy --include "*$pat*" "$DRIVE_REMOTE/_miniatury" "$RUNNER_TEMP/img" || true
