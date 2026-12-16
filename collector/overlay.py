@@ -682,7 +682,7 @@ def sei_remap(video: Path, scan: float = 240.0) -> tuple[list[tuple[float, float
                 t_next += win
         if p < 1e11:
             cur.append((p, cap - p - base))
-    if not knots or max(abs(d) for _, d in knots) < 1.5:
+    if not knots or max(abs(d) for _, d in knots) < 5.0:  # jen zřetelný rozjezd (běžný šum je ±1–2 s)
         return [], last - first
     # zjednodušení (body, kde se rozdíl mění) a hlídání, aby čas obrazu pořád rostl
     simp = [knots[0]]
@@ -6755,8 +6755,14 @@ def main() -> None:
                     break
             else:
                 d_off = knots[-1][1]
-            remap_pending = (knots, d_off)
             real_end = v_end + knots[-1][1]
+            # pojistka: přepočet musí délku obrazu přiblížit délce záznamu se zvukem (16. 12. díl 6: obraz 533 s,
+            # zvuk 721 s, po přepočtu 721 s) – jinak se nepoužije
+            if abs(real_end - duration) + 2.0 >= abs(v_end - duration):
+                print(f"Přepočet času podle kamery vynechán: obraz {v_end:.0f} s → {real_end:.0f} s, záznam {duration:.0f} s")
+                knots = []
+        if knots:
+            remap_pending = (knots, d_off)
             print(f"Přepočet času obrazu podle kamery: {len(knots)} bodů, rozdíl až {max(d for _, d in knots):+.1f} s; "
                   f"obraz {v_end:.0f} s → skutečně {real_end:.0f} s")
             if real_end > duration:
