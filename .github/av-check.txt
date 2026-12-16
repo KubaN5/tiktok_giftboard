@@ -3,3 +3,4 @@
 # „dary: úloha“ = snímky kolem největších darů v hotovém videu, „udalosti: cesta“ = soubor událostí.
 dary: 2026-12-16_15-59
 # znovu 1797437765
+# znovu 1797437866

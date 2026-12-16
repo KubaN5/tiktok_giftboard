@@ -1,6 +1,7 @@
 """Diagnostika (16. 12.): vypíše zmenšené obrázky do logu jako base64 (aby šly prohlédnout i bez přístupu k Drivu).
 python diag_dump.py obr1.jpg obr2.jpg …"""
 import base64
+import os
 import io
 import sys
 
@@ -12,7 +13,8 @@ for path in sys.argv[1:]:
     except Exception as ex:
         print("DUMP-ERR", path, ex)
         continue
-    im.thumbnail((640, 640))
+    m = int(os.getenv('DUMP_MAX', '640'))
+    im.thumbnail((m, m))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=70)
     data = base64.b64encode(buf.getvalue()).decode()

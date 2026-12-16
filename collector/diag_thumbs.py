@@ -41,7 +41,7 @@ for line in (tmp / "ev.jsonl").open(encoding="utf-8"):
         tot = int(e.get("unit") or 0) * int(e.get("count") or 1)
         gifts.append((tot, e))
 gifts.sort(key=lambda x: -x[0])
-pick = gifts[:6] + [g for g in gifts if "puppy" in str(g[1].get("gift", "")).lower()][:2]
+pick = gifts[:5]
 for tot, e in pick:
     vt = None
     for s in segs:
@@ -55,7 +55,7 @@ for tot, e in pick:
     for d in (-1, 0, 1, 2, 3, 4, 5, 6, 8, 10, 12):
         f = tmp / "f.png"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0.0, vt + d):.2f}", "-i", str(tmp / "final.mp4"),
-                        "-frames:v", "1", "-vf", "scale=384:-2", str(f)], check=False)
+                        "-frames:v", "1", "-vf", "crop=iw*0.5:ih:iw*0.24:0,scale=330:-2", str(f)], check=False)
         try:
             im = Image.open(f).convert("RGB")
         except Exception:
@@ -69,4 +69,5 @@ for tot, e in pick:
             sheet.paste(t, ((i % 6) * w, (i // 6) * h))
         out = tmp / f"dar_{int(vt)}_{str(e.get('gift'))[:20].replace(' ', '_')}.jpg"
         sheet.save(out, quality=80)
-        subprocess.run([sys.executable, str(Path(__file__).with_name("diag_dump.py")), str(out)], check=False)
+        subprocess.run([sys.executable, str(Path(__file__).with_name("diag_dump.py")), str(out)], check=False,
+                       env={**__import__("os").environ, "DUMP_MAX": "2000"})
