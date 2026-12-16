@@ -11,5 +11,5 @@ usek: duel
 # OVERLAY_METAL=1 ocel, OVERLAY_METAL_FLATBG=1 hladké pozadí, OVERLAY_BACKDROP=zlatomodra pozadí v barvách hlaviček
 # OVERLAY_VIDEO_FRAME=1 rámeček kolem videa (OVERLAY_FRAME_STYLE kov / zlatomodry / zlaty / linka), OVERLAY_VIDEO_INSET=1 video na výšku panelů
 # OVERLAY_SCORE_STYLE=tiles štítek bez osy (dlaždice), OVERLAY_SCORE_TILES svetle / elox / akcent
-# 16. 12.: pozadí C5 (C2 s modrou vpravo jako u C), jinak jako ostrá výroba
-Pozadi C5 bridlice modra vpravo: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_MODRA=c
+# 16. 12.: pozadí C6 (C5 + zlatá vlevo jako u B), jinak jako ostrá výroba
+Pozadi C6 zlata jako B modra jako C: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_MODRA=c OVERLAY_BRIDLICE_ZLATA=b

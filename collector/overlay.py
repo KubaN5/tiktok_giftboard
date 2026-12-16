@@ -1768,6 +1768,10 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         rgb = np.stack([L - 3, L - 1, L + 3], -1)        # zlatá vlevo stejně silná jako modrá vpravo
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
         blue = np.exp(-(((xx - W * 0.88) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
+        if os.getenv("OVERLAY_BRIDLICE_ZLATA", "") == "b":   # 16. 12. (Jakub): zlatá vlevo jako u B (zlato-modrá tlumená)
+            gold = np.exp(-(((xx - W * 0.1) / (W * 0.36)) ** 2 + ((yy - H * 0.3) / (H * 0.85)) ** 2))[..., None]
+            rgb += gold * np.array([18, 18, 20], np.float32) - gold * np.array([24, 14, -14], np.float32) \
+                + gold * np.array([24, 12, -20], np.float32)   # světlejší a širší jako u B, odstín B
         if os.getenv("OVERLAY_BRIDLICE_MODRA", "") == "c":   # 16. 12. (Jakub): modrá úplně vpravo jako u C
             edge = np.clip((u - 0.55) / 0.45, 0, 1)[..., None] ** 1.5
             rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32) \
