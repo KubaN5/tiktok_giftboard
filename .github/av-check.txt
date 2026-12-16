@@ -1,6 +1,6 @@
 # Kontrola zvuku (workflow „Kontrola zvuku“) – spustí se pushnutím změny do overlay-galerie.
 # Řádky = videa na Drivu (relativně k cíli); „najdi: vzor“ vypíše soubory, „obrazky: vzor“ vypíše miniatury do logu,
 # „dary: úloha“ = snímky kolem největších darů v hotovém videu, „udalosti: cesta“ = soubor událostí.
-dary: 2026-12-16_15-59
-# znovu 1797437765
-# znovu 1797437866
+_prace/2026-12-16_15-59/2026-12-16_15-59_dil1.mp4
+_prace/2026-12-16_15-59/2026-12-16_15-59_dil3.mp4
+_prace/2026-12-16_15-59/2026-12-16_15-59_dil6.mp4
