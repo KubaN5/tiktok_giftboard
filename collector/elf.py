@@ -1169,6 +1169,18 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
         ph.append(("laugh", 1.0, {"x": xm}))
         ph.append(("wave", 1.6, {"x": xm}))
         go_up(xm)
+    elif kind == "valeni":                                # obří koule zprava doleva, nad Adélou spadne přes okraj
+        xr, xf = vx + vw * 0.86, vx + vw * 0.3
+        go_down(xr, -1)
+        ph.append(("scoop", 0.8, {"x": xr}))
+        ph.append(("bigroll", max(4.0, (xr - xf) / 78), {"x0": xr - 12 * k, "x1": xf}))
+        xe = xf + 22 * k + 7 * k
+        ph.append(("oops", 0.7, {"x": xe}))
+        ph.append(("fall", 1.8, {"x": xe}))
+        ph.append(("laugh", 1.2, {"x": xe}))
+        ph.append(("shrug", 1.2, {"x": xe}))
+        ph.append(("wave", 1.4, {"x": xe}))
+        go_up(xe)
     else:                                                 # lopata nad Adélinou půlkou, sníh na Adélu
         xs_ = vx + vw * 0.1
         go_down(xs_, 1)
@@ -1216,6 +1228,7 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
             ex, ey = dat["x"], ys
         blade_snow = False
         tool_ang = None
+        big = None
         if name == "stand":
             p.arm_l, p.arm_r = 12, 12
             p.lift = 0.6 * abs(math.sin(t * 2.2))
@@ -1337,6 +1350,39 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
         elif name == "getup":
             p.squash = 0.85 + 0.15 * q
             p.arm_l = p.arm_r = 60 - 40 * q
+        elif name == "bigroll":                           # valí kouli doleva, koule roste
+            e = q
+            r_big = 3 * k + 19 * k * e
+            bxx = dat["x0"] + (dat["x1"] - dat["x0"]) * e
+            ex, ey = bxx + r_big + 7 * k, ys
+            p.facing = facing = -1
+            w_ = t * 2 * math.pi * 1.5
+            p.leg_l, p.leg_r = 24 * math.sin(w_), -24 * math.sin(w_)
+            p.arm_l, p.arm_r = 72 + 6 * math.sin(w_), 78 - 6 * math.sin(w_)
+            p.tilt = -12 - 6 * e
+            p.lift = 1.2 * abs(math.sin(w_))
+            p.mouth = "o" if e > 0.75 else "smile"
+            big = (bxx, ys - r_big + 2, r_big, (dat["x0"] - bxx) / max(r_big, 1))
+        elif name == "oops":                              # koule mu ujede přes okraj – natahuje se za ní
+            if (j, "drop") not in released:
+                released.add((j, "drop"))
+                r_big = 22 * k
+                balls.append({"x0": dat["x"] - 29 * k, "y0": ys - r_big + 2, "vx": -40.0, "vy": -30.0, "t0": T,
+                              "r": r_big, "g": 900.0, "bigfall": vy + vh * 0.52, "spin": 5.0})
+            p.tilt = -16 * min(1.0, q * 3)
+            p.arm_l, p.arm_r = 95, 100
+            p.mouth = "o"
+            p.leg_l, p.leg_r = 10, -18
+        elif name == "fall":                              # ruce v hlavě
+            p.arm_l = p.arm_r = 165 + 6 * math.sin(t * 10)
+            p.mouth = "o"
+            p.lift = 3 * abs(math.sin(t * 7)) if q < 0.3 else 0
+            p.tilt = 5 * math.sin(t * 4)
+        elif name == "shrug":
+            e = math.sin(math.pi * q)
+            p.arm_l = p.arm_r = 20 + 55 * e
+            p.lift = 3 * e
+            p.tilt = -4 * e
         elif name == "tool":                              # lopata se objeví / zmizí s jiskrami
             tool_on = q if dat["on"] else 1 - q
             p.arm_r = p.arm_l = 30 + 20 * tool_on
@@ -1445,6 +1491,26 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
                 x_ = b_["x0"] + b_["vx"] * age
                 y_ = b_["y0"] + b_["vy"] * age + 0.5 * b_["g"] * age * age
                 r_ = b_["r"]
+                if "bigfall" in b_:                       # padá „k nám“ – trochu roste, nad Adélou se rozpadne
+                    r_ = b_["r"] * (1 + 0.3 * min(1.0, age / 0.8))
+                    if y_ >= b_["bigfall"]:
+                        balls.remove(b_)
+                        for i_ in range(9):
+                            a_ = i_ * 2 * math.pi / 9 + rng.uniform(-0.3, 0.3)
+                            balls.append({"x0": x_ + math.cos(a_) * r_ * 0.45, "y0": y_ + math.sin(a_) * r_ * 0.45,
+                                          "vx": math.cos(a_) * rng.uniform(60, 170), "vy": math.sin(a_) * rng.uniform(40, 150) - 120,
+                                          "t0": T, "r": r_ * rng.uniform(0.3, 0.45), "g": 900.0, "chunk": True})
+                        for _ in range(36):
+                            a_ = rng.uniform(0, 2 * math.pi)
+                            flakes.append({"x": x_, "y": y_, "vx": math.cos(a_) * rng.uniform(60, 260),
+                                           "vy": math.sin(a_) * rng.uniform(60, 220) - 60, "r": rng.uniform(1.0, 2.6) * k,
+                                           "g": 500.0, "born": T, "life": 1.0})
+                        continue
+                    big = (x_, y_, r_, age * b_["spin"])
+                    continue
+                if b_.get("chunk") and y_ > fall_to + 40:
+                    balls.remove(b_)
+                    continue
                 if "head" in b_ and T >= b_["head"]:
                     balls.remove(b_)
                     pile = T
@@ -1502,6 +1568,15 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
                 cx_, cy_ = tx_ + ux_ * bl * 0.55, ty_ + uy_ * bl * 0.55
                 bi = sm.ball(4.0 * k)
                 _comp(fr, bi, round(cx_ - bx - bi.width / 2), round(cy_ - by - bi.height / 2 - 2 * k))
+        if big is not None:                              # obří koule (valí se / padá) se stopami, ať je vidět otáčení
+            gx, gy, gr, ga = big
+            bi = sm.ball(gr)
+            _comp(fr, bi, round(gx - bx - bi.width / 2), round(gy - by - bi.height / 2))
+            d = ImageDraw.Draw(fr)
+            for o in (0.0, 2.1, 4.2):
+                px_, py_ = gx - bx + 0.6 * gr * math.cos(ga + o), gy - by + 0.6 * gr * math.sin(ga + o)
+                rr = max(1.0, gr * 0.07)
+                d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], fill=SNOW_SHADE + (255,))
         if holding:
             hx, hy = _hand(ex, ey, p, k)
             bi = sm.ball(2.6 * k)
@@ -1628,7 +1703,7 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                 end_ = sl
                 while end_ < sl + 60 and (m2 := scene_mode(end_ + 5, FUN)) and m2[0] == "ledge":
                     end_ += 5
-                fun.append([sl, "ledge", min(end_, sl + 20), ("koule", "klouzacka", "lopata")[n_l % 3]])
+                fun.append([sl, "ledge", min(end_, sl + 20), ("koule", "klouzacka", "valeni")[n_l % 3]])
                 n_l += 1
             else:
                 if n_m % 3 == 0:
