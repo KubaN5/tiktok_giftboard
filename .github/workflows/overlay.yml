@@ -48,8 +48,10 @@ jobs:
       OVERLAY_THEME: light
       OVERLAY_METAL: "1"
       OVERLAY_METAL_FLATBG: "1"
-      OVERLAY_BACKDROP: bridlice-vyvazena                # 15. 12. večer (Jakub): břidlice vyvážená (C2); alternativy:
-      OVERLAY_METAL_BG: "100"                            # zlatomodra + METAL_BG 118 (B tlumená), bridlice + 98 (C)
+      OVERLAY_BACKDROP: bridlice-vyvazena                # 16. 12. (Jakub): C6 = břidlice vyvážená, zlatá vlevo jako u B,
+      OVERLAY_METAL_BG: "100"                            # modrá vpravo jako u C. Alternativy: zlatomodra + METAL_BG 118 (B),
+      OVERLAY_BRIDLICE_ZLATA: b                          # bridlice + 98 (C), bez ZLATA/MODRA = C2
+      OVERLAY_BRIDLICE_MODRA: c
       OVERLAY_VIDEO_FRAME: "1"
       OVERLAY_VIDEO_INSET: "1"
       OVERLAY_FRAME_STYLE: stin
