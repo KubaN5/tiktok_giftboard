@@ -634,6 +634,94 @@ def sei_capture_zero(video: Path, scan: float = 240.0) -> float | None:
     return offs[len(offs) // 2]
 
 
+SEI_REMAP = os.getenv("OVERLAY_SEI_REMAP", "1") == "1"
+REMAP_VF = ""                # 16. 12.: přepočet času obrazu podle kamery (sei_remap) – připojí se za fix_pts()
+
+
+def sei_remap(video: Path, scan: float = 240.0) -> tuple[list[tuple[float, float]], float]:
+    """16. 12.: při sekání streamu TikTok „ztrácí“ čas obrazu – časové značky snímků běží pomaleji než kamera
+    (16. 12. díl 6: od 5. min se rozdíl zvětšoval až na +188 s, 12 min vysílání bylo ve videu 9 min; zvuk měl
+    správnou délku). Vrátí body (čas snímku od začátku videa, o kolik je skutečný čas kamery napřed oproti začátku)
+    a konec obrazu. Bez SEI nebo když se rozdíl nemění (< 1,5 s) → prázdný seznam."""
+    try:
+        import av
+    except ImportError:
+        return [], 0.0
+    pat = re.compile(rb'"capture_camera"\s*:\s*(\d{12,14})')
+    rows, first, last = [], None, 0.0
+    try:
+        with av.open(str(video)) as c:
+            st = c.streams.video[0]
+            for pkt in c.demux(st):
+                if pkt.pts is None:
+                    continue
+                pts = float(pkt.pts * st.time_base)
+                first = pts if first is None else min(first, pts)
+                last = max(last, pts)
+                m = pat.search(bytes(pkt))
+                if m:
+                    rows.append((pts, int(m.group(1)) / 1000.0))
+    except Exception as ex:
+        print(f"Přepočet času podle SEI selhal ({type(ex).__name__}: {ex})")
+        return [], 0.0
+    if len(rows) < 10 or first is None:
+        return [], 0.0
+    rows = [(p - first, cap) for p, cap in rows]
+    base = sorted(cap - p for p, cap in rows if p < scan) or [rows[0][1] - rows[0][0]]
+    base = base[len(base) // 2]
+    knots: list[tuple[float, float]] = []
+    win, cur, t_next = 10.0, [], 10.0
+    for p, cap in rows + [(1e12, 0.0)]:
+        if p >= t_next and cur:
+            ps = sorted(x[0] for x in cur)
+            ds = sorted(x[1] for x in cur)
+            d = ds[len(ds) // 2]
+            knots.append((ps[len(ps) // 2], d if abs(d) >= 1.0 else 0.0))   # šum ±1 s (snímky bez SEI) se nebere
+            cur = []
+            while t_next <= p:
+                t_next += win
+        if p < 1e11:
+            cur.append((p, cap - p - base))
+    if not knots or max(abs(d) for _, d in knots) < 1.5:
+        return [], last - first
+    # zjednodušení (body, kde se rozdíl mění) a hlídání, aby čas obrazu pořád rostl
+    simp = [knots[0]]
+    for i in range(1, len(knots) - 1):
+        if abs(knots[i][1] - simp[-1][1]) >= 0.4 or abs(knots[i + 1][1] - knots[i][1]) >= 0.4:
+            simp.append(knots[i])
+    if len(knots) > 1:
+        simp.append(knots[-1])
+    mono = [simp[0]]
+    for p, d in simp[1:]:
+        p0, d0 = mono[-1]
+        if p <= p0:
+            continue
+        d = max(d, d0 - 0.8 * (p - p0))                  # výstup roste aspoň 0,2 s za 1 s
+        mono.append((p, d))
+    return mono, last - first
+
+
+def remap_expr(knots: list[tuple[float, float]], shift: float) -> str:
+    """Výraz D(x) pro setpts: lineárně mezi body, před prvním / za posledním konstanta; x = čas snímku od začátku
+    videa. Vyvážený strom if(), ať výraz není hluboký."""
+    def lin(i: int) -> str:
+        (p0, d0), (p1, d1) = knots[i], knots[i + 1]
+        k = (d1 - d0) / (p1 - p0)
+        return f"({d0:.4f}+(x-{p0:.4f})*{k:.6f})"
+
+    def tree(lo: int, hi: int) -> str:                   # úseky lo..hi-1 (úsek i = mezi body i a i+1)
+        if hi - lo == 1:
+            return lin(lo)
+        mid = (lo + hi) // 2
+        return f"if(lt(x,{knots[mid][0]:.4f}),{tree(lo, mid)},{tree(mid, hi)})"
+    if len(knots) == 1:
+        body = f"{knots[0][1]:.4f}"
+    else:
+        body = (f"if(lt(x,{knots[0][0]:.4f}),{knots[0][1]:.4f},if(gte(x,{knots[-1][0]:.4f}),{knots[-1][1]:.4f},"
+                f"{tree(0, len(knots) - 1)}))")
+    return body.replace("x", f"(T{shift:+.4f})")
+
+
 def part_start(events: list[dict], video: Path) -> float:
     """Čas (epoch) začátku dílu videa = čas 0 ve videu."""
     stem = re.sub(r"_overlay$", "", video.stem)
@@ -5225,7 +5313,7 @@ def detect_crops(ffmpeg: str, video: Path, w: int, h: int, offset: float, length
     if length:
         cmd += ["-t", f"{length:.3f}"]
     # klíčové snímky bývají po 2–4 s → skok do 30 s je skutečná mezera, ne rozbitá časová značka
-    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(lead=lead)},fps=5,cropdetect=limit=24:round=2:reset=1:skip=0",
+    cmd += ["-an", "-vf", f"{normalize_vf(w, h)},{fix_pts(lead=lead)}{REMAP_VF},fps=5,cropdetect=limit=24:round=2:reset=1:skip=0",
             "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=1800)
@@ -6427,7 +6515,7 @@ def compose_graph(geo: Geo, layers: list[dict] | None = None, outro: bool = Fals
     n = len(groups)
     vx, vy, vw, vh = geo.video
     # lead > 0: obraz začíná později než zvuk → fps=30:start_time=0 vyplní začátek prvním snímkem
-    head = f"[0:v]{normalize_vf(geo.w, geo.h)},{fix_pts(lead=lead)},fps=30" + (":start_time=0" if lead > 0 else "")
+    head = f"[0:v]{normalize_vf(geo.w, geo.h)},{fix_pts(lead=lead)}{REMAP_VF},fps=30" + (":start_time=0" if lead > 0 else "")
     if outro:                                            # závěrečná karta: poslední snímek se drží OUTRO_LEN s
         head += f",tpad=stop_mode=clone:stop_duration={OUTRO_LEN:g}"
     parts = [head + (f",split={n + 1}" + "".join(f"[s{i}]" for i in range(n + 1)) if n else "[s0]")]
@@ -6639,6 +6727,7 @@ def main() -> None:
             else part_start(events, video)
         setup_avatar_dirs(events_path)
 
+    cap0_used = [None]
     if SEI_SYNC and not a.from_db and not a.start_time:   # 9. 12.: čas 0 podle kamery Adél (SEI ve videu)
         cap0 = sei_capture_zero(video)
         if cap0 is not None and abs(t0 - cap0) < 60:
@@ -6646,6 +6735,7 @@ def main() -> None:
             print(f"Synchronizace podle SEI: obraz je {t0 - cap0:+.1f} s za začátkem záznamu → posuny "
                   f"{SYNC_OFFSET:+.1f} s (dary +{SYNC_GIFT_LAG:g}, animace +{SYNC_ANIM_LAG:g}, komentáře +{SYNC_COMMENT_LAG:g}, duel {SYNC_BATTLE_LAG:+g})")
             t0 = cap0
+            cap0_used[0] = cap0
             a.delay = SYNC_OFFSET
             GIFT_LAG, ANIM_LAG, COMMENT_LAG = SYNC_GIFT_LAG, max(SYNC_ANIM_LAG, SYNC_GIFT_LAG), SYNC_COMMENT_LAG
             BATTLE_LAG = SYNC_BATTLE_LAG
@@ -6653,6 +6743,24 @@ def main() -> None:
             print(f"Synchronizace podle SEI: nesmyslný rozdíl {t0 - cap0:+.0f} s (hodiny?) – použije se pevný posun")
     lead = min(2.0, a.frame) if a.frame is not None else 0.0
     offset = (a.frame - lead) if a.frame is not None else a.start
+    global REMAP_VF
+    remap_pending = None
+    if SEI_SYNC and SEI_REMAP and not a.from_db and not a.start_time and t0 == cap0_used[0]:
+        knots, v_end = sei_remap(video)
+        if knots:
+            d_off = 0.0                                  # posun v čase offset (náhled od --start) – výstup začne v 0
+            for i in range(len(knots)):
+                if knots[i][0] >= offset:
+                    d_off = knots[max(0, i - 1)][1] if i else knots[0][1]
+                    break
+            else:
+                d_off = knots[-1][1]
+            remap_pending = (knots, d_off)
+            real_end = v_end + knots[-1][1]
+            print(f"Přepočet času obrazu podle kamery: {len(knots)} bodů, rozdíl až {max(d for _, d in knots):+.1f} s; "
+                  f"obraz {v_end:.0f} s → skutečně {real_end:.0f} s")
+            if real_end > duration:
+                duration = real_end
     if a.size:                                           # sjednocený rozměr (díly jednoho vysílání)
         try:
             w, h = (int(x) for x in a.size.lower().split("x"))
@@ -6676,6 +6784,9 @@ def main() -> None:
             v_lead = a_lead = 0.0
         elif v_lead > 0.01 or a_lead > 0.01:
             print(f"Obraz začíná o {v_lead:.3f} s, zvuk o {a_lead:.3f} s později – srovnávám podle souboru.")
+    if remap_pending:                                    # x = čas snímku od začátku videa (fix_pts přičte v_lead)
+        knots, d_off = remap_pending
+        REMAP_VF = f",setpts='(T+({remap_expr(knots, offset - v_lead)})-({d_off:.4f}))/TB'"
     for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length, v_lead):
         if e - shift > 0:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
