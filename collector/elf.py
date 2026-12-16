@@ -253,6 +253,47 @@ def gen_segment(rng: random.Random, magic: bool = False) -> list[Act]:
     return acts
 
 
+def gen_timed(rng: random.Random, d: float) -> list[Act]:
+    """Úsek přesně d sekund (výplň před naplánovanou scénou): náhodné kousky na věnci, končí v HOME čelem doprava."""
+    acts: list[Act] = []
+    st = {"u": HOME, "f": 1, "t": 0.0}
+
+    def add(a: Act) -> None:
+        acts.append(a)
+        st["t"] += a.dur
+
+    def back(u_: float) -> float:
+        return abs(u_ - HOME) / WALK + 1.0
+    menu = [("wave", 2.4), ("balance", 3.8), ("hop", 2.2), ("sit", 6.0), ("stumble", 2.6), ("dance", 3.8),
+            ("juggle", 4.2), ("look", 2.4), ("swing", 5.5)]
+    for _ in range(40):
+        kind, kd = rng.choice(menu)
+        u_t = rng.uniform(0.4, 0.6) if kind in ("swing", "balance") else rng.uniform(0.25, 0.75)
+        cost = abs(u_t - st["u"]) / WALK + 1.0 + kd
+        if st["t"] + cost + back(u_t) > d - 0.8:
+            if d - st["t"] - back(st["u"]) < 3:
+                break
+            continue
+        if abs(u_t - st["u"]) > 0.01:
+            f_ = 1 if u_t > st["u"] else -1
+            if f_ != st["f"]:
+                add(Act("turn", 0.5, st["u"], st["u"]))
+                st["f"] = f_
+            add(Act("walk", abs(u_t - st["u"]) / WALK, st["u"], u_t))
+            st["u"] = u_t
+        ex = {"n": 2} if kind == "hop" else ({"wave": True} if kind == "sit" else {})
+        add(Act(kind, kd, st["u"], st["u"], ex))
+    if abs(st["u"] - HOME) > 0.01:
+        if st["f"] != -1:
+            add(Act("turn", 0.5, st["u"], st["u"]))
+            st["f"] = -1
+        add(Act("walk", abs(st["u"] - HOME) / WALK, st["u"], HOME))
+    if st["f"] != 1:
+        add(Act("turn", 0.5, HOME, HOME))
+    add(Act("stand", max(0.3, d - st["t"]), HOME, HOME))
+    return acts
+
+
 def pose_at(t: float, acts: list[Act], path: Path) -> tuple[Pose, float, float, dict]:
     """Póza, bod nohou (x, y) a efekty (nápis, zavěšení) v čase t (s) od začátku úseku."""
     total = sum(a.dur for a in acts)
@@ -1661,7 +1702,7 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
     # naplánují scény do duelů (rozestup aspoň 90 % intervalu) a vyčarování na věnci jen tam, kde duel dlouho není.
     plan: list[list] = []                                 # [čas, režim]
     if rect_at and snowman_every > 0 and scenes is not None:
-        ok = [t_ for t_ in range(30, int(length - SCENE), 5) if (m_ := scene_mode(t_)) and m_[0] == "ledge"]
+        ok = [t_ for t_ in range(30, int(length - SCENE), 5) if (m_ := scene_mode(t_ + 2, SCENE + 3)) and m_[0] == "ledge"]
         last_t = -1e9
         okset = set(ok)
         for t_ in ok:
@@ -1669,7 +1710,7 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                 end_ = t_
                 while end_ + 5 in okset:
                     end_ += 5
-                plan.append([float(t_), "ledge", float(min(end_, t_ + 20)), "snehulak"])
+                plan.append([float(t_) + 2, "ledge", float(min(end_, t_ + 20)), "snehulak"])
                 last_t = t_
         marks = [0.0] + [p_[0] for p_ in plan] + [length]
         extra = []
@@ -1690,24 +1731,23 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             while t_ < length:
                 targets.append(t_)
                 t_ += snowman_every
-        # 16. 12. (Jakub): mezi sněhulákem a nápisem další kousky – při duelu na sněhu okna (koulovačka na Adélu,
-        # klouzačka, lopata), u jednoho vysílání občas koulovačka z věnce
-        evs = sorted([p_[0] for p_ in plan] + list(targets))
+        # 16. 12. (Jakub): mezi sněhulákem a nápisem další kousky – při duelu na sněhu okna vždy (koulovačka na Adélu,
+        # klouzačka, válení koule), u jednoho vysílání každá třetí mezera koulovačka z věnce
+        evs = sorted([(p_[0], 42.0 if p_[1] == "ledge" else 28.0) for p_ in plan] + [(x, 14.0) for x in targets])
         fun, n_l, n_m = [], 0, 0
-        for a_, b_ in zip(evs, evs[1:]):
-            sl = (a_ + b_) / 2
+        for (a_, la), (b_, _) in zip(evs, evs[1:]):
+            sl = max((a_ + b_) / 2, a_ + la + 18)
+            if b_ - sl < FUN + 12:
+                continue
             m_ = scene_mode(sl, FUN)
             if not m_:
                 continue
             if m_[0] == "ledge":
-                end_ = sl
-                while end_ < sl + 60 and (m2 := scene_mode(end_ + 5, FUN)) and m2[0] == "ledge":
-                    end_ += 5
-                fun.append([sl, "ledge", min(end_, sl + 20), ("koule", "klouzacka", "valeni")[n_l % 3]])
+                fun.append([sl, "ledge", sl, ("koule", "klouzacka", "valeni")[n_l % 3]])
                 n_l += 1
             else:
                 if n_m % 3 == 0:
-                    fun.append([sl, "magic", sl + 60, "koule"])
+                    fun.append([sl, "magic", sl, "koule"])
                 n_m += 1
         plan = sorted(plan + fun)
         if os.getenv("ELF_TEST_SCENES"):                 # zkouška: ELF_TEST_SCENES="koule@10,lopata@45"
@@ -1715,61 +1755,53 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             for it in os.getenv("ELF_TEST_SCENES").split(","):
                 kd, at = it.split("@")
                 m_ = scene_mode(float(at), FUN)
-                plan.append([float(at), m_[0] if m_ else "ledge", float(at) + 5, kd])
+                plan.append([float(at), m_[0] if m_ else "ledge", float(at), kd])
             targets = []
         if os.getenv("ELF_DEBUG"):
             print("plán scén:", [(round(p_[0]), p_[1], p_[3]) for p_ in plan], "nápisy:", [round(x) for x in targets])
 
+    # Všechno naplánované (scény i nápisy) přijde přesně v daný čas: mezera se vyplní běžnými úseky, které se do ní
+    # vejdou, a zbytek úsekem na míru (gen_timed).
+    items = sorted([(p_[0], "scene", p_) for p_ in plan] + [(x, "text", None) for x in targets], key=lambda x: x[0])
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
     fills: list = []
-    last_end = -1e9
-    while t < length + 120:
-        while plan and t > plan[0][0] + (240 if plan[0][3] == "snehulak" else 60):   # prošvihnuté okno – propadne
-            plan.pop(0)
-        if plan and t >= plan[0][0]:
-            big = plan[0][3] == "snehulak"
-            sm_ = scene_mode(t) if big else scene_mode(t, FUN)
-            if not big and (len(plan) > 1 and t + FUN + 30 > plan[1][0] and plan[1][3] == "snehulak"):
-                plan.pop(0)                               # kousek by se nalepil na sněhuláka – vynechá se
-                continue
-            if sm_ and (sm_[0] == plan[0][1] or (big and plan[0][1] == "magic")) and \
-                    (big or t >= last_end + 40):
-                f, ln, sbox, b = scene_file(plan[0][3], *sm_)
-                lines.append(f"file '{b.name}'")
-                scenes.append((t, str(f), sbox, ln))
-                t += ln
-                last_end = t
-                plan.pop(0)
-                continue
-        if targets and t >= targets[0]:
-            targets.pop(0)
-            lines.append(f"file '{mf.name}'")
-            t += mlen
-            continue
+
+    def normal() -> float:
+        nonlocal last
         choices = [i for i in range(pool) if i not in last] or list(range(pool))
-        if plan and plan[0][1] == "ledge" and t < plan[0][0]:   # trefit se do okna duelu
-            fit = [i for i in choices if t + segs[i][1] <= plan[0][2]] or \
-                  [i for i in range(pool) if t + segs[i][1] <= plan[0][2]]
-            if not fit:                                   # žádný úsek se nevejde → krátká výplň na místě
-                d_ = max(1.0, plan[0][0] - t)
-                ff = out / f"elf_fill_{len(fills)}.mov"
-                fills.append(ff)
-                acts, rem = [], d_
-                menu = (("look", 2.4), ("wave", 2.2), ("hop", 2.2), ("dance", 3.5), ("juggle", 4.2),
-                        ("balance", 3.8), ("stand", 1.4), ("stand", 1.8))
-                while rem > 0.05:
-                    kind, dd = rng.choice(menu) if rem > 4.5 else ("stand", rem)
-                    dd = min(dd, rem)
-                    acts.append(Act(kind, dd, HOME, HOME, {"n": 2} if kind == "hop" else {}))
-                    rem -= dd
-                t += render_segment(str(ff), acts, path, box, scale, ffmpeg=ffmpeg, cache=cache)
-                lines.append(f"file '{ff.name}'")
-                continue
-            choices = fit
         i = rng.choice(choices)
         last = (last + [i])[-3:]
         lines.append(f"file '{segs[i][0].name}'")
-        t += segs[i][1]
+        return segs[i][1]
+
+    for at, what, it in items:
+        if at < t - 5:                                    # nestihne se (předchozí scéna byla delší) – vynechá se
+            continue
+        while t < at:
+            fit = [i for i in range(pool) if t + segs[i][1] <= at and i not in last]
+            if fit and at - t > 60:
+                i = rng.choice(fit)
+                last = (last + [i])[-3:]
+                lines.append(f"file '{segs[i][0].name}'")
+                t += segs[i][1]
+                continue
+            ff = out / f"elf_fill_{len(fills)}.mov"
+            fills.append(ff)
+            t += render_segment(str(ff), gen_timed(rng, max(0.4, at - t)), path, box, scale, ffmpeg=ffmpeg, cache=cache)
+            lines.append(f"file '{ff.name}'")
+        if what == "text":
+            lines.append(f"file '{mf.name}'")
+            t += mlen
+            continue
+        big = it[3] == "snehulak"
+        sm_ = scene_mode(t) if big else scene_mode(t, FUN)
+        if sm_ and (sm_[0] == it[1] or (big and it[1] == "magic")):
+            f, ln, sbox, b = scene_file(it[3], *sm_)
+            lines.append(f"file '{b.name}'")
+            scenes.append((t, str(f), sbox, ln))
+            t += ln
+    while t < length + 120:
+        t += normal()
     lst = out / "elf.ffconcat"
     lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return str(lst)
