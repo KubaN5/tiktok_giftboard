@@ -1768,7 +1768,12 @@ def backdrop_img(geo: "Geo", lum: int = 160):
         rgb = np.stack([L - 3, L - 1, L + 3], -1)        # zlatá vlevo stejně silná jako modrá vpravo
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
         blue = np.exp(-(((xx - W * 0.88) / (W * 0.25)) ** 2 + ((yy - H * 0.5) / (H * 0.75)) ** 2))[..., None]
-        rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32)
+        if os.getenv("OVERLAY_BRIDLICE_MODRA", "") == "c":   # 16. 12. (Jakub): modrá úplně vpravo jako u C
+            edge = np.clip((u - 0.55) / 0.45, 0, 1)[..., None] ** 1.5
+            rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32) \
+                + edge * np.array([-10, -2, 12], np.float32)
+        else:
+            rgb += gold * np.array([24, 14, -14], np.float32) + blue * np.array([-12, 0, 20], np.float32)
     if BACKDROP in ("bridlice-3", "bridlice-4"):         # 16. 12. (Jakub: levá strana u C hezčí než u C2): základ C,
         rgb = np.stack([L - 12, L - 3, L + 12], -1)      # vpravo méně modré, ať nepřevažuje
         gold = np.exp(-(((xx - W * 0.12) / (W * 0.22)) ** 2 + ((yy - H * 0.5) / (H * 0.7)) ** 2))[..., None]
