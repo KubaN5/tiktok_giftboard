@@ -1023,6 +1023,500 @@ def render_snowman(out: str, path: Path, box: tuple[int, int, int, int], mode: s
     return n / fps
 
 
+# ---------------------------------------------------------------- kousky na sněhu okna (16. 12. 2026, Jakub)
+# koule:      koulovačka na Adélu – při duelu seskočí na sníh nad soupeřkou a hází koule na Adélinu půlku,
+#             u jednoho vysílání hází z věnce dolů do obrazu; koule se o obraz rozpleskne a sklouzne.
+# klouzacka:  při duelu seskočí vlevo, rozběhne se a klouže po sněhu přes celé okno, na kraji se málem nezastaví,
+#             klouže zpátky a plácne sebou do sněhu.
+# lopata:     při duelu nad Adélinou půlkou odhazuje lopatou sníh, který se sype dolů na Adélu; poslední lopata
+#             skončí jemu na hlavě.
+SPLAT_EDGE = (190, 208, 232)
+G_FUN = 900.0
+
+
+def _hand(ex: float, ey: float, p: Pose, k: float, near: bool = True) -> tuple[float, float]:
+    """Poloha ruky skřítka na snímku (stejně jako v draw_elf, bez sedu)."""
+    side = 1 if near else -1
+    a = math.radians(p.arm_r if near else p.arm_l)
+    x, y = 5.2 * side + side * 13 * math.sin(a), -31.0 + 13 * math.cos(a)
+    y = -17.0 + (y + 17.0) * p.squash
+    x, y = _rot(x * p.facing, y, 0, -17.0, p.tilt)
+    return ex + x * k, ey + (y - p.lift) * k
+
+
+def _head(ex: float, ey: float, p: Pose, k: float) -> tuple[float, float]:
+    x, y = 0.5, -40.0
+    y = -17.0 + (y + 17.0) * p.squash
+    x, y = _rot(x * p.facing, y, 0, -17.0, p.tilt)
+    return ex + x * k, ey + (y - p.lift) * k
+
+
+_SPLATS: dict = {}
+
+
+def _splat(r: float, seed: int) -> Image.Image:
+    """Rozpleskaná koule: nepravidelná bílá skvrna s výběžky a stékajícími kapkami (supersampling)."""
+    key = (round(r), seed)
+    if key not in _SPLATS:
+        rnd = random.Random(seed)
+        n = int(r * 3.2) * SS
+        im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        c, R = n / 2, r * SS
+        blobs = [(0.0, 0.0, R * 0.62)]
+        for i in range(9):
+            a = i * 2 * math.pi / 9 + rnd.uniform(-0.3, 0.3)
+            dd = R * rnd.uniform(0.45, 0.85)
+            blobs.append((dd * math.cos(a), dd * math.sin(a), R * rnd.uniform(0.16, 0.3)))
+        for i in range(3):                               # kapky dolů
+            x_ = rnd.uniform(-0.45, 0.45) * R
+            blobs.append((x_, R * rnd.uniform(0.55, 0.95), R * rnd.uniform(0.08, 0.13)))
+        for i in range(8):                               # odlétlé kousky
+            a = rnd.uniform(0, 2 * math.pi)
+            dd = R * rnd.uniform(1.0, 1.35)
+            blobs.append((dd * math.cos(a), dd * math.sin(a), R * rnd.uniform(0.04, 0.08)))
+        for (x_, y_, rr) in blobs:
+            e = rr + 1.2 * SS
+            d.ellipse([c + x_ - e, c + y_ - e, c + x_ + e, c + y_ + e], fill=SPLAT_EDGE + (210,))
+        for (x_, y_, rr) in blobs:
+            d.ellipse([c + x_ - rr, c + y_ - rr, c + x_ + rr, c + y_ + rr], fill=SNOW + (255,))
+        d.ellipse([c - R * 0.3, c - R * 0.34, c + R * 0.1, c - R * 0.02], fill=(255, 255, 255, 255))
+        _SPLATS[key] = im.resize((n // SS, n // SS), Image.LANCZOS)
+    return _SPLATS[key]
+
+
+def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], mode: str,
+               rect: tuple[int, int, int, int], scale: float = 1.4, fps: int = FPS, ffmpeg: str = "ffmpeg",
+               seed: int = 11, cache: dict | None = None) -> float:
+    """Kousek skřítka jako průhledné video pro oblast box. kind = koule / klouzacka / lopata, mode = "ledge"
+    (sníh na horní hraně oken duelu) nebo "magic" (jedno vysílání, skřítek zůstane na věnci – jen koule).
+    Začíná i končí stáním v HOME čelem doprava. Vrátí délku (s)."""
+    k = scale
+    path.scale = scale
+    rng = random.Random(seed)
+    sm = Snowman(k)
+    vx, vy, vw, vh = rect
+    ys = vy - 4.0                                         # povrch sněhu na okně
+    span = path.x1 - path.x0
+    fall_to = vy + vh
+
+    def u_of(x: float) -> float:
+        return min(0.78, max(0.22, (x - path.x0) / span))
+
+    ph: list[tuple[str, float, dict]] = [("stand", 0.6, {"u": HOME})]
+
+    def walk(u0: float, u1: float) -> None:
+        if abs(u1 - u0) > 0.005:
+            ph.append(("walk", abs(u1 - u0) / WALK, {"u0": u0, "u1": u1}))
+
+    def go_down(x_land: float, face_after: int) -> None:
+        uj = u_of(x_land)
+        if uj < HOME:
+            ph.append(("turn", 0.5, {"u": HOME, "f": -1}))
+        walk(HOME, uj)
+        ph.append(("peek", 1.0, {"u": uj}))
+        ph.append(("jump", 0.9, {"a": path.at(uj)[:2], "b": (x_land, ys), "h": 20 * k}))
+        ph.append(("land", 0.3, {"x": x_land}))
+        ph.append(("faceto", 0.5, {"x": x_land, "f": face_after}))
+
+    def go_up(x_from: float) -> None:
+        ub = u_of(x_from)
+        ph.append(("jump", 1.0, {"a": (x_from, ys), "b": path.at(ub)[:2], "h": 30 * k, "up": True}))
+        ph.append(("land", 0.3, {"u": ub}))
+        ph.append(("faceto", 0.5, {"u": ub, "f": -1 if ub > HOME else 1}))
+        walk(ub, HOME)
+        ph.append(("faceto", 0.5, {"u": HOME, "f": 1}))
+        ph.append(("stand", 0.8, {"u": HOME}))
+
+    throws: list[dict] = []                               # koule: (fáze hodu, cíl)
+    if kind == "koule":
+        if mode == "ledge":                               # nad soupeřkou, hází doleva na Adélu
+            xl = vx + vw * 0.66
+            go_down(xl, -1)
+            pos = {"x": xl}
+            tgt = [(vx + vw * rng.uniform(0.16, 0.34), vy + vh * rng.uniform(0.22, 0.42)) for _ in range(3)]
+        else:                                             # z věnce dolů do obrazu
+            ul = 0.58
+            walk(HOME, ul)
+            pos = {"u": ul}
+            tgt = [(vx + vw * rng.uniform(0.28, 0.72), vy + vh * rng.uniform(0.22, 0.4)) for _ in range(3)]
+            ph.append(("faceto", 0.5, {"u": ul, "f": -1 if tgt[0][0] < path.at(ul)[0] else 1}))
+        for i, tg in enumerate(tgt):
+            ph.append(("scoop", 0.8, dict(pos)))
+            ph.append(("throw", 0.7, dict(pos, i=i)))
+            throws.append({"tg": tg, "i": i})
+            ph.append(("laugh", 1.2 if i < 2 else 1.8, dict(pos)))
+        ph.append(("wave", 1.8, dict(pos)))
+        if mode == "ledge":
+            go_up(xl)
+        else:
+            ph.append(("faceto", 0.5, {"u": ul, "f": -1}))
+            walk(ul, HOME)
+            ph.append(("faceto", 0.5, {"u": HOME, "f": 1}))
+            ph.append(("stand", 0.8, {"u": HOME}))
+    elif kind == "klouzacka":
+        xa, xb, xm = vx + 36 * k, vx + vw - 30 * k, vx + vw * 0.42
+        go_down(xa, 1)
+        ph.append(("run", 1.0, {"x0": xa, "x1": xa + 42 * k}))
+        ph.append(("slide", max(1.6, (xb - xa - 42 * k) / 230), {"x0": xa + 42 * k, "x1": xb}))
+        ph.append(("edge", 1.7, {"x": xb}))
+        ph.append(("phew", 0.9, {"x": xb}))
+        ph.append(("faceto", 0.5, {"x": xb, "f": -1}))
+        ph.append(("run", 0.8, {"x0": xb, "x1": xb - 36 * k}))
+        ph.append(("slide", max(1.2, (xb - 36 * k - xm) / 230), {"x0": xb - 36 * k, "x1": xm}))
+        ph.append(("plop", 1.4, {"x": xm}))
+        ph.append(("getup", 0.5, {"x": xm}))
+        ph.append(("laugh", 1.0, {"x": xm}))
+        ph.append(("wave", 1.6, {"x": xm}))
+        go_up(xm)
+    else:                                                 # lopata nad Adélinou půlkou, sníh na Adélu
+        xs_ = vx + vw * 0.1
+        go_down(xs_, 1)
+        ph.append(("tool", 0.6, {"x": xs_, "on": 1}))
+        for i in range(4):
+            ph.append(("shovel", 1.5, {"x": xs_, "i": i}))
+        ph.append(("shovel", 1.5, {"x": xs_, "i": 4, "oops": True}))
+        ph.append(("covered", 1.3, {"x": xs_}))
+        ph.append(("shake", 1.1, {"x": xs_}))
+        ph.append(("laugh", 1.0, {"x": xs_}))
+        ph.append(("tool", 0.6, {"x": xs_, "on": 0}))
+        ph.append(("wave", 1.4, {"x": xs_}))
+        go_up(xs_)
+    starts, acc = [], 0.0
+    for _, d_, _ in ph:
+        starts.append(acc)
+        acc += d_
+    total = acc
+
+    bx, by, bw, bh = box
+    n = max(1, round(total * fps))
+    proc = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{bw}x{bh}",
+                             "-r", str(fps), "-i", "-", "-c:v", "qtrle", out], stdin=subprocess.PIPE)
+    cache = {} if cache is None else cache
+    facing = 1
+    balls: list[dict] = []                                # letící koule / hroudy sněhu
+    flakes: list[dict] = []                               # vločky, prach
+    splats: list[dict] = []
+    pile = None                                           # sníh na hlavě: čas dopadu
+    sparks: list[tuple] = []
+    released: set = set()
+    holding = False
+    tool_on = 0.0
+    turn_need: dict = {}
+    for fi in range(n):
+        T = min(fi / fps, total - 1e-6)
+        j = max(i for i, s0 in enumerate(starts) if s0 <= T)
+        name, dur, dat = ph[j]
+        t = T - starts[j]
+        q = t / dur
+        p = Pose(facing=facing)
+        ex = ey = None
+        u = dat.get("u") if "u" in dat and name not in ("walk",) else None
+        if "x" in dat:
+            ex, ey = dat["x"], ys
+        blade_snow = False
+        tool_ang = None
+        if name == "stand":
+            p.arm_l, p.arm_r = 12, 12
+            p.lift = 0.6 * abs(math.sin(t * 2.2))
+        elif name == "walk":
+            u = dat["u0"] + (dat["u1"] - dat["u0"]) * q
+            p.facing = facing = 1 if dat["u1"] >= dat["u0"] else -1
+            w_ = t * 2 * math.pi * 1.8
+            p.leg_l, p.leg_r = 28 * math.sin(w_), -28 * math.sin(w_)
+            p.arm_l, p.arm_r = 12 - 22 * math.sin(w_), 12 + 22 * math.sin(w_)
+            p.lift, p.hat, p.tilt = 1.6 * abs(math.sin(w_)), 0.6 * math.sin(w_ - 0.8), 4 * p.facing
+        elif name in ("turn", "faceto"):
+            f_new = dat["f"]
+            if j not in turn_need:
+                turn_need[j] = f_new != facing
+            p.facing = f_new if q > 0.5 else facing
+            if q > 0.5:
+                facing = f_new
+            p.lift = 4 * math.sin(math.pi * q) if turn_need[j] else 0.6 * abs(math.sin(t * 2.2))
+        elif name == "peek":
+            e = math.sin(math.pi * min(1.0, q * 1.5)) if q < 0.66 else 1.0
+            p.tilt = 16 * e * facing
+            p.arm_r, p.arm_l = 160, 30
+            p.mouth = "o" if q > 0.4 else "smile"
+        elif name == "jump":
+            a_, b_ = dat["a"], dat["b"]
+            e = q * q * (3 - 2 * q)
+            ex = a_[0] + (b_[0] - a_[0]) * e
+            top = min(a_[1], b_[1]) - dat["h"]
+            ey = a_[1] + (b_[1] - a_[1]) * q - 4 * q * (1 - q) * (max(a_[1], b_[1]) - top) * \
+                (1.0 if dat.get("up") else 0.55)
+            p.facing = facing = (1 if b_[0] >= a_[0] else -1) if abs(b_[0] - a_[0]) > 4 else facing
+            p.arm_l, p.arm_r = 150, 160
+            p.leg_l, p.leg_r = 30, -18
+            p.hat = -1.0 if dat.get("up") else 1.0
+            p.mouth = "o"
+            u = None
+        elif name == "land":
+            p.squash = 0.82 + 0.18 * q
+            p.arm_l = p.arm_r = 90 - 70 * q
+        elif name == "scoop":                             # nabere sníh – předkloní se, v ruce se objeví koule
+            e = math.sin(math.pi * q)
+            p.tilt = 22 * e * facing
+            p.squash = 1 - 0.12 * e
+            p.arm_r, p.arm_l = 20 + 15 * e, 25
+            holding = q > 0.55
+        elif name == "throw":                             # nápřah a hod
+            if q < 0.45:
+                p.arm_r = 30 + 185 * (q / 0.45)
+                p.tilt = -8 * facing * (q / 0.45)
+                p.leg_l, p.leg_r = -10, 14
+            elif q < 0.6:
+                e = (q - 0.45) / 0.15
+                p.arm_r = 215 - 150 * e
+                p.tilt = facing * (-8 + 20 * e)
+                p.leg_l, p.leg_r = 16, -12
+            else:
+                p.arm_r, p.tilt = 65, 12 * facing
+                p.leg_l, p.leg_r = 16, -12
+            p.arm_l = 40
+            p.mouth = "o"
+            holding = q < 0.55
+        elif name == "laugh":                             # chechtá se, drží se za břicho
+            p.lift = 3.5 * abs(math.sin(t * 13))
+            p.arm_l, p.arm_r = 35, 30
+            p.tilt = 5 * math.sin(t * 9)
+            p.mouth = "o" if int(t * 7) % 2 else "smile"
+            p.eyes = 0.0 if int(t * 7) % 2 else 1.0
+            p.hat = 0.4 * math.sin(t * 13)
+        elif name == "wave":
+            p.arm_r = 140 + 22 * math.sin(t * 2 * math.pi * 2.4)
+            p.arm_l = 12
+            p.mouth = "o" if int(t * 3) % 3 == 0 else "smile"
+        elif name == "run":                               # rozběh
+            ex, ey = dat["x0"] + (dat["x1"] - dat["x0"]) * q * q, ys
+            p.facing = facing = 1 if dat["x1"] >= dat["x0"] else -1
+            w_ = t * 2 * math.pi * 3.0
+            p.leg_l, p.leg_r = 36 * math.sin(w_), -36 * math.sin(w_)
+            p.arm_l, p.arm_r = 20 - 40 * math.sin(w_), 20 + 40 * math.sin(w_)
+            p.lift, p.tilt = 3 * abs(math.sin(w_)), 12 * facing
+            p.hat = -0.8
+        elif name == "slide":                             # klouže, zpomaluje
+            e = 1 - (1 - q) ** 2
+            ex, ey = dat["x0"] + (dat["x1"] - dat["x0"]) * e, ys
+            p.facing = facing = 1 if dat["x1"] >= dat["x0"] else -1
+            p.leg_l, p.leg_r = 22, -14
+            p.arm_l, p.arm_r = 95 + 8 * math.sin(t * 5), 85 - 8 * math.sin(t * 5)
+            p.tilt = -6 * facing + 3 * math.sin(t * 4)
+            p.squash = 0.9
+            p.hat = -1.0 * (1 - q)
+            p.mouth = "o" if q < 0.7 else "smile"
+            if fi % 2 == 0 and q < 0.92:                  # sníh odletuje od bot
+                for _ in range(2):
+                    flakes.append({"x": ex - facing * 4 * k, "y": ys - 1, "vx": -facing * rng.uniform(30, 110) * (1 - q),
+                                   "vy": -rng.uniform(40, 120) * (1 - q * 0.6), "r": rng.uniform(0.9, 1.8) * k,
+                                   "g": 500.0, "born": T, "life": 0.6})
+        elif name == "edge":                              # na kraji se málem nezastaví – mává rukama
+            w_ = 26 * math.sin(math.pi * min(1.0, q * 1.4)) * math.sin(t * 16) * (1 - q * 0.5)
+            p.tilt = facing * (14 * (1 - q)) + w_ * 0.5
+            p.arm_l = 120 + 50 * math.sin(t * 14)
+            p.arm_r = 120 - 50 * math.sin(t * 14)
+            p.leg_l, p.leg_r = -8, 14
+            p.mouth = "o"
+            p.hat = 0.8 * math.sin(t * 14)
+        elif name == "phew":                              # oddechne si, setře pot
+            p.arm_r = 165 - 20 * math.sin(math.pi * q)
+            p.arm_l = 15
+            p.tilt = -4 * facing
+        elif name == "plop":                              # plácne sebou do sněhu, sedí a směje se
+            p.sit = 1.0
+            p.leg_l, p.leg_r = 40, 25
+            p.arm_l, p.arm_r = 60, 60 + 30 * math.sin(t * 6)
+            p.squash = 0.88 if q < 0.1 else 1.0
+            p.mouth = "o" if q < 0.4 else "smile"
+            if fi % 3 == 0 and q < 0.25:
+                for _ in range(4):
+                    flakes.append({"x": ex + rng.uniform(-8, 8) * k, "y": ys - 2, "vx": rng.uniform(-60, 60),
+                                   "vy": -rng.uniform(60, 140), "r": rng.uniform(0.9, 1.8) * k, "g": 500.0,
+                                   "born": T, "life": 0.7})
+        elif name == "getup":
+            p.squash = 0.85 + 0.15 * q
+            p.arm_l = p.arm_r = 60 - 40 * q
+        elif name == "tool":                              # lopata se objeví / zmizí s jiskrami
+            tool_on = q if dat["on"] else 1 - q
+            p.arm_r = p.arm_l = 30 + 20 * tool_on
+            if q < 0.05 and not sparks or (sparks and sparks[-1][3] != j):
+                hx, hy = _hand(ex, ey, p, k)
+                sparks.append((hx, hy, T, j))
+            tool_ang = 35.0
+        elif name == "shovel":                            # nabere – rozmáchne se dopředu nahoru – pustí sníh
+            if q < 0.35:
+                e = q / 0.35
+                tool_ang = 35.0
+                p.tilt = 16 * e * facing
+                p.squash = 1 - 0.08 * e
+                blade_snow = e > 0.6
+            elif q < 0.6:
+                e = (q - 0.35) / 0.25
+                tool_ang = 35 + (150 if dat.get("oops") else 95) * e
+                p.tilt = facing * (16 - 24 * e)
+                blade_snow = e < 0.85
+                key_r = (j, "rel")
+                if e >= 0.85 and key_r not in released:
+                    released.add(key_r)
+                    hx, hy = _hand(ex, ey, Pose(facing=facing, arm_r=tool_ang * 0.92, tilt=p.tilt), k)
+                    a_ = math.radians(tool_ang)
+                    L = 30 * k
+                    bxp, byp = hx + facing * L * math.sin(a_), hy + L * math.cos(a_)
+                    if dat.get("oops"):                   # vyletí nahoru a spadne mu na hlavu
+                        hxh, hyh = _head(ex, ey, Pose(facing=facing), k)
+                        tf = 0.95
+                        balls.append({"x0": bxp, "y0": byp, "vx": (hxh - bxp) / tf,
+                                      "vy": (hyh - 9 * k - byp - 0.5 * G_FUN * tf * tf) / tf, "t0": T, "r": 4.2 * k,
+                                      "head": T + tf, "g": G_FUN})
+                    else:
+                        balls.append({"x0": bxp, "y0": byp, "vx": facing * rng.uniform(70, 150),
+                                      "vy": -rng.uniform(170, 250), "t0": T, "r": 4.5 * k, "burst": T + 0.32,
+                                      "g": G_FUN})
+            else:
+                e = (q - 0.6) / 0.4
+                tool_ang = (185 if dat.get("oops") else 130) - (150 if dat.get("oops") else 95) * e
+                p.tilt = facing * (-8 + 8 * e)
+            p.arm_r = tool_ang * 0.92
+            p.arm_l = tool_ang * 0.8
+            p.mouth = "o" if dat.get("oops") and q > 0.6 else "smile"
+            tool_on = 1.0
+        elif name == "covered":                           # zasypaný: zavřené oči, nehýbe se
+            p.eyes = 0.0
+            p.mouth = "o"
+            p.arm_l = p.arm_r = 18
+            p.squash = 0.94
+        elif name == "shake":                             # otřepe se, sníh odlétá
+            p.tilt = 14 * math.sin(t * 26) * (1 - q)
+            p.arm_l, p.arm_r = 70, 70
+            p.hat = math.sin(t * 26)
+            if pile is not None:
+                hx, hy = _head(ex, ey, p, k)
+                for _ in range(10):
+                    flakes.append({"x": hx + rng.uniform(-7, 7) * k, "y": hy - 12 * k, "vx": rng.uniform(-110, 110),
+                                   "vy": -rng.uniform(60, 160), "r": rng.uniform(1.2, 2.6) * k, "g": 650.0,
+                                   "born": T, "life": 1.2})
+                pile = None
+        if u is not None:
+            ex, ey, slope = path.at(u)
+            if not p.sit and name not in ("peek",):
+                p.tilt += slope * 0.6
+        if name not in ("shovel", "tool"):
+            tool_on = 0.0 if name not in ("covered", "shake", "laugh") or kind != "lopata" else tool_on
+        # ---- kreslení
+        fr = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+        d = ImageDraw.Draw(fr)
+        for sp in list(splats):                           # rozpleskané koule na obraze (pod vším)
+            age = T - sp["t"]
+            if age > 3.0:
+                splats.remove(sp)
+                continue
+            sc = min(1.0, age / 0.1)
+            im_s = _splat(sp["r"] * (0.6 + 0.4 * sc), sp["seed"])
+            if age > 2.0:
+                a_ = 1 - (age - 2.0)
+                im_s = im_s.copy()
+                im_s.putalpha(im_s.split()[3].point(lambda v, f=a_: int(v * f)))
+            _comp(fr, im_s, round(sp["x"] - bx - im_s.width / 2), round(sp["y"] + 10 * k * age / 3 - by - im_s.height / 2))
+        if name == "throw" and q >= 0.55 and (j, "thr") not in released:
+            released.add((j, "thr"))
+            hx, hy = _hand(ex, ey, Pose(facing=facing, arm_r=150, tilt=p.tilt), k)
+            tg = throws[dat["i"]]["tg"]
+            balls.append({"x0": hx, "y0": hy, "tx": tg[0], "ty": tg[1], "t0": T, "fl": 0.55, "r": 2.6 * k,
+                          "splat": True, "seed": seed * 7 + dat["i"]})
+            holding = False
+        for b_ in list(balls):
+            age = T - b_["t0"]
+            if b_.get("splat"):                           # koule letí „k nám“ – roste
+                qq = age / b_["fl"]
+                if qq >= 1:
+                    balls.remove(b_)
+                    splats.append({"x": b_["tx"], "y": b_["ty"], "t": T, "r": 30 * k, "seed": b_["seed"]})
+                    for _ in range(14):
+                        a_ = rng.uniform(0, 2 * math.pi)
+                        flakes.append({"x": b_["tx"], "y": b_["ty"], "vx": math.cos(a_) * rng.uniform(60, 200),
+                                       "vy": math.sin(a_) * rng.uniform(60, 200) - 40, "r": rng.uniform(1.0, 2.2) * k,
+                                       "g": 400.0, "born": T, "life": 0.5})
+                    continue
+                x_ = b_["x0"] + (b_["tx"] - b_["x0"]) * qq
+                y_ = b_["y0"] + (b_["ty"] - b_["y0"]) * qq - 40 * k * 4 * qq * (1 - qq)
+                r_ = b_["r"] + 6 * k * qq * qq
+            else:
+                x_ = b_["x0"] + b_["vx"] * age
+                y_ = b_["y0"] + b_["vy"] * age + 0.5 * b_["g"] * age * age
+                r_ = b_["r"]
+                if "head" in b_ and T >= b_["head"]:
+                    balls.remove(b_)
+                    pile = T
+                    continue
+                if "burst" in b_ and T >= b_["burst"]:    # hrouda se rozpadne na vločky, které se snáší na Adélu
+                    balls.remove(b_)
+                    vxx, vyy = b_["vx"], b_["vy"] + b_["g"] * age
+                    for _ in range(28):
+                        flakes.append({"x": x_ + rng.uniform(-8, 8) * k, "y": y_ + rng.uniform(-5, 5) * k,
+                                       "vx": vxx * 0.35 + rng.uniform(-50, 50), "vy": max(-60.0, vyy * 0.3) + rng.uniform(-30, 40),
+                                       "r": rng.uniform(1.4, 3.6) * k, "g": 140.0, "born": T, "life": 4.0,
+                                       "sway": rng.uniform(0, 6.28)})
+                    continue
+            bi = sm.ball(r_)
+            _comp(fr, bi, round(x_ - bx - bi.width / 2), round(y_ - by - bi.height / 2))
+        for fl in list(flakes):
+            age = T - fl["born"]
+            x_ = fl["x"] + fl["vx"] * age + (8 * math.sin(age * 3 + fl["sway"]) if "sway" in fl else 0)
+            y_ = fl["y"] + fl["vy"] * age + 0.5 * fl["g"] * age * age
+            if age > fl["life"] or y_ > fall_to:
+                flakes.remove(fl)
+                continue
+            a_ = max(0.0, min(1.0, (fl["life"] - age) / 0.3, (fall_to - y_) / 60))
+            rr = fl["r"]
+            d.ellipse([x_ - bx - rr, y_ - by - rr, x_ - bx + rr, y_ - by + rr], fill=SNOW + (round(235 * a_),))
+        for (sx, sy, st, _) in sparks:
+            _sparkles(fr, sx - bx, sy - by, T - st, k, int(st * 100))
+        key = tuple(round(v, 1) if isinstance(v, float) else v for v in p.__dict__.values())
+        if key not in cache:
+            if len(cache) > 4000:
+                cache.clear()
+            cache[key] = draw_elf(p, scale)
+        im, (ax, ay) = cache[key]
+        if tool_on > 0 and tool_ang is not None:          # lopata (za skřítkem kreslená přes něj – drží ji v rukou)
+            pass
+        _comp(fr, im, round(ex - bx - ax), round(ey - by - ay))
+        if tool_on > 0.02:
+            ang = tool_ang if tool_ang is not None else 35.0
+            hx, hy = _hand(ex, ey, p, k)
+            a_ = math.radians(ang)
+            L = 30 * k * tool_on
+            tx_, ty_ = hx + facing * L * math.sin(a_), hy + L * math.cos(a_)
+            hx0, hy0 = hx - facing * 6 * k * math.sin(a_), hy - 6 * k * math.cos(a_)
+            d = ImageDraw.Draw(fr)
+            d.line([hx0 - bx, hy0 - by, tx_ - bx, ty_ - by], fill=STICK, width=max(2, round(1.9 * k)))
+            px_, py_ = math.cos(a_), -facing * math.sin(a_)     # kolmo k násadě
+            bl = 9 * k * tool_on
+            ux_, uy_ = facing * math.sin(a_), math.cos(a_)
+            w2 = 4.5 * k * tool_on
+            blade = [(tx_ + px_ * w2, ty_ + py_ * w2), (tx_ - px_ * w2, ty_ - py_ * w2),
+                     (tx_ + ux_ * bl - px_ * w2 * 0.8, ty_ + uy_ * bl - py_ * w2 * 0.8),
+                     (tx_ + ux_ * bl + px_ * w2 * 0.8, ty_ + uy_ * bl + py_ * w2 * 0.8)]
+            d.polygon([(x_ - bx, y_ - by) for x_, y_ in blade], fill=(150, 160, 176), outline=(95, 105, 120))
+            if blade_snow:
+                cx_, cy_ = tx_ + ux_ * bl * 0.55, ty_ + uy_ * bl * 0.55
+                bi = sm.ball(4.0 * k)
+                _comp(fr, bi, round(cx_ - bx - bi.width / 2), round(cy_ - by - bi.height / 2 - 2 * k))
+        if holding:
+            hx, hy = _hand(ex, ey, p, k)
+            bi = sm.ball(2.6 * k)
+            _comp(fr, bi, round(hx - bx - bi.width / 2), round(hy - by - bi.height / 2))
+        if pile is not None:                              # čepice ze sněhu
+            hx, hy = _head(ex, ey, p, k)
+            for (ox_, oy_, rr) in ((0, -11, 6.5), (-4.5, -9, 4.2), (4.8, -8.5, 4.0), (-1, -15, 3.5)):
+                bi = sm.ball(rr * k)
+                _comp(fr, bi, round(hx + ox_ * k - bx - bi.width / 2), round(hy + oy_ * k - by - bi.height / 2))
+        proc.stdin.write(fr.tobytes())
+    proc.stdin.close()
+    proc.wait()
+    return n / fps
+
+
 def blank_clip(out: str, w: int, h: int, n: int, fps: int = FPS, ffmpeg: str = "ffmpeg") -> float:
     """Prázdný průhledný úsek (n snímků) – v pásu se skřítkem, zatímco staví sněhuláka ve vlastní vrstvě."""
     subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", str(fps),
@@ -1056,12 +1550,13 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
     made: dict = {}                                       # (režim, obraz) → (soubor, délka, oblast)
     chain_low = path.y + path.sag + 20
     SCENE = 46.0                                          # odhad délky scény (kontrola, že se obraz nezmění)
+    FUN = 34.0                                            # kousky na sněhu / koulovačka
 
-    def scene_mode(t0: float):
+    def scene_mode(t0: float, dur: float = SCENE):
         r0, crop0 = rect_at(t0)
         if os.getenv("ELF_DEBUG"):
             print("scene_mode", round(t0, 1), r0, crop0, round(chain_low, 1))
-        for i in range(1, int(SCENE / 1.0) + 2):
+        for i in range(1, int(dur) + 2):
             if rect_at(t0 + i) != (r0, crop0):
                 return None
         if crop0 and r0[1] > chain_low + 8:
@@ -1070,14 +1565,18 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             return "magic", r0
         return None
 
-    def scene_file(mode: str, r0) -> tuple:
-        key = (mode, tuple(r0))
+    def scene_file(kind: str, mode: str, r0) -> tuple:
+        key = (kind, mode, tuple(r0))
         if key not in made:
             vx, vy, vw, vh = r0
             sbox = (box[0], 0, box[2], int(min(vy + vh + 4, 4000)))
-            f = out / f"snehulak_{len(made)}.mov"
-            ln = render_snowman(str(f), path, sbox, mode, vy - 6, vy + vh, scale, ffmpeg=ffmpeg,
-                                seed=seed + len(made), x_lim=(vx, vx + vw), cache=cache)
+            f = out / f"{kind}_{len(made)}.mov"
+            if kind == "snehulak":
+                ln = render_snowman(str(f), path, sbox, mode, vy - 6, vy + vh, scale, ffmpeg=ffmpeg,
+                                    seed=seed + len(made), x_lim=(vx, vx + vw), cache=cache)
+            else:
+                ln = render_fun(str(f), kind, path, sbox, mode, tuple(r0), scale, ffmpeg=ffmpeg,
+                                seed=seed + len(made), cache=cache)
             b = out / f"prazdny_{len(made)}.mov"
             blank_clip(str(b), box[2], box[3], round(ln * FPS), ffmpeg=ffmpeg)
             made[key] = (f, ln, sbox, b)
@@ -1095,7 +1594,7 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                 end_ = t_
                 while end_ + 5 in okset:
                     end_ += 5
-                plan.append([float(t_), "ledge", float(end_)])
+                plan.append([float(t_), "ledge", float(min(end_, t_ + 20)), "snehulak"])
                 last_t = t_
         marks = [0.0] + [p_[0] for p_ in plan] + [length]
         extra = []
@@ -1105,7 +1604,7 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             for i in range(1, n_ + 1):
                 t_ = a_ + gap * i / (n_ + 1)
                 if (m_ := scene_mode(t_)) and m_[0] == "magic":
-                    extra.append([t_, "magic", t_ + 240])
+                    extra.append([t_, "magic", t_ + 240, "snehulak"])
         plan = sorted(plan + extra)
         if plan:                                          # 16. 12. (Jakub): nápis VESELÉ VÁNOCE vždy mezi dvěma
             pts = [p_[0] for p_ in plan]                  # sněhuláky (sněhulák, za 2,5 min nápis, za 2,5 min sněhulák…)
@@ -1116,21 +1615,55 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             while t_ < length:
                 targets.append(t_)
                 t_ += snowman_every
+        # 16. 12. (Jakub): mezi sněhulákem a nápisem další kousky – při duelu na sněhu okna (koulovačka na Adélu,
+        # klouzačka, lopata), u jednoho vysílání občas koulovačka z věnce
+        evs = sorted([p_[0] for p_ in plan] + list(targets))
+        fun, n_l, n_m = [], 0, 0
+        for a_, b_ in zip(evs, evs[1:]):
+            sl = (a_ + b_) / 2
+            m_ = scene_mode(sl, FUN)
+            if not m_:
+                continue
+            if m_[0] == "ledge":
+                end_ = sl
+                while end_ < sl + 60 and (m2 := scene_mode(end_ + 5, FUN)) and m2[0] == "ledge":
+                    end_ += 5
+                fun.append([sl, "ledge", min(end_, sl + 20), ("koule", "klouzacka", "lopata")[n_l % 3]])
+                n_l += 1
+            else:
+                if n_m % 3 == 0:
+                    fun.append([sl, "magic", sl + 60, "koule"])
+                n_m += 1
+        plan = sorted(plan + fun)
+        if os.getenv("ELF_TEST_SCENES"):                 # zkouška: ELF_TEST_SCENES="koule@10,lopata@45"
+            plan = []
+            for it in os.getenv("ELF_TEST_SCENES").split(","):
+                kd, at = it.split("@")
+                m_ = scene_mode(float(at), FUN)
+                plan.append([float(at), m_[0] if m_ else "ledge", float(at) + 5, kd])
+            targets = []
         if os.getenv("ELF_DEBUG"):
-            print("plán sněhuláků:", [(round(p_[0]), p_[1]) for p_ in plan], "nápisy:", [round(x) for x in targets])
+            print("plán scén:", [(round(p_[0]), p_[1], p_[3]) for p_ in plan], "nápisy:", [round(x) for x in targets])
 
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
     fills: list = []
+    last_end = -1e9
     while t < length + 120:
-        while plan and t > plan[0][0] + 240:              # prošvihnuté okno (obraz se změnil) – propadne
+        while plan and t > plan[0][0] + (240 if plan[0][3] == "snehulak" else 60):   # prošvihnuté okno – propadne
             plan.pop(0)
         if plan and t >= plan[0][0]:
-            sm_ = scene_mode(t)
-            if sm_ and (sm_[0] == plan[0][1] or plan[0][1] == "magic"):
-                f, ln, sbox, b = scene_file(*sm_)
+            big = plan[0][3] == "snehulak"
+            sm_ = scene_mode(t) if big else scene_mode(t, FUN)
+            if not big and (len(plan) > 1 and t + FUN + 30 > plan[1][0] and plan[1][3] == "snehulak"):
+                plan.pop(0)                               # kousek by se nalepil na sněhuláka – vynechá se
+                continue
+            if sm_ and (sm_[0] == plan[0][1] or (big and plan[0][1] == "magic")) and \
+                    (big or t >= last_end + 40):
+                f, ln, sbox, b = scene_file(plan[0][3], *sm_)
                 lines.append(f"file '{b.name}'")
                 scenes.append((t, str(f), sbox, ln))
                 t += ln
+                last_end = t
                 plan.pop(0)
                 continue
         if targets and t >= targets[0]:
@@ -1146,13 +1679,14 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                 d_ = max(1.0, plan[0][0] - t)
                 ff = out / f"elf_fill_{len(fills)}.mov"
                 fills.append(ff)
-                acts, rem, kk = [], d_, 0
+                acts, rem = [], d_
+                menu = (("look", 2.4), ("wave", 2.2), ("hop", 2.2), ("dance", 3.5), ("juggle", 4.2),
+                        ("balance", 3.8), ("stand", 1.4), ("stand", 1.8))
                 while rem > 0.05:
-                    kind, dd = (("look", 2.4), ("stand", 1.6), ("wave", 2.2), ("stand", 1.8))[kk % 4]
+                    kind, dd = rng.choice(menu) if rem > 4.5 else ("stand", rem)
                     dd = min(dd, rem)
-                    acts.append(Act(kind, dd, HOME, HOME))
+                    acts.append(Act(kind, dd, HOME, HOME, {"n": 2} if kind == "hop" else {}))
                     rem -= dd
-                    kk += 1
                 t += render_segment(str(ff), acts, path, box, scale, ffmpeg=ffmpeg, cache=cache)
                 lines.append(f"file '{ff.name}'")
                 continue
