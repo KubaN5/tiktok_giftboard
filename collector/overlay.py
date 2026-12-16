@@ -634,7 +634,7 @@ def sei_capture_zero(video: Path, scan: float = 240.0) -> float | None:
     return offs[len(offs) // 2]
 
 
-SEI_REMAP = os.getenv("OVERLAY_SEI_REMAP", "0") == "1"   # 16. 12.: VYPNUTO – zkouška na dílu 6 rozhodila zvuk na konci (Jakub)
+SEI_REMAP = os.getenv("OVERLAY_SEI_REMAP", "1") == "1"   # 16. 12.: jen při rozjezdu ≥ 5 s a když délka obrazu po přepočtu sedí se zvukem
 REMAP_VF = ""                # 16. 12.: přepočet času obrazu podle kamery (sei_remap) – připojí se za fix_pts()
 
 
