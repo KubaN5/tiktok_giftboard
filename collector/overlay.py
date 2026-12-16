@@ -4644,8 +4644,10 @@ def build_intro_glass(ass: Ass) -> None:
                                              rf"\blur{r_ * 0.6:.1f}\fad(250,500)}}{rrect(2 * r_, 2 * r_, r_)}", 21)
         if ass.xmas:
             ty_ = (cy - 235 - 36) if METAL else (py_ - 48)  # 16. 12.: u oceli nad deskou (jinak přes její horní hranu)
-            ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\pos({cx},{ty_})\fn{ALERT_FONT}\fs44\fsp4\c&H5050F0&\bord0"
-                                          rf"\shad2\4a&H80&{fad}}}VESELÉ VÁNOCE", 22)
+            st_ = (r"\fs58\fsp5\c&H3A2FE8&\bord2.2\3c&HFFFFFF&\3a&H20&\shad3\4c&H000000&\4a&H60&" if METAL
+                   else r"\fs44\fsp4\c&H5050F0&\bord0\shad2\4a&H80&")   # 16. 12.: u oceli výraznější
+            ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\pos({cx},{ty_ - (8 if METAL else 0)})\fn{ALERT_FONT}{st_}"
+                                          rf"{fad}}}VESELÉ VÁNOCE", 22)
     finally:
         ass.post_lines, ass.lines = getattr(ass, "post_lines", []) + ass.lines, main_lines
 
