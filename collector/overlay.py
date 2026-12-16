@@ -6776,6 +6776,7 @@ def main() -> None:
                 lst_e = elf.build_show(str(Path(tmp) / "elf"), elf.Path(x0e, x1e, ye, XMAS_CHAIN_SAG), box_e,
                                        out_len + (OUTRO_LEN if outro else 0.0) + 60,
                                        seed=int(ass.stamp.strftime("%Y%m%d%H%M")), scale=XMAS_ELF_SCALE,
+                                       magic_every=float(os.getenv("OVERLAY_XMAS_ELF_MAGIC", "300") or 300),
                                        ffmpeg=ffmpeg)
                 print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s")
                 cmd += ["-f", "concat", "-safe", "0", "-i", lst_e]

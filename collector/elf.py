@@ -3,7 +3,7 @@
 Skřítek se kreslí v Pillow z jednoduchých tvarů (supersampling), pózu určují úhly končetin. Chodí po prověšeném
 věnci (stejná křivka jako xmas.chain) a předvádí kousky: mává, balancuje, poskakuje, sedí a houpe nohama, zakopne,
 dá si šlofíka, tancuje, žongluje se sněhovými koulemi, sjede po věnci, zhoupne se zavěšený pod věncem, rozhlíží se.
-Občas (3× za vysílání) vyčaruje po písmenech nápis VESELÉ VÁNOCE.
+Zhruba každých 5 minut vyčaruje po písmenech nápis VESELÉ VÁNOCE (OVERLAY_XMAS_ELF_MAGIC, s).
 
 Kvůli náhodnosti se vyrobí zásoba úseků (každý začíná i končí na stejném místě a ve stejné póze), overlay.py je
 poskládá v náhodném pořadí (concat) přes celé vysílání a mezi ně vloží úseky s nápisem. Každý úsek je krátké
@@ -470,9 +470,9 @@ def render_segment(out: str, acts: list[Act], path: Path, box: tuple[int, int, i
 
 
 def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: float, seed: int,
-               scale: float = 1.4, pool: int = 8, magic_times: int = 3, ffmpeg: str = "ffmpeg") -> str:
+               scale: float = 1.4, pool: int = 8, magic_every: float = 300.0, ffmpeg: str = "ffmpeg") -> str:
     """Vyrobí zásobu úseků + úsek s nápisem a seznam pro concat demuxer pokrývající `length` sekund.
-    Nápis se ukáže magic_times× (rovnoměrně, s náhodným posunem). Vrátí cestu k seznamu."""
+    Nápis se ukáže zhruba každých magic_every s (16. 12. Jakub: každých 5 min, ± půl minuty). Vrátí cestu k seznamu."""
     rng = random.Random(seed)
     out = FsPath(folder)
     out.mkdir(parents=True, exist_ok=True)
@@ -483,10 +483,11 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
         segs.append((f, render_segment(str(f), gen_segment(rng), path, box, scale, ffmpeg=ffmpeg, cache=cache)))
     mf = out / "elf_magic.mov"
     mlen = render_segment(str(mf), gen_segment(rng, magic=True), path, box, scale, ffmpeg=ffmpeg, cache=cache)
-    if length > 600:
-        targets = sorted(length * (k + 0.5) / magic_times + rng.uniform(-0.08, 0.08) * length
-                         for k in range(magic_times))
-    else:
+    targets, k = [], 1
+    while k * magic_every < length:
+        targets.append(k * magic_every + rng.uniform(-30, 30))
+        k += 1
+    if not targets:
         targets = [length * 0.4]
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
     while t < length + 120:
