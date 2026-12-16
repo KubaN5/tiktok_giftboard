@@ -1084,14 +1084,14 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
         return made[key]
 
     # 16. 12. (Jakub): sněhulák hlavně při duelech – celé vysílání (okna duelů) je předem známé, takže se nejdřív
-    # naplánují scény do duelů (rozestup aspoň 60 % intervalu) a vyčarování na věnci jen tam, kde duel dlouho není.
+    # naplánují scény do duelů (rozestup aspoň 90 % intervalu) a vyčarování na věnci jen tam, kde duel dlouho není.
     plan: list[list] = []                                 # [čas, režim]
     if rect_at and snowman_every > 0 and scenes is not None:
         ok = [t_ for t_ in range(30, int(length - SCENE), 5) if (m_ := scene_mode(t_)) and m_[0] == "ledge"]
         last_t = -1e9
         okset = set(ok)
         for t_ in ok:
-            if t_ - last_t >= snowman_every * 0.6:
+            if t_ - last_t >= snowman_every * 0.9:
                 end_ = t_
                 while end_ + 5 in okset:
                     end_ += 5
@@ -1107,8 +1107,17 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                 if (m_ := scene_mode(t_)) and m_[0] == "magic":
                     extra.append([t_, "magic", t_ + 240])
         plan = sorted(plan + extra)
+        if plan:                                          # 16. 12. (Jakub): nápis VESELÉ VÁNOCE vždy mezi dvěma
+            pts = [p_[0] for p_ in plan]                  # sněhuláky (sněhulák, za 2,5 min nápis, za 2,5 min sněhulák…)
+            targets = [(a_ + b_) / 2 for a_, b_ in zip(pts, pts[1:])]
+            if pts[0] > snowman_every * 0.8:
+                targets.insert(0, pts[0] - snowman_every / 2)
+            t_ = pts[-1] + snowman_every / 2
+            while t_ < length:
+                targets.append(t_)
+                t_ += snowman_every
         if os.getenv("ELF_DEBUG"):
-            print("plán sněhuláků:", [(round(p_[0]), p_[1]) for p_ in plan])
+            print("plán sněhuláků:", [(round(p_[0]), p_[1]) for p_ in plan], "nápisy:", [round(x) for x in targets])
 
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
     fills: list = []

@@ -3024,7 +3024,7 @@ XMAS_VIDEO_SNOW = os.getenv("OVERLAY_XMAS_VIDEO_SNOW", "1").strip().lower() not 
 XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "12"))   # o kolik px níž pruh duelu pod sněhem
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
-XMAS_SNOWMAN = float(os.getenv("OVERLAY_XMAS_ELF_SNOWMAN", "900") or 0)   # 16. 12.: sněhulák zhruba každých N s (0 = vyp.)
+XMAS_SNOWMAN = float(os.getenv("OVERLAY_XMAS_ELF_SNOWMAN", "300") or 0)   # 16. 12.: sněhulák zhruba každých N s (0 = vyp.)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
 DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
