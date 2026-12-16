@@ -67,7 +67,10 @@ def pick(moments: list[dict], duration: float | None, count: int = COUNT,
         chosen.append(m)
         return True
 
-    gifts = sorted((m for m in usable if m["kind"] == "gift"), key=lambda m: -int(m.get("score") or 0))
+    # 16. 12.: efekty na obličeji jsou v obraze jen krátce (a při sekání streamu někdy vůbec) → mají menší váhu než
+    # animace darů, které kreslí overlay sám (ty jsou na snímku vždycky)
+    gifts = sorted((m for m in usable if m["kind"] == "gift"),
+                   key=lambda m: -int(m.get("score") or 0) * (0.6 if m.get("face") else 1.0))
     taken = 0
     for m in gifts:                                    # 3 největší dary
         if taken >= max(count - 1, 1):
@@ -84,6 +87,42 @@ def pick(moments: list[dict], duration: float | None, count: int = COUNT,
             break
         take({"t": round(s0 + (s1 - s0) * frac, 2), "kind": "even", "score": 0})
     return chosen
+
+
+def _adela_box(frame: Image.Image) -> tuple[int, int, int, int]:
+    """Oblast obrazu Adél: nalezené video, u duelu (okno širší než vysoké) jeho levá polovina."""
+    found = find_video(frame)
+    if not found:
+        return (0, 0, frame.width, frame.height)
+    x, y, w, h = found
+    if w > h:
+        w //= 2
+    return (x, y, x + w, y + h)
+
+
+def grab_best(ffmpeg: str, video: Path, m: dict) -> Image.Image | None:
+    """16. 12.: efekt na obličeji hraje v obraze jen krátce a naskočí s různým zpožděním → z okna m["win"] (vůči t)
+    vybere snímek, kde se obraz Adél nejvíc liší od stavu před darem (m["ref"]) – barevný efekt přes obličej."""
+    t = float(m["t"])
+    ref = grab(ffmpeg, video, max(0.0, t + float(m.get("ref", -4.0))))
+    if ref is None:
+        return grab(ffmpeg, video, t)
+    box = _adela_box(ref)
+    small = (96, 128)
+    base = ref.crop(box).convert("RGB").resize(small)
+    best, best_d = None, -1.0
+    a, b = (float(v) for v in m["win"])
+    k = 0.0
+    while a + k <= b + 1e-6:
+        fr = grab(ffmpeg, video, max(0.0, t + a + k))
+        k += 0.5
+        if fr is None:
+            continue
+        cur = fr.crop(box).convert("RGB").resize(small)
+        d = sum(abs(p - q) for p, q in zip(cur.tobytes(), base.tobytes())) / (small[0] * small[1] * 3)
+        if d > best_d:
+            best, best_d = fr, d
+    return best or grab(ffmpeg, video, t)
 
 
 def grab(ffmpeg: str, video: Path, t: float) -> Image.Image | None:
@@ -639,7 +678,7 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
     stem = video.stem
     done: list[Path] = []
     for m in pick(moments, duration, count, span):
-        frame = grab(ffmpeg, video, float(m["t"]))
+        frame = grab_best(ffmpeg, video, m) if m.get("win") else grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
         img = draw_amount(center_video(frame, view_at(views, float(m["t"])), canvas, blur=BLUR_BG), amount)
