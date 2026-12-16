@@ -3021,6 +3021,7 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
 XMAS_CHAIN = os.getenv("OVERLAY_XMAS_CHAIN", "1").strip().lower() not in ("0", "off", "no")   # 16. 12.: věnec mezi panely
 XMAS_VIDEO_SNOW = os.getenv("OVERLAY_XMAS_VIDEO_SNOW", "1").strip().lower() not in ("0", "off", "no")
+XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "20"))   # o kolik px níž pruh duelu pod sněhem
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
@@ -5825,6 +5826,8 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                 break
         if cropped:                                      # výřez s okny duelu: pruh přes horní okraj oken (jako web)
             bx, bw, by = rx + round(6 * u), rw - round(12 * u), ry + round(6 * u)
+            if ass.xmas and XMAS_VIDEO_SNOW and not ass.geo.short:
+                by += XMAS_SNOW_BAR                      # 16. 12.: o Vánocích pod sněhovou čepici okna
         else:                                            # okna nenalezena: pruh nahoře v obraze
             bx, bw, by = rx, rw, ry + round(rh * 0.035)
         if ass.geo.short:                                # klip na výšku: pod pruhem s popiskem nahoře
