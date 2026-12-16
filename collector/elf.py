@@ -198,7 +198,7 @@ def gen_segment(rng: random.Random, magic: bool = False) -> list[Act]:
         acts.append(Act(kind, dur, st["u"], st["u"], ex))
 
     if magic:                                             # 3× za vysílání: vlevo od středu vyčaruje nápis nad věncem
-        go(0.25)
+        go(0.23)
         face(1)
         here("magic", 10.0)
         here("wave", 2.2)
@@ -459,7 +459,7 @@ def render_segment(out: str, acts: list[Act], path: Path, box: tuple[int, int, i
         im, (ax, ay) = cache[key]
         fr = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
         if "magic" in fx:                                 # nápis nad věncem uprostřed (pod ním je video / pruh duelu)
-            draw_magic_text(fr, fx["magic"], mid[0] - bx + 30 * scale, mid[1] - by - 44 * scale, scale)
+            draw_magic_text(fr, fx["magic"], mid[0] - bx, mid[1] - by - 44 * scale, scale)   # střed věnce
         lay = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
         lay.paste(im, (round(x - bx - ax), round(y - by - ay)))
         fr = Image.alpha_composite(fr, lay)
