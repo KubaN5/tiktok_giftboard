@@ -1053,12 +1053,6 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
         k += 1
     if not targets:
         targets = [length * 0.4]
-    snow_t: list[float] = []
-    if rect_at and snowman_every > 0 and scenes is not None:
-        k = 1
-        while k * snowman_every - 60 < length - 60:
-            snow_t.append(k * snowman_every - snowman_every * 0.4 + rng.uniform(-45, 45))
-            k += 1
     made: dict = {}                                       # (režim, obraz) → (soubor, délka, oblast)
     chain_low = path.y + path.sag + 20
     SCENE = 46.0                                          # odhad délky scény (kontrola, že se obraz nezmění)
@@ -1089,40 +1083,74 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             made[key] = (f, ln, sbox, b)
         return made[key]
 
+    # 16. 12. (Jakub): sněhulák hlavně při duelech – celé vysílání (okna duelů) je předem známé, takže se nejdřív
+    # naplánují scény do duelů (rozestup aspoň 60 % intervalu) a vyčarování na věnci jen tam, kde duel dlouho není.
+    plan: list[list] = []                                 # [čas, režim]
+    if rect_at and snowman_every > 0 and scenes is not None:
+        ok = [t_ for t_ in range(30, int(length - SCENE), 5) if (m_ := scene_mode(t_)) and m_[0] == "ledge"]
+        last_t = -1e9
+        okset = set(ok)
+        for t_ in ok:
+            if t_ - last_t >= snowman_every * 0.6:
+                end_ = t_
+                while end_ + 5 in okset:
+                    end_ += 5
+                plan.append([float(t_), "ledge", float(end_)])
+                last_t = t_
+        marks = [0.0] + [p_[0] for p_ in plan] + [length]
+        extra = []
+        for a_, b_ in zip(marks, marks[1:]):              # dlouhá mezera bez duelu → vyčarovat na věnci
+            gap = b_ - a_
+            n_ = int(gap // snowman_every) - (1 if 0 < a_ and b_ < length else 0) if gap > snowman_every * 1.6 else 0
+            for i in range(1, n_ + 1):
+                t_ = a_ + gap * i / (n_ + 1)
+                if (m_ := scene_mode(t_)) and m_[0] == "magic":
+                    extra.append([t_, "magic", t_ + 240])
+        plan = sorted(plan + extra)
+        if os.getenv("ELF_DEBUG"):
+            print("plán sněhuláků:", [(round(p_[0]), p_[1]) for p_ in plan])
+
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
-    waited = 0.0
+    fills: list = []
     while t < length + 120:
-        if snow_t and t >= snow_t[0]:
+        while plan and t > plan[0][0] + 240:              # prošvihnuté okno (obraz se změnil) – propadne
+            plan.pop(0)
+        if plan and t >= plan[0][0]:
             sm_ = scene_mode(t)
-            duel_soon = False
-            if sm_ and sm_[0] == "magic" and waited < 240:   # u jednoho vysílání chvíli počká, jestli nepřijde duel
-                for dt in range(20, int(240 - waited), 20):
-                    m2 = scene_mode(t + dt)
-                    if m2 and m2[0] == "ledge":
-                        duel_soon = True
-                        break
-            if sm_ and not duel_soon:
+            if sm_ and (sm_[0] == plan[0][1] or plan[0][1] == "magic"):
                 f, ln, sbox, b = scene_file(*sm_)
                 lines.append(f"file '{b.name}'")
                 scenes.append((t, str(f), sbox, ln))
                 t += ln
-                snow_t.pop(0)
-                waited = 0.0
+                plan.pop(0)
                 continue
-            if waited > 600:                               # dlouho se nedalo – tahle příležitost propadne
-                snow_t.pop(0)
-                waited = 0.0
         if targets and t >= targets[0]:
             targets.pop(0)
             lines.append(f"file '{mf.name}'")
             t += mlen
             continue
         choices = [i for i in range(pool) if i not in last] or list(range(pool))
+        if plan and plan[0][1] == "ledge" and t < plan[0][0]:   # trefit se do okna duelu
+            fit = [i for i in choices if t + segs[i][1] <= plan[0][2]] or \
+                  [i for i in range(pool) if t + segs[i][1] <= plan[0][2]]
+            if not fit:                                   # žádný úsek se nevejde → krátká výplň na místě
+                d_ = max(1.0, plan[0][0] - t)
+                ff = out / f"elf_fill_{len(fills)}.mov"
+                fills.append(ff)
+                acts, rem, kk = [], d_, 0
+                while rem > 0.05:
+                    kind, dd = (("look", 2.4), ("stand", 1.6), ("wave", 2.2), ("stand", 1.8))[kk % 4]
+                    dd = min(dd, rem)
+                    acts.append(Act(kind, dd, HOME, HOME))
+                    rem -= dd
+                    kk += 1
+                t += render_segment(str(ff), acts, path, box, scale, ffmpeg=ffmpeg, cache=cache)
+                lines.append(f"file '{ff.name}'")
+                continue
+            choices = fit
         i = rng.choice(choices)
         last = (last + [i])[-3:]
         lines.append(f"file '{segs[i][0].name}'")
-        if snow_t and t >= snow_t[0]:
-            waited += segs[i][1]
         t += segs[i][1]
     lst = out / "elf.ffconcat"
     lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
