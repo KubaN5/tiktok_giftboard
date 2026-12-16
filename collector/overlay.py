@@ -4643,7 +4643,8 @@ def build_intro_glass(ass: Ass) -> None:
                                              rf"{y - rnd.uniform(90, 170):.0f})\p1\bord0\shad0\c&H7AE0FF&\1a{a_}"
                                              rf"\blur{r_ * 0.6:.1f}\fad(250,500)}}{rrect(2 * r_, 2 * r_, r_)}", 21)
         if ass.xmas:
-            ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\pos({cx},{py_ - 48})\fn{ALERT_FONT}\fs44\fsp4\c&H5050F0&\bord0"
+            ty_ = (cy - 235 - 36) if METAL else (py_ - 48)  # 16. 12.: u oceli nad deskou (jinak přes její horní hranu)
+            ass.add(s0 + 0.2, s1, "Text", rf"{{\an5\pos({cx},{ty_})\fn{ALERT_FONT}\fs44\fsp4\c&H5050F0&\bord0"
                                           rf"\shad2\4a&H80&{fad}}}VESELÉ VÁNOCE", 22)
     finally:
         ass.post_lines, ass.lines = getattr(ass, "post_lines", []) + ass.lines, main_lines
