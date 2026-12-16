@@ -59,10 +59,11 @@ jobs:
             done
             for pat in $(grep '^render:' .github/av-check.txt | cut -d: -f2-); do   # video|události – zkušební render s výpisem
               vid="${pat%%|*}"; ev="${pat##*|}"
-              rclone copyto "$DRIVE_REMOTE/$vid" "$RUNNER_TEMP/r.mp4" && rclone copyto "$DRIVE_REMOTE/$ev" "$RUNNER_TEMP/r.events.jsonl"
-              ( cd collector && timeout 1500 python overlay.py "$RUNNER_TEMP/r.mp4" --events "$RUNNER_TEMP/r.events.jsonl" \
+              mkdir -p "$RUNNER_TEMP/rr"; RV="$RUNNER_TEMP/rr/$(basename "$vid")"
+              rclone copyto "$DRIVE_REMOTE/$vid" "$RV" && rclone copyto "$DRIVE_REMOTE/$ev" "$RUNNER_TEMP/r.events.jsonl"
+              ( cd collector && timeout 1500 python overlay.py "$RV" --events "$RUNNER_TEMP/r.events.jsonl" \
                   --out "$RUNNER_TEMP/r_out.mp4" 2>&1 | tr '\r' '\n' | grep -v "^frame=.*" | tail -60 ) || true
-              ( cd collector && timeout 1500 python overlay.py "$RUNNER_TEMP/r.mp4" --events "$RUNNER_TEMP/r.events.jsonl" \
+              ( cd collector && timeout 1500 python overlay.py "$RV" --events "$RUNNER_TEMP/r.events.jsonl" \
                   --out "$RUNNER_TEMP/r_out2.mp4" 2>&1 | tr '\r' '\n' | grep "^frame=" | awk 'NR%40==0' | tail -40 ) || true
               ls -la "$RUNNER_TEMP"/r_out*.mp4 || true
               for f in "$RUNNER_TEMP"/r_out*.mp4; do ffprobe -v error -show_entries format=duration -of csv=p=0 "$f"; done
