@@ -1,5 +1,5 @@
 """Vánoční vzhled overlaye a miniatur (9. 12. 2026, Jakub): věnce z chvojí se světýlky, mašle, baňky, sněhové
-čepice, čepice Santy, vločky. Zapíná se samo podle dne vysílání (výchozí 21.–26. 12. 2026), ručně OVERLAY_XMAS=1/0.
+čepice, čepice Santy, vločky. Zapíná se samo podle dne vysílání (výchozí 20.–26. 12. 2026), ručně OVERLAY_XMAS=1/0.
 Všechno se kreslí v Pillow (supersampling 2×) do průhledných obrázků – overlay.py je skládá jako obrázkové vrstvy,
 thumbs.py rovnou do miniatury. Po svátcích stačí soubor nechat (mimo období se nic nekreslí) nebo ho smazat i s voláními."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ import random
 import re
 from datetime import date
 
-XMAS_FROM = os.getenv("OVERLAY_XMAS_FROM", "2026-12-21")
+XMAS_FROM = os.getenv("OVERLAY_XMAS_FROM", "2026-12-20")
 XMAS_TO = os.getenv("OVERLAY_XMAS_TO", "2026-12-26")
 
 GREENS = [(22, 92, 52), (30, 112, 62), (16, 74, 42), (40, 130, 72), (26, 100, 58)]
