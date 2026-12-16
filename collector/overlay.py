@@ -4157,7 +4157,10 @@ def build_center(ass: Ass, video_end: float) -> None:
             anim_free = max(anim_free, m["t"] + (FACE_HOLD if FACE_HOLD > 0 else
                                                   (9.0 if (m.get("total") or 0) >= 1000 else 7.0 if (m.get("total") or 0) >= 300 else 5.0)))
             if m["t"] <= video_end:
-                ass.thumbs.append({"t": round(m["t"] + 2.0, 2), "kind": "gift", "score": m.get("total") or 0})
+                # 16. 12.: efekt naskočí v obraze až ~3–4 s po bublině a hraje jen chvíli (Meow 16. 12.: +3 až +4,5 s) –
+                # thumbs.py snímek najde v okně (největší změna obrazu Adél proti stavu před darem)
+                ass.thumbs.append({"t": round(m["t"] + 3.5, 2), "kind": "gift", "score": m.get("total") or 0,
+                                   "face": True, "ref": -4.0, "win": [-2.0, 4.5]})   # vůči t (díly se posouvají jen v t)
                 ass.chapters.append({"t": m["t"], "title": f"{m['gift']} x{m['count']} od @{m['who']}"
                                      f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
                                  "coins": m.get("total") or 0})
