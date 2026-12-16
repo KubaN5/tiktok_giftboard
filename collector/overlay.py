@@ -3016,6 +3016,8 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
     return im
 
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
+XMAS_CHAIN = os.getenv("OVERLAY_XMAS_CHAIN", "1").strip().lower() not in ("0", "off", "no")   # 16. 12.: věnec mezi panely
+XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "120") or 120)                    # prověšení uprostřed (px)
 DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
 
@@ -6675,8 +6677,18 @@ def main() -> None:
         ass_file.write_text(ass_text, encoding="utf-8")
         if (GALERIE or MATERIAL or BACKDROP) and not geo.short:         # 14. 12.: stěna, panely a nadpisy galerie (Pillow)
             try:
-                (metal_base(ass) if MATERIAL else galerie_base(ass) if GALERIE
-                 else backdrop_img(geo, int(os.getenv("OVERLAY_BACKDROP_LUM", "160")))).save(Path(tmp) / "wall.png", compress_level=1)
+                wall_img = (metal_base(ass) if MATERIAL else galerie_base(ass) if GALERIE
+                            else backdrop_img(geo, int(os.getenv("OVERLAY_BACKDROP_LUM", "160"))))
+                if ass.xmas and XMAS_CHAIN and geo.board and geo.panel:   # 16. 12.: prověšený věnec za videem
+                    try:
+                        ch_ = xmas.chain(geo.cw, geo.ch, geo.board[0] + geo.board[2] - 6, geo.panel[0] + 6,
+                                         geo.board[1] + 10, XMAS_CHAIN_SAG)
+                        wall_img = wall_img.convert("RGBA")
+                        wall_img.alpha_composite(ch_)
+                        wall_img = wall_img.convert("RGB")
+                    except Exception as ex:
+                        print(f"Vánoční řetěz nejde ({type(ex).__name__}: {ex})")
+                wall_img.save(Path(tmp) / "wall.png", compress_level=1)
                 geo.wall_png = str(Path(tmp) / "wall.png")
             except Exception as ex:
                 print(f"Pozadí galerie se nepodařilo nakreslit ({type(ex).__name__}: {ex})")

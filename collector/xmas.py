@@ -200,3 +200,18 @@ def strip(w: int, thick: float = 16, sag: float = 0, baubles: int = 0, bows: boo
         c.bow(thick * 2, y, thick * 1.1)
         c.bow(w - thick * 2, y, thick * 1.1)
     return c.image()
+
+
+def chain(w: int, h: int, x0: float, x1: float, y: float, sag: float, thick: float = 14, seed: int = 41):
+    """16. 12. (Jakub): prověšený věnec se světýlky od rohu panelu dárců k rohu komentářů. Kreslí se do pozadí
+    (pod video), takže uprostřed vede „za“ vysíláním a je vidět jen v mezerách vedle videa. Vrací RGBA w×h."""
+    c = Canvas(w, h, seed=seed)
+    n = max(2, int((x1 - x0) // (thick * 0.7)))
+    pts = [(x0 + (x1 - x0) * k / n, y + sag * math.sin(math.pi * k / n)) for k in range(n + 1)]
+    c.garland(pts, thick)
+    for k, f in enumerate((0.09, 0.16, 0.84, 0.91)):     # baňky v mezerách mezi panely a videem
+        x = x0 + (x1 - x0) * f
+        c.bauble(x, y + sag * math.sin(math.pi * f) + thick * 1.2, thick * 0.6, BAUBLES[k % len(BAUBLES)])
+    c.bow(x0 + thick * 0.6, y, thick * 1.0)
+    c.bow(x1 - thick * 0.6, y, thick * 1.0)
+    return c.image()
