@@ -3021,7 +3021,7 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
 XMAS_CHAIN = os.getenv("OVERLAY_XMAS_CHAIN", "1").strip().lower() not in ("0", "off", "no")   # 16. 12.: věnec mezi panely
 XMAS_VIDEO_SNOW = os.getenv("OVERLAY_XMAS_VIDEO_SNOW", "1").strip().lower() not in ("0", "off", "no")
-XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "20"))   # o kolik px níž pruh duelu pod sněhem
+XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "12"))   # o kolik px níž pruh duelu pod sněhem
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
