@@ -206,7 +206,12 @@ def gen_segment(rng: random.Random, magic: bool = False) -> list[Act]:
         menu = ["wave", "balance", "hop", "sit", "stumble", "dance", "juggle", "look", "slide", "swing", "nap"]
         weights = [3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 1]
         napped = False
-        for _ in range(rng.randint(3, 5)):
+        rest_at = rng.randint(0, 2) if rng.random() < 0.4 else -1   # 16. 12. (Jakub): občas si na ~půl minuty
+        for n_ in range(rng.randint(3, 5)):                          # sedne doprostřed věnce
+            if n_ == rest_at:
+                go(rng.uniform(0.47, 0.53))
+                here("rest", rng.uniform(28.0, 36.0))
+                continue
             k = rng.choices(menu, weights)[0]
             if k == "nap" and napped:
                 k = "wave"
@@ -303,6 +308,22 @@ def pose_at(t: float, acts: list[Act], path: Path) -> tuple[Pose, float, float, 
         p.arm_l, p.arm_r = 25, 30
         if a.extra.get("wave") and 0.35 < q < 0.6:
             p.arm_r = 140 + 20 * math.sin(t * 15)
+    elif a.kind == "rest":                               # delší posezení uprostřed věnce: pohupuje nohama,
+        p.sit = 1.0                                      # mrká, rozhlédne se, občas zamává
+        amp = 10 + 8 * math.sin(t * 0.35)
+        sw = math.sin(t * 2 * math.pi * 0.7)
+        p.leg_l, p.leg_r = amp * sw, -amp * sw
+        p.arm_l, p.arm_r = 25, 30
+        p.hat = 0.3 * math.sin(t * 1.3)
+        p.tilt = 2 * math.sin(t * 0.8)
+        if (t % 4.3) < 0.15:                              # mrknutí
+            p.eyes = 0.0
+        cyc = t % 16.0
+        if 6.0 < cyc < 8.2:                              # zamává
+            p.arm_r = 140 + 20 * math.sin(t * 15)
+            p.mouth = "o" if int(t * 3) % 2 else "smile"
+        elif 11.0 < cyc < 13.5:                          # rozhlédne se na druhou stranu
+            p.facing = -facing
     elif a.kind == "turn":
         p.facing = facing if q > 0.5 else -facing
         p.lift = 4 * math.sin(math.pi * q)
