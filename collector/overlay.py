@@ -35,6 +35,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -3018,6 +3019,8 @@ def pill(text: str, bg: tuple, fg: tuple, h: int):
 
 DEL_HEAD = os.getenv("OVERLAY_DEL_HEAD", "header").strip().lower()
 XMAS_CHAIN = os.getenv("OVERLAY_XMAS_CHAIN", "1").strip().lower() not in ("0", "off", "no")   # 16. 12.: věnec mezi panely
+XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
+XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
 DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
@@ -6764,6 +6767,22 @@ def main() -> None:
                     cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                     layers.append({"idx": idx, "x": xm.box[0], "y": xm.box[1], "enable": xm.spans(layer_end)})
                     idx += 1
+        if ass.xmas and XMAS_ELF and ass.xm_l and ass.xm_l.items and geo.board and geo.panel:
+            try:                                         # 16. 12.: skřítek na věnci (elf.py), jen během vysílání
+                import elf
+                x0e, x1e, ye = geo.board[0] + geo.board[2] - 6, geo.panel[0] + 6, geo.board[1] + 10
+                box_e = (int(x0e - 60), 0, int(x1e - x0e + 120), int(ye + XMAS_CHAIN_SAG + 120))
+                t_e = time.monotonic()
+                lst_e = elf.build_show(str(Path(tmp) / "elf"), elf.Path(x0e, x1e, ye, XMAS_CHAIN_SAG), box_e,
+                                       out_len + (OUTRO_LEN if outro else 0.0) + 60,
+                                       seed=int(ass.stamp.strftime("%Y%m%d%H%M")), scale=XMAS_ELF_SCALE,
+                                       ffmpeg=ffmpeg)
+                print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s")
+                cmd += ["-f", "concat", "-safe", "0", "-i", lst_e]
+                layers.append({"idx": idx, "x": box_e[0], "y": box_e[1], "enable": ass.xm_l.spans(layer_end)})
+                idx += 1
+            except Exception as ex:
+                print(f"Skřítek na věnci nejde ({type(ex).__name__}: {ex})")
         if ass.pics:
             lst = ass.pics.write(Path(tmp), layer_end, upto=out_len + (OUTRO_LEN if outro else 0.0) + 5)
             if lst:
