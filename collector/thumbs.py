@@ -177,13 +177,24 @@ def _amount_layer(text: str, size: int, stroke: int) -> Image.Image:
             dd.polygon([(x, h), (x + st, h), (x + st + h, 0), (x + h, 0)], fill=(255, 250, 245))
     elif XMAS and XMAS_AMOUNT == "red":
         fill = _gradient(w, h, (255, 90, 90), (176, 12, 28))
+    if HELL:                                             # žhavý kov: bílo-žlutá nahoře → oranžová → rudá dole
+        fill = Image.new("RGB", (w, h), (170, 14, 6))
+        fill.paste(_gradient(w, pad + th // 2, (255, 246, 170), (255, 150, 20)), (0, 0))
+        fill.paste(_gradient(w, th - th // 2, (255, 150, 20), (190, 22, 8)), (0, pad + th // 2))
+        glow = Image.new("L", (w, h), 0)               # oranžová zář kolem obrysu
+        ImageDraw.Draw(glow).text(o, text, font=font, fill=255, stroke_width=stroke * 3, stroke_fill=255)
+        glow = glow.filter(ImageFilter.GaussianBlur(stroke * 2.2))
+        under = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        under.paste(Image.new("RGBA", (w, h), (255, 90, 0, 255)), (0, 0), glow.point(lambda v: min(255, v * 1.3)))
+        layer = Image.alpha_composite(under, layer)
     layer.paste(fill.convert("RGBA"), (0, 0), fm)
     if XMAS:
         layer = _snow_on_text(layer, fm, size)
     return layer
 
 
-XMAS_AMOUNT = os.getenv("THUMB_XMAS_AMOUNT", "gold")   # vánoční částka: gold / candy / red (vždy se sněhem)
+XMAS_AMOUNT = os.getenv("THUMB_XMAS_AMOUNT", "gold")
+HELL = os.getenv("THUMB_STYLE", "") == "peklo"     # 17. 12.: „Zpět v pekle!“ – ohnivý nápis, plameny dole, rudý rámeček   # vánoční částka: gold / candy / red (vždy se sněhem)
 
 
 def _snow_on_text(layer: Image.Image, fm: Image.Image, size: int) -> Image.Image:
@@ -229,9 +240,56 @@ def _snow_on_text(layer: Image.Image, fm: Image.Image, size: int) -> Image.Image
         return layer
 
 
+def hell_scene(img: Image.Image, seed: int = 7) -> Image.Image:
+    """17. 12.: peklo – rudý nádech do krajů, žár a plameny podél spodního okraje, jiskry (obraz uprostřed zůstává)."""
+    import math
+    import random
+    rnd = random.Random(seed)
+    out = img.convert("RGBA")
+    w, h = out.size
+    vig = Image.new("L", (w, h), 0)                      # rudá vinětace – kraje a spodek do ruda
+    ImageDraw.Draw(vig).ellipse([w * 0.12, -h * 0.25, w * 0.88, h * 0.95], fill=255)
+    vig = vig.filter(ImageFilter.GaussianBlur(h * 0.16)).point(lambda v: round((255 - v) * 0.8))
+    out.paste(Image.new("RGBA", (w, h), (110, 4, 0, 255)), (0, 0), vig)
+    heat = Image.new("L", (w, h), 0)                     # žár u spodního okraje
+    ImageDraw.Draw(heat).rectangle([0, h * 0.8, w, h], fill=200)
+    out.paste(Image.new("RGBA", (w, h), (255, 70, 0, 255)), (0, 0), heat.filter(ImageFilter.GaussianBlur(h * 0.07)))
+    fh = h * 0.36
+    for col, hk, blur in (((170, 12, 0), 1.0, 0.010), ((255, 84, 0), 0.75, 0.008),
+                          ((255, 175, 30), 0.5, 0.007), ((255, 240, 170), 0.25, 0.006)):
+        m = Image.new("L", (w, h), 0)
+        d = ImageDraw.Draw(m)
+        x = -w * 0.02
+        while x < w * 1.02:
+            bw = w * rnd.uniform(0.035, 0.08)
+            ht = fh * hk * rnd.uniform(0.5, 1.0)
+            lean = rnd.uniform(-0.5, 0.5)
+            pts = []                                     # jazyk plamene: zaoblený spodek, zvlněné boky, špička
+            for i in range(25):
+                u = i / 24
+                yy = h - ht * u
+                half = bw / 2 * math.sin(math.pi * (1 - u) ** 0.8 * 0.5 + 0.0) * (1 - u) ** 0.35
+                cx = x + bw / 2 + lean * bw * u ** 1.6 + math.sin(u * 7 + x) * bw * 0.06
+                pts.append((cx - half, yy))
+            pts += [(2 * (x + bw / 2 + lean * bw * (i / 24) ** 1.6 + math.sin((i / 24) * 7 + x) * bw * 0.06) - px, py)
+                    for i, (px, py) in reversed(list(enumerate(pts)))]
+            d.polygon(pts, fill=255)
+            x += bw * rnd.uniform(0.4, 0.75)
+        m = m.filter(ImageFilter.GaussianBlur(h * blur))
+        out.paste(Image.new("RGBA", (w, h), col + (255,)), (0, 0), m)
+    d = ImageDraw.Draw(out)                              # jiskry
+    for _ in range(90):
+        x, y = rnd.uniform(0, w), h - rnd.uniform(fh * 0.5, h * 0.8)
+        r = rnd.uniform(1.2, 3.5) * h / 1000
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, rnd.randint(150, 230), 60, rnd.randint(150, 255)))
+    return out
+
+
 def draw_amount(frame: Image.Image, text: str) -> Image.Image:
     """Velká zlatá částka dole uprostřed; zbytek snímku beze změny."""
     w, h = frame.size
+    if HELL:
+        frame = hell_scene(frame)
     k = h / REF_H
     layer = _amount_layer(text, max(round(FONT_PX * k), 20), max(round(STROKE * k), 2))
     if layer.width > w * 0.9:                          # dlouhá částka na úzkém snímku – zmenšit
@@ -531,7 +589,8 @@ def frame_live(img: Image.Image) -> Image.Image:
     ImageDraw.Draw(ring).rectangle([t, t, w - 1 - t, h - 1 - t], fill=0)
     out.paste(Image.new("RGBA", (w, h), FRAME_BG + (255,)), (0, 0), ring)
     d = ImageDraw.Draw(out)
-    d.rectangle([t, t, w - 1 - t, h - 1 - t], outline=FRAME_RED, width=max(3, round(h * 0.006)))
+    d.rectangle([t, t, w - 1 - t, h - 1 - t], outline=(255, 110, 0) if HELL else FRAME_RED,
+                width=max(3, round(h * 0.006)))
     if XMAS:                                             # věnec přes horní okraj, štítek LIVE nad ním
         out = frame_xmas(out)
         d = ImageDraw.Draw(out)

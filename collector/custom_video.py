@@ -8,7 +8,9 @@ Vzhled = ostrý (proměnné v workflow), ne vánoční. Výsledek na Drive <cíl
 náhled jednoho snímku a zpráva na Telegram. Databáze, fronta ani YouTube se nemění.
 
 Konfigurace .github/vlastni-video.txt: „video: _prace/Video Project 4.mp4“ (cesta na Drivu), volitelně „cekat: 90“
-(minut čekat, než se soubor na Drive nahraje), „ucet: a_d_e_ll_o_ff_i_c_i_a_l_“, „profilovky: _prace/x.avatars.zip“.
+(minut čekat, než se soubor na Drive nahraje), „ucet: a_d_e_ll_o_ff_i_c_i_a_l_“, „profilovky: _prace/x.avatars.zip“,
+„miniatura: Zpět v pekle!“ (kandidáti na miniaturu s tímto nápisem místo částky), „styl: peklo“ (vzhled miniatury),
+„jen miniatury: ano“ (video už je hotové na Drivu → jen miniatury z něj).
 """
 
 from __future__ import annotations
@@ -52,6 +54,30 @@ def alltime(streamer: str) -> list[dict]:
              "diamonds": int(x.get("diamonds") or 0)} for x in r.json() or [] if int(x.get("diamonds") or 0) > 0]
 
 
+async def make_thumbs(cfg: dict, video: Path, name: str, folder: str, ffmpeg: str) -> None:
+    """Kandidáti na miniaturu z hotového videa: snímky rovnoměrně po videu, nápis z „miniatura:“ místo částky."""
+    if cfg.get("styl"):
+        os.environ["THUMB_STYLE"] = cfg["styl"]
+    import thumbs                                        # až po nastavení stylu (čte se při importu)
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(video)], capture_output=True, text=True).stdout.strip() or 0)
+    n = int(cfg.get("pocet") or 8)
+    moments = [{"t": round(dur * (i + 0.5) / n, 1), "kind": "gift", "score": 1} for i in range(n)]
+    out_dir = video.parent / "miniatury"
+    files = thumbs.make(ffmpeg, video, moments, cfg["miniatura"], out_dir, dur, count=n)
+    if not files:
+        log.warning("Miniatury: žádný snímek")
+        return
+    for f in files:
+        render_job.rclone_ok("copyto", str(f), f"{folder}/miniatury_{name}/{f.name}")
+    log.info("Miniatury: %s", ", ".join(f.name for f in files))
+    if tracker.TELEGRAM:
+        await tracker.TELEGRAM.send_photos([(f.name, f.read_bytes()) for f in files][:10],
+                                           f"🖼 <b>Kandidáti na miniaturu</b> · {tracker.tg_escape(name)} · "
+                                           f"„{tracker.tg_escape(cfg['miniatura'])}“\nDrive: <code>"
+                                           f"{tracker.tg_escape(folder)}/miniatury_{tracker.tg_escape(name)}</code>")
+
+
 async def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -64,6 +90,14 @@ async def main() -> int:
     name = Path(src_rel).stem
     work = Path(os.getenv("RUNNER_TEMP", "/tmp")) / "vlastni"
     work.mkdir(parents=True, exist_ok=True)
+    folder = f"{remote}/_nahledy/vlastni"
+    if (cfg.get("jen miniatury") or "").lower() in ("ano", "1", "yes"):   # video už je hotové na Drivu
+        out = work / f"{name}_overlay.mp4"
+        if not render_job.rclone_ok("copyto", f"{folder}/{out.name}", str(out)):
+            log.warning("Hotové video %s na Drivu není", out.name)
+            return 1
+        await make_thumbs(cfg, out, name, folder, ffmpeg)
+        return 0
 
     # video může být ještě na cestě na Drive (Disk Google v počítači nahrává) → počkat
     video = work / f"{name.replace(' ', '_')}.mp4"
@@ -114,7 +148,6 @@ async def main() -> int:
     for x in (r.stdout or "").splitlines():
         if x.startswith(("⏱", "Události", "Hotovo")):
             log.info("   %s", x[:300])
-    folder = f"{remote}/_nahledy/vlastni"
     if r.returncode == 0 and out.exists() and render_job.rclone_ok("copyto", str(out), f"{folder}/{out.name}"):
         length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                                        str(out)], capture_output=True, text=True).stdout.strip() or 0)
@@ -129,6 +162,8 @@ async def main() -> int:
     log.info(msg)
     if tracker.TELEGRAM:
         await tracker.TELEGRAM.send(msg)
+    if code == 0 and cfg.get("miniatura"):
+        await make_thumbs(cfg, out, name, folder, ffmpeg)
     return code
 
 
