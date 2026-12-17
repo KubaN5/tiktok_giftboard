@@ -1,2 +1,3 @@
 # Kontrola zvuku – najdi: = výpis souborů na Drivu
-najdi: Video*Project
+najdi: roject
+najdi: ideo
