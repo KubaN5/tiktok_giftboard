@@ -1,0 +1,4 @@
+# Vlastní video v našem layoutu (workflow „Vlastní video v layoutu“) – spustí se pushnutím změny tohoto souboru
+# do větve overlay-galerie. video = cesta na Drivu; cekat = kolik minut čekat, než se video na Drive nahraje.
+video: _prace/Video Project 4.mp4
+cekat: 120

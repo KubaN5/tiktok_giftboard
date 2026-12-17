@@ -2479,8 +2479,9 @@ def build_board(ass: Ass, gifts: list[dict], vt, video_end: float, alltime: list
         states.append((e["t"], [dict(d) for d in order], best, key))
     ass.totals_final = {k: dict(v) for k, v in totals.items()}
     first_gift = next((vt(s[0]) for s in states if s[1]), forever)
-    ass.add(0, first_gift, "Text", rf"{{\an5\pos({px + pw // 2},{top + live_n * live_h // 2})\fs26\c{P_FAINT}}}"
-                                   "Zatím žádné dary", 1)
+    if not PLAIN:
+        ass.add(0, first_gift, "Text", rf"{{\an5\pos({px + pw // 2},{top + live_n * live_h // 2})\fs26\c{P_FAINT}}}"
+                                       "Zatím žádné dary", 1)
     for i, (t, order, best, who_now) in enumerate(states):
         start = vt(t) if t != float("-inf") else -1.0
         end = vt(states[i + 1][0]) if i + 1 < len(states) else vt(video_end)
@@ -2932,8 +2933,9 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     first = vt(comments[0]["t"]) if comments else forever
     if off and off[0][0] < (comments[0]["t"] if comments else float("inf")):
         first = min(first, vt(off[0][0]))
-    ass.add(0, first, "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs26\c{P_FAINT}}}"
-                              "Zatím žádné komentáře", 1)
+    if not PLAIN:
+        ass.add(0, first, "Text", rf"{{\an5\pos({px + pw // 2},{(top + bottom) // 2})\fs26\c{P_FAINT}}}"
+                                  "Zatím žádné komentáře", 1)
     if not comments:
         return
 
@@ -3536,6 +3538,8 @@ def _faded(im, alpha: float):
     return out
 
 
+PLAIN = os.getenv("OVERLAY_PLAIN", "0") == "1"   # 17. 12.: vlastní video bez dat – jen celkové top 3, bez štítku
+                                                  # „Aktuálně vybráno“ a bez nápisů „Zatím žádné dary / komentáře“
 SCORE_H = 112            # px – blok „Vybráno / rekord / duely“ pod hlavičkou panelu komentářů
 
 
@@ -6331,7 +6335,8 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
     build_battles(ass, lag_battles(parse_battles(events), BATTLE_LAG), our_side(events, streamer), vt, video_end)
     if not geo.short:
         n0 = len(ass.lines)
-        build_scoreboard(ass, gifts, vt, video_end)
+        if not PLAIN:
+            build_scoreboard(ass, gifts, vt, video_end)
         ass.score_lines = (n0, len(ass.lines))          # 15. 12.: schová se během přehledu ztlumených
         if ass.xmas:
             build_xmas_decor(ass, panel_end - t0 + delay - offset + 60)
