@@ -638,25 +638,34 @@ SEI_REMAP = os.getenv("OVERLAY_SEI_REMAP", "1") == "1"   # 16. 12.: jen při roz
 REMAP_VF = ""                # 16. 12.: přepočet času obrazu podle kamery (sei_remap) – připojí se za fix_pts()
 
 
-def sei_remap(video: Path, scan: float = 240.0) -> tuple[list[tuple[float, float]], float]:
+def sei_remap(video: Path, scan: float = 240.0, max_t: float | None = None,
+              budget: float = 120.0) -> tuple[list[tuple[float, float]], float]:
     """16. 12.: při sekání streamu TikTok „ztrácí“ čas obrazu – časové značky snímků běží pomaleji než kamera
     (16. 12. díl 6: od 5. min se rozdíl zvětšoval až na +188 s, 12 min vysílání bylo ve videu 9 min; zvuk měl
     správnou délku). Vrátí body (čas snímku od začátku videa, o kolik je skutečný čas kamery napřed oproti začátku)
-    a konec obrazu. Bez SEI nebo když se rozdíl nemění (< 1,5 s) → prázdný seznam."""
+    a konec obrazu. Bez SEI nebo když se rozdíl nemění (< 1,5 s) → prázdný seznam.
+    17. 12.: čte se jen do max_t s videa a nejvýš budget s – 6. 12. díl 1 (36 s videa) se četl 35 min a render
+    celého vysílání se tím protáhl o ~50 min."""
     try:
         import av
     except ImportError:
         return [], 0.0
     pat = re.compile(rb'"capture_camera"\s*:\s*(\d{12,14})')
     rows, first, last = [], None, 0.0
+    t_start = time.monotonic()
     try:
         with av.open(str(video)) as c:
             st = c.streams.video[0]
             for pkt in c.demux(st):
+                if time.monotonic() - t_start > budget:
+                    print(f"Přepočet času podle SEI vynechán: čtení videa trvá přes {budget:.0f} s")
+                    return [], 0.0
                 if pkt.pts is None:
                     continue
                 pts = float(pkt.pts * st.time_base)
                 first = pts if first is None else min(first, pts)
+                if max_t is not None and pts - first > max_t:
+                    break
                 last = max(last, pts)
                 m = pat.search(bytes(pkt))
                 if m:
@@ -6668,6 +6677,14 @@ def clock(v: str) -> float:
         raise argparse.ArgumentTypeError(f"čas „{v}“ – zadej sekundy nebo mm:ss / h:mm:ss")
 
 
+_T_START = time.monotonic()
+
+
+def tick(label: str) -> None:
+    """17. 12.: časy jednotlivých kroků renderu do výpisu (full_preview je předá do logu)."""
+    print(f"⏱ {label}: {time.monotonic() - _T_START:.0f} s", flush=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Vypálí do záznamu LIVE dary, komentáře a bitvy.")
     p.add_argument("video", type=Path)
@@ -6747,7 +6764,7 @@ def main() -> None:
     global REMAP_VF
     remap_pending = None
     if SEI_SYNC and SEI_REMAP and not a.from_db and not a.start_time and t0 == cap0_used[0]:
-        knots, v_end = sei_remap(video)
+        knots, v_end = sei_remap(video, max_t=duration + 120, budget=60 + 0.1 * duration)
         if knots:
             d_off = 0.0                                  # posun v čase offset (náhled od --start) – výstup začne v 0
             for i in range(len(knots)):
@@ -6794,6 +6811,7 @@ def main() -> None:
     if remap_pending:                                    # x = čas snímku od začátku videa (fix_pts přičte v_lead)
         knots, d_off = remap_pending
         REMAP_VF = f",setpts='(T+({remap_expr(knots, offset - v_lead)})-({d_off:.4f}))/TB'"
+    tick("před hledáním výřezů (SEI hotovo)" + (" – přepočet času podle kamery zapnutý" if REMAP_VF else ""))
     for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length, v_lead):
         if e - shift > 0:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
@@ -6813,6 +6831,7 @@ def main() -> None:
     if a.frame is None and a.duration:
         out_len = min(out_len, max(duration - offset, 0.0))
     outro = a.outro and not a.short and a.frame is None and offset + out_len >= duration - 0.5
+    tick("výřezy hotové")
     ass = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime, avatars=not a.ass_only,
                     stats=stats, intro=a.intro and not a.short, outro=outro, short_title=a.short_title,
                     out_len=out_len if a.frame is None else max(duration - offset, 0.0))
@@ -7005,7 +7024,9 @@ def main() -> None:
                     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
         print("Vyrábím:", out)
+        tick(f"příprava hotová, skládání videa ({out_len:.0f} s, {len(layers)} vrstev)")
         code = run_ffmpeg(cmd, tmp)
+        tick("skládání hotové")
         if code != 0:
             sys.exit(f"ffmpeg skončil s chybou {code}")
     if a.frame is None and a.short:                      # 14. 12.: chvíle animace daru ve klipu (miniatura kompilace)
