@@ -68,7 +68,14 @@ async def make_thumbs(cfg: dict, video: Path, name: str, folder: str, ffmpeg: st
     n = int(cfg.get("pocet") or 8)
     moments = [{"t": round(dur * (i + 0.5) / n, 1), "kind": "gift", "score": 1} for i in range(n)]
     out_dir = video.parent / "miniatury"
-    files = thumbs.make(ffmpeg, video, moments, cfg["miniatura"], out_dir, dur, count=n)
+    views, canvas = None, None
+    side = video.with_suffix(".thumbs.json")             # kde je v overlayi obraz (po renderu je soubor vedle videa)
+    if side.exists():
+        info = json.loads(side.read_text(encoding="utf-8"))
+        views, canvas = info.get("views"), info.get("canvas")
+    if cfg.get("obraz"):                                 # ručně „obraz: x,y,w,h“ (na plátně 1920×1080)
+        views, canvas = [[0, 1e7, [int(v) for v in cfg["obraz"].split(",")]]], [1920, 1080]
+    files = thumbs.make(ffmpeg, video, moments, cfg["miniatura"], out_dir, dur, count=n, views=views, canvas=canvas)
     if not files:
         log.warning("Miniatury: žádný snímek")
         return
@@ -91,6 +98,22 @@ async def make_thumbs(cfg: dict, video: Path, name: str, folder: str, ffmpeg: st
                                            f"🖼 <b>Kandidáti na miniaturu</b> · {tracker.tg_escape(name)} · "
                                            f"„{tracker.tg_escape(cfg['miniatura'])}“\nDrive: <code>"
                                            f"{tracker.tg_escape(folder)}/miniatury_{tracker.tg_escape(name)}</code>")
+
+
+async def set_thumb(cfg: dict, out: Path, vid: str) -> int:
+    from youtube_api import YouTube
+    yt = YouTube.from_env()
+    n = int(cfg.get("vybrana") or 1)
+    thumb = out.parent / "miniatury" / f"{out.stem}_miniatura_{n}.jpg"
+    if not yt or not thumb.exists():
+        log.warning("Miniaturu nejde nastavit (YouTube %s, soubor %s)", bool(yt), thumb.exists())
+        return 1
+    await yt.set_thumbnail(vid, thumb.read_bytes())
+    log.info("Miniatura č. %d nastavena u https://youtu.be/%s", n, vid)
+    if tracker.TELEGRAM:
+        await tracker.TELEGRAM.send_photos([(thumb.name, thumb.read_bytes())],
+                                           f"🖼 Nová miniatura nastavena: https://youtu.be/{vid}")
+    return 0
 
 
 async def upload(cfg: dict, out: Path, name: str) -> int:
@@ -139,6 +162,8 @@ async def main() -> int:
             log.warning("Hotové video %s na Drivu není", out.name)
             return 1
         await make_thumbs(cfg, out, name, folder, ffmpeg)
+        if cfg.get("youtube id"):                        # video už na YouTube je → jen vyměnit miniaturu
+            return await set_thumb(cfg, out, cfg["youtube id"])
         if (cfg.get("youtube") or "").lower() in ("ano", "1"):
             return await upload(cfg, out, name)
         return 0

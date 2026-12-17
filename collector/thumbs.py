@@ -682,12 +682,12 @@ def center_video(frame: Image.Image, rect=None, canvas=None, blur: bool = False)
     """3. 12.: obraz (celé video nebo okna duelu) je v overlayi o kus vlevo od středu (žebříček je užší než panel
     komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí.
     Poloha se měří na snímku (find_video); rect/canvas jsou jen záloha, kdyby se měření nepovedlo."""
-    found = find_video(frame)
-    if found:
-        x, y, w, h = found
-    elif rect and canvas:
-        k = frame.width / float(canvas[0])
+    found = None if (rect and canvas) else find_video(frame)
+    if rect and canvas:                                  # 17. 12.: přesná poloha z overlaye má přednost – měření
+        k = frame.width / float(canvas[0])               # na pozadí „břidlice“ chytalo i kus pozadí (obraz mimo střed)
         x, y, w, h = (round(float(v) * k) for v in rect)
+    elif found:
+        x, y, w, h = found
     else:
         return blur_outside(frame, None) if blur else frame
     dx = round(frame.width / 2 - (x + w / 2))

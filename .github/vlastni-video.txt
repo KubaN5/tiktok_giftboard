@@ -7,6 +7,6 @@ miniatura: Zpět v pekle!
 styl: peklo
 jen miniatury: ano
 live: ne
-youtube: ano
-titulek: Zpět v pekle! | Shopaholic Adel
 vybrana: 8
+obraz: 623,49,552,981
+youtube id: CQ-587BPzQw
