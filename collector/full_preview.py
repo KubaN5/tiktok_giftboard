@@ -147,14 +147,24 @@ async def main() -> int:
         started = time.monotonic()
         outs: list[Path] = []
         ok = True
+        only_parts = {int(x) for x in (opts.get("dily") or "").replace(",", " ").split() if x.isdigit()}
         for idx, video in enumerate(local):
+            if only_parts and idx + 1 not in only_parts:  # 17. 12.: „dily: 1, 3“ = jen tyto díly (diagnostika)
+                continue
             out = work / "out" / f"{vname}_dil{idx + 1}.mp4"
             out.parent.mkdir(exist_ok=True)
             flags = [*(["--intro"] if idx == 0 else []), *(["--outro"] if idx == len(local) - 1 else [])]
             log.info("=== %s – díl %d/%d (%s)", vname, idx + 1, len(local), " ".join(f"{k}={v}" for k, v in env.items()))
+            t_part = time.monotonic()
             r = subprocess.run([sys.executable, "overlay.py", str(video), "--events", str(ev), "--out", str(out),
                                 "--ffmpeg", ffmpeg, *extra, *flags], env={**os.environ, **env},
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            # 17. 12.: délka dílu, doba renderu a časy kroků (render 6. 12. se skřítkem trval o 50 min déle)
+            dur_ = float(probe(video, "format=duration").split("x")[0] or 0)
+            log.info("díl %d: %.1f min videa, render %.1f min", idx + 1, dur_ / 60, (time.monotonic() - t_part) / 60)
+            for x in (r.stdout or "").splitlines():
+                if x.startswith("⏱") or x.startswith("Skřítek") or "SEI" in x or "kamery" in x:
+                    log.info("   %s", x[:400])
             if r.returncode != 0 or not out.exists():
                 log.warning("%s díl %d se nepovedl: %s", vname, idx + 1, (r.stderr or "")[-1500:])
                 ok = False

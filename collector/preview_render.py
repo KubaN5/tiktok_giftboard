@@ -39,7 +39,7 @@ def read_config(path: Path) -> tuple[dict, list[tuple[str, dict]]]:
         if not line or line.startswith("#") or ":" not in line:
             continue
         name, rest = (x.strip() for x in line.split(":", 1))
-        if name.lower() in ("delka", "uloha", "start", "usek"):
+        if name.lower() in ("delka", "uloha", "start", "usek", "dily"):
             opts[name.lower()] = rest
             continue
         env = {}

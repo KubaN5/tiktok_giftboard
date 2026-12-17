@@ -6668,6 +6668,14 @@ def clock(v: str) -> float:
         raise argparse.ArgumentTypeError(f"čas „{v}“ – zadej sekundy nebo mm:ss / h:mm:ss")
 
 
+_T_START = time.monotonic()
+
+
+def tick(label: str) -> None:
+    """17. 12.: časy jednotlivých kroků renderu do výpisu (full_preview je předá do logu)."""
+    print(f"⏱ {label}: {time.monotonic() - _T_START:.0f} s", flush=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Vypálí do záznamu LIVE dary, komentáře a bitvy.")
     p.add_argument("video", type=Path)
@@ -6794,6 +6802,7 @@ def main() -> None:
     if remap_pending:                                    # x = čas snímku od začátku videa (fix_pts přičte v_lead)
         knots, d_off = remap_pending
         REMAP_VF = f",setpts='(T+({remap_expr(knots, offset - v_lead)})-({d_off:.4f}))/TB'"
+    tick("před hledáním výřezů (SEI hotovo)" + (" – přepočet času podle kamery zapnutý" if REMAP_VF else ""))
     for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length, v_lead):
         if e - shift > 0:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
@@ -6813,6 +6822,7 @@ def main() -> None:
     if a.frame is None and a.duration:
         out_len = min(out_len, max(duration - offset, 0.0))
     outro = a.outro and not a.short and a.frame is None and offset + out_len >= duration - 0.5
+    tick("výřezy hotové")
     ass = build_ass(events, t0, a.delay, geo, duration, offset=offset, alltime=alltime, avatars=not a.ass_only,
                     stats=stats, intro=a.intro and not a.short, outro=outro, short_title=a.short_title,
                     out_len=out_len if a.frame is None else max(duration - offset, 0.0))
@@ -7005,7 +7015,9 @@ def main() -> None:
                     "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                     "-movflags", "+faststart", str(out)]
         print("Vyrábím:", out)
+        tick(f"příprava hotová, skládání videa ({out_len:.0f} s, {len(layers)} vrstev)")
         code = run_ffmpeg(cmd, tmp)
+        tick("skládání hotové")
         if code != 0:
             sys.exit(f"ffmpeg skončil s chybou {code}")
     if a.frame is None and a.short:                      # 14. 12.: chvíle animace daru ve klipu (miniatura kompilace)
