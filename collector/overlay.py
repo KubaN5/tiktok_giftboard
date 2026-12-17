@@ -656,8 +656,8 @@ def sei_remap(video: Path, scan: float = 240.0, max_t: float | None = None,
     try:
         with av.open(str(video)) as c:
             st = c.streams.video[0]
-            for n_pkt, pkt in enumerate(c.demux(st)):
-                if n_pkt % 500 == 0 and time.monotonic() - t_start > budget:
+            for pkt in c.demux(st):
+                if time.monotonic() - t_start > budget:
                     print(f"Přepočet času podle SEI vynechán: čtení videa trvá přes {budget:.0f} s")
                     return [], 0.0
                 if pkt.pts is None:
