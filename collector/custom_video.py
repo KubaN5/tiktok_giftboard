@@ -10,7 +10,9 @@ náhled jednoho snímku a zpráva na Telegram. Databáze, fronta ani YouTube se 
 Konfigurace .github/vlastni-video.txt: „video: _prace/Video Project 4.mp4“ (cesta na Drivu), volitelně „cekat: 90“
 (minut čekat, než se soubor na Drive nahraje), „ucet: a_d_e_ll_o_ff_i_c_i_a_l_“, „profilovky: _prace/x.avatars.zip“,
 „miniatura: Zpět v pekle!“ (kandidáti na miniaturu s tímto nápisem místo částky), „styl: peklo“ (vzhled miniatury),
-„jen miniatury: ano“ (video už je hotové na Drivu → jen miniatury z něj).
+„jen miniatury: ano“ (video už je hotové na Drivu → jen miniatury z něj), „live: ne“ (miniatura bez štítku LIVE),
+„nahled miniatur: ano“ (zmenšené kandidáty do logu – diag_dump), „youtube: ano“ + „titulek: …“ + „vybrana: N“
+(nahrát hotové video neveřejně na YouTube a nastavit N-tého kandidáta jako miniaturu).
 """
 
 from __future__ import annotations
@@ -58,6 +60,8 @@ async def make_thumbs(cfg: dict, video: Path, name: str, folder: str, ffmpeg: st
     """Kandidáti na miniaturu z hotového videa: snímky rovnoměrně po videu, nápis z „miniatura:“ místo částky."""
     if cfg.get("styl"):
         os.environ["THUMB_STYLE"] = cfg["styl"]
+    if (cfg.get("live") or "").lower() in ("ne", "0", "no"):
+        os.environ["THUMB_LIVE"] = "0"
     import thumbs                                        # až po nastavení stylu (čte se při importu)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                                 str(video)], capture_output=True, text=True).stdout.strip() or 0)
@@ -71,11 +75,49 @@ async def make_thumbs(cfg: dict, video: Path, name: str, folder: str, ffmpeg: st
     for f in files:
         render_job.rclone_ok("copyto", str(f), f"{folder}/miniatury_{name}/{f.name}")
     log.info("Miniatury: %s", ", ".join(f.name for f in files))
+    if (cfg.get("nahled miniatur") or "").lower() in ("ano", "1"):
+        from PIL import Image
+        small = []
+        for f in files:
+            im = Image.open(f).convert("RGB")
+            im.thumbnail((480, 270))
+            sp = f.with_name(f"nahled_{f.name}")
+            im.save(sp, quality=70)
+            small.append(str(sp))
+        subprocess.run([sys.executable, str(Path(__file__).with_name("diag_dump.py")), *small], check=False,
+                       env={**os.environ, "DUMP_MAX": "2000"})
     if tracker.TELEGRAM:
         await tracker.TELEGRAM.send_photos([(f.name, f.read_bytes()) for f in files][:10],
                                            f"🖼 <b>Kandidáti na miniaturu</b> · {tracker.tg_escape(name)} · "
                                            f"„{tracker.tg_escape(cfg['miniatura'])}“\nDrive: <code>"
                                            f"{tracker.tg_escape(folder)}/miniatury_{tracker.tg_escape(name)}</code>")
+
+
+async def upload(cfg: dict, out: Path, name: str) -> int:
+    """Hotové video neveřejně na YouTube + vybraný kandidát jako miniatura, odkaz na Telegram."""
+    from youtube_api import YouTube
+    yt = YouTube.from_env()
+    if not yt:
+        log.warning("Chybí YOUTUBE_* secrets")
+        return 1
+    title = cfg.get("titulek") or name
+    r = await yt.upload(out, title, cfg.get("popis") or "Galerie hanby – Shopaholic Adel", privacy="unlisted")
+    vid = r["id"]
+    log.info("Nahráno → https://youtu.be/%s (%s)", vid, r.get("privacy"))
+    n = int(cfg.get("vybrana") or 1)
+    thumb = out.parent / "miniatury" / f"{out.stem}_miniatura_{n}.jpg"
+    note = ""
+    if thumb.exists():
+        try:
+            await yt.set_thumbnail(vid, thumb.read_bytes())
+            note = f"\nMiniatura: kandidát č. {n}"
+        except Exception as ex:
+            note = f"\n⚠️ Miniatura se nenastavila: {tracker.tg_escape(str(ex)[:200])}"
+    log.info("Miniatura %s: %s", thumb.name, note.strip())
+    if tracker.TELEGRAM:
+        await tracker.TELEGRAM.send(f"📺 <b>{tracker.tg_escape(title)}</b> na YouTube (neveřejné)\n"
+                                    f"https://youtu.be/{vid}{note}")
+    return 0
 
 
 async def main() -> int:
@@ -97,6 +139,8 @@ async def main() -> int:
             log.warning("Hotové video %s na Drivu není", out.name)
             return 1
         await make_thumbs(cfg, out, name, folder, ffmpeg)
+        if (cfg.get("youtube") or "").lower() in ("ano", "1"):
+            return await upload(cfg, out, name)
         return 0
 
     # video může být ještě na cestě na Drive (Disk Google v počítači nahrává) → počkat

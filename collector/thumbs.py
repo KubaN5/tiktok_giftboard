@@ -594,6 +594,8 @@ def frame_live(img: Image.Image) -> Image.Image:
     if XMAS:                                             # věnec přes horní okraj, štítek LIVE nad ním
         out = frame_xmas(out)
         d = ImageDraw.Draw(out)
+    if os.getenv("THUMB_LIVE", "1") == "0":               # 17. 12.: miniatura bez štítku LIVE (vlastní video)
+        return out
     font = ImageFont.truetype(str(BADGE_FONT), max(round(h * 0.045), 10))
     l, tp, r, b = d.textbbox((0, 0), "LIVE", font=font)
     dot, px, py = round(h * 0.022), round(h * 0.03), round(h * 0.022)

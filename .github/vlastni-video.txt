@@ -6,3 +6,5 @@ cekat: 120
 miniatura: Zpět v pekle!
 styl: peklo
 jen miniatury: ano
+live: ne
+nahled miniatur: ano
