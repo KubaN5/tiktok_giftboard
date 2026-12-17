@@ -1642,11 +1642,13 @@ def blank_clip(out: str, w: int, h: int, n: int, fps: int = FPS, ffmpeg: str = "
 
 def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: float, seed: int,
                scale: float = 1.4, pool: int = 8, magic_every: float = 300.0, ffmpeg: str = "ffmpeg",
-               rect_at=None, snowman_every: float = 0.0, scenes: list | None = None) -> str:
+               rect_at=None, snowman_every: float = 0.0, scenes: list | None = None, scene_gap: float = 0.0) -> str:
     """Vyrobí zásobu úseků + úsek s nápisem a seznam pro concat demuxer pokrývající `length` sekund.
     Nápis se ukáže zhruba každých magic_every s (16. 12. Jakub: každých 5 min, ± půl minuty). Vrátí cestu k seznamu.
     rect_at(t) → ((x, y, w, h) obrazu, výřez duelu?) a snowman_every > 0: zhruba tak často scéna se sněhulákem;
-    do `scenes` se přidá (začátek, soubor, oblast, délka) – overlay.py ji dá jako samostatnou vrstvu."""
+    do `scenes` se přidá (začátek, soubor, oblast, délka) – overlay.py ji dá jako samostatnou vrstvu.
+    scene_gap > 0: místo toho všech pět scén (sněhulák, koulovačka, nápis, klouzačka, válení) pravidelně dokola,
+    mezi koncem jedné a začátkem další zhruba scene_gap s."""
     rng = random.Random(seed)
     out = FsPath(folder)
     out.mkdir(parents=True, exist_ok=True)
@@ -1750,6 +1752,39 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
                     fun.append([sl, "magic", sl, "koule"])
                 n_m += 1
         plan = sorted(plan + fun)
+        if scene_gap > 0:
+            # 17. 12. (Jakub): všech pět scén na stejné úrovni – dokola sněhulák, koulovačka, nápis, klouzačka,
+            # válení, mezi nimi zhruba minuta. Klouzačka a válení jen na sněhu duelu; mimo duel se přeskočí a přijdou
+            # na řadu hned, jak duel začne (zůstávají na začátku fronty).
+            NEED = {"snehulak": ("ledge", "magic"), "koule": ("ledge", "magic"), "text": None,
+                    "klouzacka": ("ledge",), "valeni": ("ledge",)}
+            queue = ["snehulak", "koule", "text", "klouzacka", "valeni"]
+            plan, targets = [], []
+            t_ = 40.0
+            while t_ < length - 20:
+                pick = None
+                if queue[0] != "text" and not scene_mode(t_ + 2, FUN + 3):
+                    t_ += 5                               # obraz se brzy mění (začátek/konec duelu) – počkat
+                    continue
+                for kd in queue:
+                    if NEED[kd] is None:
+                        pick, ln_ = (kd, None), mlen
+                        break
+                    m_ = scene_mode(t_ + 2, (SCENE if kd == "snehulak" else FUN) + 3)
+                    if m_ and m_[0] in NEED[kd]:
+                        pick = (kd, m_)
+                        ln_ = scene_file(kd, *m_)[1]
+                        break
+                if not pick or t_ + 2 + ln_ > length:
+                    t_ += 5
+                    continue
+                queue.remove(pick[0])
+                queue.append(pick[0])
+                if pick[1] is None:
+                    targets.append(t_ + 2)
+                else:
+                    plan.append([t_ + 2, pick[1][0], t_ + 2, pick[0]])
+                t_ += 2 + ln_ + scene_gap * rng.uniform(0.85, 1.15)
         if os.getenv("ELF_TEST_SCENES"):                 # zkouška: ELF_TEST_SCENES="koule@10,lopata@45"
             plan = []
             for it in os.getenv("ELF_TEST_SCENES").split(","):
