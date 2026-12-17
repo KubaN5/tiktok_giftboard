@@ -6919,7 +6919,8 @@ def main() -> None:
                                        seed=int(ass.stamp.strftime("%Y%m%d%H%M")), scale=XMAS_ELF_SCALE,
                                        magic_every=float(os.getenv("OVERLAY_XMAS_ELF_MAGIC", "300") or 300),
                                        ffmpeg=ffmpeg, rect_at=geo.at, snowman_every=XMAS_SNOWMAN, scenes=scenes_e,
-                                       scene_gap=XMAS_ELF_GAP if XMAS_SNOWMAN > 0 else 0.0)
+                                       scene_gap=XMAS_ELF_GAP if XMAS_SNOWMAN > 0 else 0.0,
+                                       wake_at=ass.span[0] if ass.span and ass.span[0] > 0 else None)   # 17. 12.: po úvodu spí
                 print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s, sněhuláci: " + ", ".join(f"{s_[0]:.0f} s ({Path(s_[1]).stem})" for s_ in scenes_e))
                 cmd += ["-f", "concat", "-safe", "0", "-i", lst_e]
                 elf_spans = ass.xm_l.spans(layer_end)

@@ -206,13 +206,8 @@ def gen_segment(rng: random.Random, magic: bool = False) -> list[Act]:
     else:
         menu = ["wave", "balance", "hop", "sit", "stumble", "dance", "juggle", "look", "slide", "swing", "nap"]
         weights = [3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 1]
-        napped = False
-        rest_at = rng.randint(0, 2) if rng.random() < 0.4 else -1   # 16. 12. (Jakub): občas si na ~půl minuty
-        for n_ in range(rng.randint(3, 5)):                          # sedne doprostřed věnce
-            if n_ == rest_at:
-                go(rng.uniform(0.47, 0.53))
-                here("rest", rng.uniform(28.0, 36.0))
-                continue
+        napped = False                                # 17. 12. (Jakub): delší odpočinek uprostřed věnce zrušen
+        for n_ in range(rng.randint(3, 5)):
             k = rng.choices(menu, weights)[0]
             if k == "nap" and napped:
                 k = "wave"
@@ -264,13 +259,22 @@ def gen_timed(rng: random.Random, d: float) -> list[Act]:
 
     def back(u_: float) -> float:
         return abs(u_ - HOME) / WALK + 1.0
+    # 17. 12. (Jakub): scény jsou po ~minutě, výplň je skoro všude – proto umí i sjezd z kopce a šlofík
     menu = [("wave", 2.4), ("balance", 3.8), ("hop", 2.2), ("sit", 6.0), ("stumble", 2.6), ("dance", 3.8),
-            ("juggle", 4.2), ("look", 2.4), ("swing", 5.5)]
+            ("juggle", 4.2), ("look", 2.4), ("swing", 5.5), ("slide", 2.2), ("nap", 12.0)]
+    weights = [3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+    napped = False
     for _ in range(40):
-        kind, kd = rng.choice(menu)
-        u_t = rng.uniform(0.4, 0.6) if kind in ("swing", "balance") else rng.uniform(0.25, 0.75)
-        cost = abs(u_t - st["u"]) / WALK + 1.0 + kd
-        if st["t"] + cost + back(u_t) > d - 0.8:
+        kind, kd = rng.choices(menu, weights)[0]
+        if kind == "nap" and napped:
+            continue
+        if kind == "slide":
+            u_t = rng.choice((0.26, 0.74))
+        else:
+            u_t = rng.uniform(0.4, 0.6) if kind in ("swing", "balance") else rng.uniform(0.25, 0.75)
+        to = 0.5 + (0.08 if u_t > 0.5 else -0.08) * rng.random() if kind == "slide" else u_t
+        cost = abs(u_t - st["u"]) / WALK + 1.0 + kd + (1.0 if kind == "slide" else 0.0)
+        if st["t"] + cost + back(to) > d - 0.8:
             if d - st["t"] - back(st["u"]) < 3:
                 break
             continue
@@ -281,6 +285,19 @@ def gen_timed(rng: random.Random, d: float) -> list[Act]:
                 st["f"] = f_
             add(Act("walk", abs(u_t - st["u"]) / WALK, st["u"], u_t))
             st["u"] = u_t
+        if kind == "slide":                               # sjezd z kopce do prostředka (z vyšší strany)
+            f_ = 1 if to > st["u"] else -1
+            if f_ != st["f"]:
+                add(Act("turn", 0.5, st["u"], st["u"]))
+                st["f"] = f_
+            add(Act("slide", kd, st["u"], to))
+            st["u"] = to
+            continue
+        if kind == "nap":
+            add(Act("nap", kd - 2.0, st["u"], st["u"]))
+            add(Act("stretch", 2.0, st["u"], st["u"]))
+            napped = True
+            continue
         ex = {"n": 2} if kind == "hop" else ({"wave": True} if kind == "sit" else {})
         add(Act(kind, kd, st["u"], st["u"], ex))
     if abs(st["u"] - HOME) > 0.01:
@@ -1642,13 +1659,15 @@ def blank_clip(out: str, w: int, h: int, n: int, fps: int = FPS, ffmpeg: str = "
 
 def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: float, seed: int,
                scale: float = 1.4, pool: int = 8, magic_every: float = 300.0, ffmpeg: str = "ffmpeg",
-               rect_at=None, snowman_every: float = 0.0, scenes: list | None = None, scene_gap: float = 0.0) -> str:
+               rect_at=None, snowman_every: float = 0.0, scenes: list | None = None, scene_gap: float = 0.0,
+               wake_at: float | None = None) -> str:
     """Vyrobí zásobu úseků + úsek s nápisem a seznam pro concat demuxer pokrývající `length` sekund.
     Nápis se ukáže zhruba každých magic_every s (16. 12. Jakub: každých 5 min, ± půl minuty). Vrátí cestu k seznamu.
     rect_at(t) → ((x, y, w, h) obrazu, výřez duelu?) a snowman_every > 0: zhruba tak často scéna se sněhulákem;
     do `scenes` se přidá (začátek, soubor, oblast, délka) – overlay.py ji dá jako samostatnou vrstvu.
     scene_gap > 0: místo toho všech pět scén (sněhulák, koulovačka, nápis, klouzačka, válení) pravidelně dokola,
-    mezi koncem jedné a začátkem další zhruba scene_gap s."""
+    mezi koncem jedné a začátkem další zhruba scene_gap s.
+    wake_at: konec úvodní obrazovky – do té doby skřítek spí, pak se protáhne a jako první vyčaruje nápis."""
     rng = random.Random(seed)
     out = FsPath(folder)
     out.mkdir(parents=True, exist_ok=True)
@@ -1659,6 +1678,12 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
         segs.append((f, render_segment(str(f), gen_segment(rng), path, box, scale, ffmpeg=ffmpeg, cache=cache)))
     mf = out / "elf_magic.mov"
     mlen = render_segment(str(mf), gen_segment(rng, magic=True), path, box, scale, ffmpeg=ffmpeg, cache=cache)
+    wake_f, wake_len = None, 0.0
+    if wake_at is not None:                               # 17. 12. (Jakub): po úvodu spí, vstane, protáhne se
+        wake_f = out / "elf_wake.mov"
+        wake_len = render_segment(str(wake_f), [Act("nap", max(0.5, wake_at) + 2.5, HOME, HOME),
+                                                Act("stretch", 2.0, HOME, HOME), Act("stand", 1.0, HOME, HOME)],
+                                  path, box, scale, ffmpeg=ffmpeg, cache=cache)
     targets, k = [], 1
     while k * magic_every < length:
         targets.append(k * magic_every + rng.uniform(-30, 30))
@@ -1761,6 +1786,10 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
             queue = ["snehulak", "koule", "text", "klouzacka", "valeni"]
             plan, targets = [], []
             t_ = 40.0
+            if wake_f:                                    # po probuzení nejdřív nápis, pak dál v pořadí
+                targets.append(wake_len + 3.0)
+                queue = ["klouzacka", "valeni", "snehulak", "koule", "text"]
+                t_ = wake_len + 3.0 + mlen + scene_gap * rng.uniform(0.85, 1.15) - 2
             while t_ < length - 20:
                 pick = None
                 if queue[0] != "text" and not scene_mode(t_ + 2, FUN + 3):
@@ -1799,6 +1828,9 @@ def build_show(folder: str, path: Path, box: tuple[int, int, int, int], length: 
     # vejdou, a zbytek úsekem na míru (gen_timed).
     items = sorted([(p_[0], "scene", p_) for p_ in plan] + [(x, "text", None) for x in targets], key=lambda x: x[0])
     lines, t, last = ["ffconcat version 1.0"], 0.0, []
+    if wake_f:
+        lines.append(f"file '{wake_f.name}'")
+        t = wake_len
     fills: list = []
 
     def normal() -> float:
