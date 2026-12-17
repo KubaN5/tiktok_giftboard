@@ -3113,6 +3113,7 @@ XMAS_SNOW_BAR = int(os.getenv("OVERLAY_XMAS_SNOW_BAR", "12"))   # o kolik px ní
 XMAS_ELF = os.getenv("OVERLAY_XMAS_ELF", "1").strip().lower() not in ("0", "off", "no")      # 16. 12.: skřítek na věnci
 XMAS_ELF_SCALE = float(os.getenv("OVERLAY_XMAS_ELF_SCALE", "1.4") or 1.4)
 XMAS_SNOWMAN = float(os.getenv("OVERLAY_XMAS_ELF_SNOWMAN", "300") or 0)   # 16. 12.: sněhulák zhruba každých N s (0 = vyp.)
+XMAS_ELF_GAP = float(os.getenv("OVERLAY_XMAS_ELF_GAP", "60") or 0)   # 17. 12.: všech 5 scén dokola, mezi nimi ~N s (0 = starý plán)
 XMAS_CHAIN_SAG = float(os.getenv("OVERLAY_XMAS_CHAIN_SAG", "70") or 70)                    # prověšení uprostřed (px)
 DEL_HIDE_SCORE = os.getenv("OVERLAY_DEL_HIDE_SCORE", "1").strip().lower() not in ("0", "off", "no")   # 15. 12.
 DEL_MERGE = os.getenv("OVERLAY_DEL_MERGE", "1").strip().lower() not in ("0", "off", "no")   # stejné texty → 1 řádek   # smazané/ztlumené: header (červená hlavička) / bar
@@ -6917,7 +6918,9 @@ def main() -> None:
                                        out_len + (OUTRO_LEN if outro else 0.0) + 60,
                                        seed=int(ass.stamp.strftime("%Y%m%d%H%M")), scale=XMAS_ELF_SCALE,
                                        magic_every=float(os.getenv("OVERLAY_XMAS_ELF_MAGIC", "300") or 300),
-                                       ffmpeg=ffmpeg, rect_at=geo.at, snowman_every=XMAS_SNOWMAN, scenes=scenes_e)
+                                       ffmpeg=ffmpeg, rect_at=geo.at, snowman_every=XMAS_SNOWMAN, scenes=scenes_e,
+                                       scene_gap=XMAS_ELF_GAP if XMAS_SNOWMAN > 0 else 0.0,
+                                       wake_at=ass.span[0] if ass.span and ass.span[0] > 0 else None)   # 17. 12.: po úvodu spí
                 print(f"Skřítek na věnci: {time.monotonic() - t_e:.0f} s, sněhuláci: " + ", ".join(f"{s_[0]:.0f} s ({Path(s_[1]).stem})" for s_ in scenes_e))
                 cmd += ["-f", "concat", "-safe", "0", "-i", lst_e]
                 elf_spans = ass.xm_l.spans(layer_end)
