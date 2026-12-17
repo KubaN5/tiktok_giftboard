@@ -37,6 +37,77 @@ def probe(video: Path, entries: str) -> str:
                            "csv=p=0:s=x", str(video)], capture_output=True, text=True).stdout.strip()
 
 
+def collect_thumbs(out: Path, th: dict, offset: float) -> None:
+    """Přečte <díl>.thumbs.json od overlaye (momenty, Kč za coin, top dárci, ztlumení, kde je obraz) a přičte posun
+    dílu – stejně jako tracker.py v ostré výrobě."""
+    from PIL import Image
+    side = out.with_suffix(".thumbs.json")
+    if not side.exists():
+        return
+
+    def img(name):
+        if not name:
+            return None
+        try:
+            with Image.open(out.with_name(name)) as im:
+                return im.convert("RGBA")
+        except Exception:
+            return None
+    try:
+        info = json.loads(side.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    th["moments"].extend({**m, "t": float(m["t"]) + offset} for m in info.get("moments") or [])
+    th["rate"] = float(info.get("czk_per_coin") or th["rate"])
+    th["coins"] = max(th["coins"], int(info.get("coins") or 0))
+    if info.get("span"):
+        s0, s1 = (float(x) + offset for x in info["span"])
+        th["span"] = (th["span"][0] if th["span"] else s0, s1)
+    if info.get("top"):
+        th["top"] = [{"who": r.get("who"), "coins": int(r.get("coins") or 0), "img": img(r.get("av"))}
+                     for r in info["top"]]
+    th["muted"].extend({"who": r.get("who"), "text": r.get("text") or "", "t": float(r.get("t") or 0),
+                        "img": img(r.get("av"))} for r in info.get("muted") or [])
+    th["views"].extend([float(v[0]) + offset, float(v[1]) + offset, v[2]] for v in info.get("views") or [])
+    th["canvas"] = info.get("canvas") or th["canvas"]
+
+
+async def send_thumbs(ffmpeg: str, final: Path, th: dict, env: dict, vname: str, stem: str, folder: str) -> None:
+    """17. 12.: kandidáti na miniaturu z hotového náhledu (vzhled varianty, např. vánoční) → Drive + Telegram."""
+    import thumbs
+    if th["coins"] <= 0 or not th["moments"]:
+        log.warning("Miniatury: chybí momenty nebo částka")
+        return
+    for k in ("OVERLAY_XMAS",):                       # vánoční miniatury podle varianty, ne podle data vysílání
+        if k in env:
+            os.environ[k] = env[k]
+    out_dir = final.parent / "miniatury"
+    out_dir.mkdir(exist_ok=True)
+    named = final.with_name(f"{stem}.mp4")           # datum v názvu (miniatury podle něj poznají den)
+    final.rename(named)
+    try:
+        dur = float(probe(named, "format=duration").split("x")[0] or 0)
+        cards = [{"who": r["who"], "czk": round(r["coins"] * th["rate"]), "img": r.get("img")}
+                 for r in th["top"] if r.get("coins")][:3]
+        files = thumbs.make(ffmpeg, named, th["moments"], thumbs.kc_text(th["coins"], th["rate"]), out_dir, dur,
+                            span=th["span"], top=cards, muted=th["muted"], views=th["views"], canvas=th["canvas"])
+    except Exception as ex:
+        log.warning("Miniatury se nepovedly: %s", ex)
+        files = []
+    finally:
+        named.rename(final)
+    if not files:
+        return
+    for f in files:
+        render_job.rclone_ok("copyto", str(f), f"{folder}/miniatury_{vname}/{f.name}")
+    log.info("Miniatury: %s", ", ".join(f.name for f in files))
+    if tracker.TELEGRAM:
+        await tracker.TELEGRAM.send_photos([(f.name, f.read_bytes()) for f in files],
+                                           f"🖼 <b>Kandidáti na miniaturu</b> · {tracker.tg_escape(vname)} · "
+                                           f"{tracker.tg_escape(stem)}\nDrive: <code>{tracker.tg_escape(folder)}/miniatury_"
+                                           f"{tracker.tg_escape(vname)}</code>")
+
+
 async def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -148,6 +219,9 @@ async def main() -> int:
         outs: list[Path] = []
         ok = True
         only_parts = {int(x) for x in (opts.get("dily") or "").replace(",", " ").split() if x.isdigit()}
+        want_thumbs = (opts.get("miniatury") or "").strip().lower() in ("ano", "1", "yes")
+        th = {"moments": [], "rate": 0.0, "coins": 0, "span": None, "top": [], "muted": [], "views": [], "canvas": None}
+        th_off = 0.0
         for idx, video in enumerate(local):
             if only_parts and idx + 1 not in only_parts:  # 17. 12.: „dily: 1, 3“ = jen tyto díly (diagnostika)
                 continue
@@ -170,6 +244,9 @@ async def main() -> int:
                 ok = False
                 break
             outs.append(out)
+            if want_thumbs:                              # 17. 12.: momenty pro miniatury (jako sběrač v ostré výrobě)
+                collect_thumbs(out, th, th_off)
+                th_off += float(probe(out, "format=duration").split("x")[0] or 0)
             if len(local) > 1:                       # průběžně na Drive – kdyby úloha nedoběhla, díly zůstanou
                 render_job.rclone_ok("copyto", str(out), f"{folder}/{out.name}")
         final = work / "out" / f"{vname}.mp4"
@@ -198,6 +275,8 @@ async def main() -> int:
         log.info(msg)
         if tracker.TELEGRAM:
             await tracker.TELEGRAM.send(msg)
+        if ok and want_thumbs and final.exists():
+            await send_thumbs(ffmpeg, final, th, env, vname, Path(name).stem, folder)
         for p in outs + [final]:
             p.unlink(missing_ok=True)
     return 0
