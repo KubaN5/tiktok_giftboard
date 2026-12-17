@@ -1,5 +1,5 @@
 # Zkušební render celého vysílání (workflow „Náhled vzhledu – celé vysílání“) – spustí se pushnutím změny
 # tohoto souboru do větve overlay-galerie. uloha = část názvu úlohy v _fronta/hotovo (datum vysílání);
 # víc vysílání ten den → to s nejvíc dary. Řádek = „název: PROMĚNNÉ“, každý běží jako samostatná úloha.
-uloha: 2026-12-16_15-59
-Oprava casu kamery: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_ZLATA=b OVERLAY_BRIDLICE_MODRA=c OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1
+uloha: 2026-12-06_11-15
+Skritek dokola: OVERLAY_XMAS=1 OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_ZLATA=b OVERLAY_BRIDLICE_MODRA=c OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1
