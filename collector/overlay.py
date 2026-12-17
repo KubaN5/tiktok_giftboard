@@ -638,25 +638,34 @@ SEI_REMAP = os.getenv("OVERLAY_SEI_REMAP", "1") == "1"   # 16. 12.: jen při roz
 REMAP_VF = ""                # 16. 12.: přepočet času obrazu podle kamery (sei_remap) – připojí se za fix_pts()
 
 
-def sei_remap(video: Path, scan: float = 240.0) -> tuple[list[tuple[float, float]], float]:
+def sei_remap(video: Path, scan: float = 240.0, max_t: float | None = None,
+              budget: float = 120.0) -> tuple[list[tuple[float, float]], float]:
     """16. 12.: při sekání streamu TikTok „ztrácí“ čas obrazu – časové značky snímků běží pomaleji než kamera
     (16. 12. díl 6: od 5. min se rozdíl zvětšoval až na +188 s, 12 min vysílání bylo ve videu 9 min; zvuk měl
     správnou délku). Vrátí body (čas snímku od začátku videa, o kolik je skutečný čas kamery napřed oproti začátku)
-    a konec obrazu. Bez SEI nebo když se rozdíl nemění (< 1,5 s) → prázdný seznam."""
+    a konec obrazu. Bez SEI nebo když se rozdíl nemění (< 1,5 s) → prázdný seznam.
+    17. 12.: čte se jen do max_t s videa a nejvýš budget s – 6. 12. díl 1 (36 s videa) se četl 35 min a render
+    celého vysílání se tím protáhl o ~50 min."""
     try:
         import av
     except ImportError:
         return [], 0.0
     pat = re.compile(rb'"capture_camera"\s*:\s*(\d{12,14})')
     rows, first, last = [], None, 0.0
+    t_start = time.monotonic()
     try:
         with av.open(str(video)) as c:
             st = c.streams.video[0]
-            for pkt in c.demux(st):
+            for n_pkt, pkt in enumerate(c.demux(st)):
+                if n_pkt % 500 == 0 and time.monotonic() - t_start > budget:
+                    print(f"Přepočet času podle SEI vynechán: čtení videa trvá přes {budget:.0f} s")
+                    return [], 0.0
                 if pkt.pts is None:
                     continue
                 pts = float(pkt.pts * st.time_base)
                 first = pts if first is None else min(first, pts)
+                if max_t is not None and pts - first > max_t:
+                    break
                 last = max(last, pts)
                 m = pat.search(bytes(pkt))
                 if m:
@@ -6755,7 +6764,7 @@ def main() -> None:
     global REMAP_VF
     remap_pending = None
     if SEI_SYNC and SEI_REMAP and not a.from_db and not a.start_time and t0 == cap0_used[0]:
-        knots, v_end = sei_remap(video)
+        knots, v_end = sei_remap(video, max_t=duration + 120, budget=60 + 0.1 * duration)
         if knots:
             d_off = 0.0                                  # posun v čase offset (náhled od --start) – výstup začne v 0
             for i in range(len(knots)):
