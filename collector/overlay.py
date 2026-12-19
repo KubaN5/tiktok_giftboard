@@ -2712,7 +2712,23 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
         seen[key] = t
         out.append({"t": t, "type": "notice", "icon": icon, "text": text, **({"hl": hl} if hl else {}), **kw})
 
+    # 19. 12. (Jakub): při vypnutých komentářích se v panelu ukazují zlaté kartičky VŠECH darů (i malých) – za celé
+    # kombo jedna (poslední zpráva série nese celkový počet), ať panel není zaplácaný po jedné růžičce
+    t_last = max((e["t"] for e in events), default=0.0)
+    offw = comments_off(events, t_last + 60) if ass is not None and OFF_GIFTS else []
     for e in events:
+        if e.get("type") == "gift" and offw and not e.get("streak") \
+                and str(e.get("gift_id") or "") not in getattr(ass, "anims", {}) \
+                and str(e.get("gift_id") or "") not in getattr(ass, "face_gifts", set()) \
+                and any(a <= e["t"] < b for a, b in offw):
+            who = (e.get("nick") or "").strip() or "@" + str(e.get("user") or "?")
+            cnt = max(int(e.get("count") or 1), 1)
+            total = cnt * int(e.get("unit") or 0)
+            add(e["t"], "🎁", f"{who} poslal(a) {e.get('gift') or 'dar'}{' ×' + str(cnt) if cnt > 1 else ''}"
+                              f" · {num(total)} {coins_word(total)} {kc(total)}", f"off:{e['t']}", hl="gold",
+                who=who, gift=e.get("gift") or "dar", cnt=cnt, total=total, gift_id=str(e.get("gift_id") or ""))
+            out[-1]["t"] = e["t"] - COMMENT_LAG + GIFT_LAG + 0.3     # s bublinou daru (dary mají vlastní zpoždění)
+            continue
         # 3. 12.: dar s originální animací TikToku → místo oznámení uprostřed zlatý řádek v chatu (kdo poslal)
         if e.get("type") == "gift" and ass is not None and not e.get("streak") \
                 and (str(e.get("gift_id") or "") in getattr(ass, "anims", {})
@@ -2783,6 +2799,7 @@ def parse_notices(events: list[dict], streamer: str = "", ass: "Ass | None" = No
 
 
 COMMENTS_OFF_TEXT = "Adélka musela vypnout komentáře, tak si laskavě uvědomte, jak se chováte, lidi!"
+OFF_GIFTS = os.getenv("OVERLAY_OFF_GIFTS", "1").strip().lower() not in ("0", "off", "no", "ne")   # 19. 12.: dary v panelu
 # nástup při vypnutí komentářů: velký nápis písmem Anton (OFL, přibalené v collector/fonts), pak hláška výše
 COMMENTS_OFF_ALERT = os.getenv("OVERLAY_OFF_ALERT", r"ADÉLA PRÁVĚ\NVYPNULA\NKOMENTÁŘE!")
 COMMENTS_ON_ALERT = os.getenv("OVERLAY_ON_ALERT", r"KOMENTÁŘE\NJSOU ZPĚT!")
@@ -2908,7 +2925,10 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
     cx, cy = px + pw // 2, (top + bottom) // 2
     shake = (r"\fscx20\fscy20\frz-8\fad(80,350)\t(0,260,\fscx118\fscy118\frz3)\t(260,420,\fscx100\fscy100\frz0)"
              r"\t(700,760,\frz-4)\t(760,820,\frz4)\t(820,880,\frz-3)\t(880,940,\frz0)")
+    off_meta: list[tuple[float, float, float, int]] = []   # 19. 12.: (od, do, kdy hláška, výška hlášky nahoře) – dary pod ní
     for a, b in off:
+        has_gifts = OFF_GIFTS and any(c.get("type") == "notice" and c.get("hl") == "gold" and a <= c["t"] < b
+                                      for c in comments)
         # s klipem (komenty.mp4 v _assety, 2. 12.): nápis nahoře v panelu, pod ním klip, po klipu hláška
         fs_top = ALERT_FS - 24
         clip_top = top + 24 + round(fs_top * 1.0 * (COMMENTS_OFF_ALERT.count(r"\N") + 1))
@@ -2923,12 +2943,20 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             if intro >= 1.5:                             # nástup: velký nápis, naskočí, zatřese se a zmizí
                 ass.add(vt(a), vt(a) + intro, "Alert", rf"{{\an5\pos({cx},{cy}){ALERT_METAL}{shake}}}" + COMMENTS_OFF_ALERT, 4)
             t_msg = vt(a) + intro
-        ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+        if has_gifts:                                    # hláška nahoře, pod ní zlaté kartičky darů
+            msg_h = 24 + round(28 * 1.2) * (off_msg.count(r"\N") + 1) + 18
+            ass.add(t_msg, vt(b), "Text", rf"{{\an8\pos({cx},{top + 20})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+            off_meta.append((a, b, t_msg, msg_h))
+        else:
+            ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
         if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
             ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
                     rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
                     rf"\t(0,220,\fscx112\fscy112)\t(220,380,\fscx100\fscy100)}}{COMMENTS_ON_ALERT}", 4)
-    comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)]
+    keep = {(a, b) for a, b, _, _ in off_meta}
+    comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)
+                or (c.get("type") == "notice" and c.get("hl") == "gold"
+                    and any(a <= c["t"] < b for a, b in keep))]
     first = vt(comments[0]["t"]) if comments else forever
     if off and off[0][0] < (comments[0]["t"] if comments else float("inf")):
         first = min(first, vt(off[0][0]))
@@ -2938,12 +2966,15 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         return
 
     def seg_start(t: float) -> float:                    # konec posledního vypnutí před časem t
+        inside = [a for a, b in off if a <= t < b]      # 19. 12.: dar během vypnutí – seznam začíná vypnutím
+        if inside:
+            return inside[0]
         return max((b for a, b in off if b <= t), default=float("-inf"))
 
     if os.getenv("OVERLAY_RICH_COMMENTS", "1").strip().lower() not in ("0", "off", "no", "ne"):
         try:
             ass.score_ext = header                       # 15. 12.: přehled ztlumených smí nahoru místo štítku
-            build_comments_rich(ass, comments, vt, video_end, top, bottom, off, seg_start)
+            build_comments_rich(ass, comments, vt, video_end, top, bottom, off, seg_start, off_meta)
             return
         except Exception as ex:                          # chybí písmo / Pillow → původní titulky (bez emoji)
             print(f"Komentáře jako obrázky nejdou ({type(ex).__name__}: {ex}) – kreslím je titulky bez emoji.")
@@ -3148,7 +3179,7 @@ def red_header(ass: Ass, t0: float, t1: float, title: str) -> None:
 
 
 def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, top: int, bottom: int,
-                        off: list[tuple[float, float]], seg_start) -> None:
+                        off: list[tuple[float, float]], seg_start, off_meta: list | None = None) -> None:
     """Panel komentářů jako obrázky (vrstva ass.cm): přezdívky a text s emoji a ozdobnými písmy jako na TikToku,
     profilovka, odznaky TikToku a štítek RICO / PONGO / CHARLEY. Nový komentář přijede zespodu, starší se posunou."""
     from PIL import Image
@@ -3376,15 +3407,26 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
 
     rows = [row(c) for c in comments]
     steps = [(0.0, 1.0), (0.08, 0.35), (0.16, 0.0)]                 # podíl zbývajícího posunu
+    off_meta = off_meta or []
+
+    def in_off(t: float):                                # 19. 12.: dar během vypnutých komentářů → (kdy hláška, výška)
+        return next(((tm, mh) for a, b, tm, mh in off_meta if a <= t < b), None)
+
+    starts = []
+    for e in comments:
+        m_ = in_off(e["t"])
+        starts.append(max(vt(e["t"]), m_[0]) if m_ else vt(e["t"]))   # kartičky až po klipu / nástupu hlášky
     for i, e in enumerate(comments):
-        start = vt(e["t"])
-        end = vt(comments[i + 1]["t"]) if i + 1 < len(comments) else vt(video_end)
+        start = starts[i]
+        end = starts[i + 1] if i + 1 < len(comments) else vt(video_end)
         nxt_off = min((a for a, _ in off if a > e["t"]), default=None)
         if nxt_off is not None:
             end = min(end, vt(nxt_off))
         if end - start < 0.02:
             continue
         seg = seg_start(e["t"])
+        m_ = in_off(e["t"])
+        lim = m_[1] if m_ else 0                         # pod hláškou nahoře
         shift = rows[i]["h"] + gap
         y = bottom - top                                 # vůči horní hraně vrstvy
         for depth, j in enumerate(range(i, max(-1, i - 30), -1)):
@@ -3399,7 +3441,7 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
                 s0 = start + dt
                 s1 = min(start + steps[k + 1][0], end) if k + 1 < len(steps) else end
                 yy = round(y + dy0 * part)
-                if s1 <= s0 or yy < 0 or yy + r["h"] > box_h:
+                if s1 <= s0 or yy < lim or yy + r["h"] > box_h:
                     continue                             # mimo panel (nahoře mizí, dole ještě nepřijel)
                 alpha = (0.4, 0.8, 1.0)[k] if depth == 0 else 1.0
                 for a0, a1, gone in split_deleted(comments[j], vt, s0, s1):
@@ -4249,7 +4291,8 @@ def build_center(ass: Ass, video_end: float) -> None:
         anim = ass.anims.get(str(m.get("gift_id") or "")) if m["kind"] == "gift" else None
         # 4. 12.: při vypnutých komentářích zlatý řádek v chatu není vidět → kdo poslal a za kolik ukáže oznámení
         quiet = m["kind"] == "gift" and any(a <= m["t"] < b for a, b in ass.quiet)
-        if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts and not quiet:   # efekt v obraze → chat
+        if m["kind"] == "gift" and str(m.get("gift_id") or "") in ass.face_gifts and (not quiet or OFF_GIFTS):   # efekt v obraze → chat
+            # 19. 12.: při vypnutých komentářích je dar zlatou kartičkou v panelu (OFF_GIFTS) → bez oznámení uprostřed
             # 15. 12. (Jakub): efekt na obličeji hraje přímo v obraze – karta nového titulu počká, až skončí. Délku
             # TikTok neposílá → odhad podle ceny (drahé efekty hrají déle), OVERLAY_FACE_HOLD přepíše
             anim_free = max(anim_free, m["t"] + (FACE_HOLD if FACE_HOLD > 0 else
