@@ -52,14 +52,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/av"
           if [ "$EVENT" = "push" ]; then
-            FILES=$(grep -v '^#' .github/av-check.txt | grep -v '^\(najdi\|obrazky\|udalosti\|dary\|duely\|render\|hledej\):' | tr '\n' ' ')
+            FILES=$(grep -v '^#' .github/av-check.txt | grep -v '^\(delka\|najdi\|obrazky\|udalosti\|dary\|duely\|render\|hledej\):' | tr '\n' ' ')
             EVENTS=$(grep '^udalosti:' .github/av-check.txt | head -1 | cut -d: -f2- | xargs || true)
             for pat in $(grep '^najdi:' .github/av-check.txt | cut -d: -f2-); do
               echo "=== soubory s „$pat“:"; rclone lsf -R --max-depth 3 --include "*$pat*" "$DRIVE_REMOTE" | head -50
             done
-            grep '^hledej:' .github/av-check.txt | cut -d: -f2- | while IFS='|' read -r hf hp; do   # soubor|text – řádky se zadaným textem
+            HLEN=$(grep "^delka:" .github/av-check.txt | cut -d: -f2 | xargs); grep '^hledej:' .github/av-check.txt | cut -d: -f2- | while IFS='|' read -r hf hp; do   # soubor|text – řádky se zadaným textem
               hf=$(echo "$hf" | xargs); echo "=== $hf: „$hp“"
-              rclone cat "$DRIVE_REMOTE/$hf" | grep -i -- "$hp" | cut -c1-1500 | head -20
+              rclone cat "$DRIVE_REMOTE/$hf" | grep -i -- "$hp" | cut -c1-${HLEN:-1500} | head -20
             done
             for pat in $(grep '^render:' .github/av-check.txt | cut -d: -f2-); do   # video|události – zkušební render s výpisem
               vid="${pat%%|*}"; ev="${pat##*|}"
