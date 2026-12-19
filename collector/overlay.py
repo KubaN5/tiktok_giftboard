@@ -2637,6 +2637,30 @@ def comments_off(events: list[dict], video_end: float) -> list[tuple[float, floa
     return out
 
 
+def sync_probe(events: list[dict], crops: list, vt) -> None:
+    """19. 12.: zpoždění obrazu Adélina telefonu proti zprávám TikToku. Hranice výřezu (rozdělená obrazovka při
+    spojení, návrat na jedno okno) v čase videa vs. nejbližší zpráva o rozložení (LinkMicLayoutState, LinkLayer,
+    Link) a začátek duelu. Kladný rozdíl = obraz se přepne až po zprávě."""
+    kinds = ("WebcastLinkMicLayoutStateMessage", "WebcastLinkLayerMessage", "WebcastLinkMessage")
+    msgs = {k: [vt(e["t"]) for e in events if e.get("type") == "sys" and e.get("method") == k] for k in kinds}
+    msgs["duel (začátek)"] = [vt(b_["start"]) for b_ in parse_battles(events)]
+    bounds = sorted([(c[0], "začátek") for c in crops] + [(c[1], "konec") for c in crops])
+    print(f"SYNC výřezy: {len(crops)} – " + ", ".join(f"{c[0]:.1f}–{c[1]:.1f}" for c in crops[:40]))
+    for k, ts in msgs.items():
+        diffs = []
+        for b, kind in bounds:
+            near = [b - t for t in ts if -15 <= b - t <= 25]
+            if near:
+                d = min(near, key=abs)
+                diffs.append(d)
+        if diffs:
+            sd = sorted(diffs)
+            print(f"SYNC {k}: {len(diffs)} párů, medián {sd[len(sd) // 2]:+.1f} s, "
+                  f"rozdíly " + " ".join(f"{d:+.1f}" for d in diffs[:40]))
+        else:
+            print(f"SYNC {k}: {len(ts)} zpráv, žádný pár")
+
+
 def _dbg_off(off, events):
     if os.getenv("OVERLAY_DEBUG"):
         t0 = events[0]["t"] if events else 0
@@ -6888,6 +6912,8 @@ def main() -> None:
     for s, e, box in detect_crops(ffmpeg, video, w, h, scan_from, length, v_lead):
         if e - shift > 0:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
+    if os.getenv("OVERLAY_SYNC_PROBE"):                  # 19. 12.: měření zpoždění – přepnutí obrazu (výřez) vs. zprávy
+        sync_probe(events, geo.crops, lambda t: t - t0 + a.delay - offset)
     alltime = None
     if a.alltime:
         try:

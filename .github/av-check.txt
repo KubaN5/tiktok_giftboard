@@ -1,4 +1,4 @@
-# hledej: soubor na Drivu|text; delka: kolik znaků řádku vypsat
-delka: 1200
-hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-19_11-02.events.jsonl|"method": "WebcastLink\|"type": "battle
-max: 80
+# sync: úloha = zpoždění obrazu proti zprávám TikToku
+najdi: 2026-12-10
+sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-19_11-02
+sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-12_20-33
