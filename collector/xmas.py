@@ -1,5 +1,5 @@
 """Vánoční vzhled overlaye a miniatur (9. 12. 2026, Jakub): věnce z chvojí se světýlky, mašle, baňky, sněhové
-čepice, čepice Santy, vločky. Zapíná se samo podle dne vysílání (výchozí 19.–26. 12. 2026), ručně OVERLAY_XMAS=1/0.
+čepice, čepice Santy, vločky. Zapíná se samo podle dne vysílání nebo dne renderu (výchozí 19.–26. 12. 2026), ručně OVERLAY_XMAS=1/0.
 Všechno se kreslí v Pillow (supersampling 2×) do průhledných obrázků – overlay.py je skládá jako obrázkové vrstvy,
 thumbs.py rovnou do miniatury. Po svátcích stačí soubor nechat (mimo období se nic nekreslí) nebo ho smazat i s voláními."""
 from __future__ import annotations
@@ -8,7 +8,8 @@ import math
 import os
 import random
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 XMAS_FROM = os.getenv("OVERLAY_XMAS_FROM", "2026-12-19")   # 19. 12. (Jakub): už od dneška
 XMAS_TO = os.getenv("OVERLAY_XMAS_TO", "2026-12-26")
@@ -26,12 +27,14 @@ def active(day: date | None) -> bool:
         return True
     if force in ("0", "off", "ne", "no", "false"):
         return False
-    if day is None:
-        return False
     try:
-        return date.fromisoformat(XMAS_FROM) <= day <= date.fromisoformat(XMAS_TO)
+        d0, d1 = date.fromisoformat(XMAS_FROM), date.fromisoformat(XMAS_TO)
     except ValueError:
         return False
+    # 19. 12. (Jakub): vánočně i render staršího vysílání, když běží v tomto období (čas Prahy)
+    if d0 <= datetime.now(ZoneInfo("Europe/Prague")).date() <= d1:
+        return True
+    return day is not None and d0 <= day <= d1
 
 
 def day_from_name(name: str) -> date | None:
