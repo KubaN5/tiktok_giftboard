@@ -2661,6 +2661,45 @@ def sync_probe(events: list[dict], crops: list, vt) -> None:
             print(f"SYNC {k}: {len(ts)} zpráv, žádný pár")
 
 
+def face_probe(ffmpeg: str, video: Path, w: int, h: int, events: list[dict], crops: list, vt) -> None:
+    """19. 12.: efekty na obličeji kreslí Adélin telefon do obrazu → kdy se v obraze objeví (první velká změna
+    Adélina okna po daru) = zpoždění jejího telefonu proti našemu času daru. Vypíše „SYNC efekt …“."""
+    import numpy as np
+    face = face_gift_ids(events)
+    gifts = [e for e in events if e.get("type") == "gift" and not e.get("streak") and str(e.get("gift_id") or "") in face]
+    onsets = []
+    for e in gifts[:30]:
+        tv = vt(e["t"])
+        if tv < 4:
+            continue
+        box = next((c[2] for c in crops if c[0] <= tv < c[1]), None)
+        x, y, bw, bh = (box[0], box[1], box[2] // 2, box[3]) if box else (0, 0, w, h)
+        bw, bh, x, y = bw // 2 * 2, bh // 2 * 2, x // 2 * 2, y // 2 * 2
+        sw, sh, fps, pre = 72, 128, 5, 3.0
+        r = subprocess.run([ffmpeg, "-v", "error", "-ss", f"{tv - pre:.2f}", "-t", "16", "-i", str(video), "-an", "-vf",
+                            f"crop={bw}:{bh}:{x}:{y},scale={sw}:{sh},fps={fps},format=gray", "-f", "rawvideo", "-"],
+                           capture_output=True)
+        fr = np.frombuffer(r.stdout, np.uint8)
+        n = fr.size // (sw * sh)
+        if n < fps * 6:
+            continue
+        fr = fr[: n * sw * sh].reshape(n, sh, sw).astype(np.int16)
+        ref = np.median(fr[: fps * 2], axis=0)
+        d = np.abs(fr - ref).mean(axis=(1, 2))
+        base = float(np.median(d[: fps * 2])) + 1e-3
+        noise = float(d[: int(fps * pre)].max())
+        thr = max(noise * 1.6, base + 7.0)
+        hit = next((i for i in range(int(fps * pre), n) if d[i] > thr and (i + 1 >= n or d[i + 1] > thr)), None)
+        onset = None if hit is None else hit / fps - pre
+        if onset is not None:
+            onsets.append(onset)
+        print(f"SYNC efekt {e.get('gift')} ({tv:.0f} s): " + ("neobjevil se" if onset is None else f"{onset:+.1f} s")
+              + f" (šum {noise:.1f}, max {float(d[int(fps * pre):].max()):.1f})")
+    if onsets:
+        so = sorted(onsets)
+        print(f"SYNC efekty: {len(so)}×, medián {so[len(so) // 2]:+.1f} s")
+
+
 def _dbg_off(off, events):
     if os.getenv("OVERLAY_DEBUG"):
         t0 = events[0]["t"] if events else 0
@@ -6914,6 +6953,7 @@ def main() -> None:
             geo.crops.append((s - shift, e - shift, box, geo.place(box)))
     if os.getenv("OVERLAY_SYNC_PROBE"):                  # 19. 12.: měření zpoždění – přepnutí obrazu (výřez) vs. zprávy
         sync_probe(events, geo.crops, lambda t: t - t0 + a.delay - offset)
+        face_probe(ffmpeg, video, w, h, events, geo.crops, lambda t: t - t0 + a.delay - offset)
     alltime = None
     if a.alltime:
         try:
