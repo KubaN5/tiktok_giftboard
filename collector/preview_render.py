@@ -171,7 +171,13 @@ async def main() -> int:
     if battle:                                    # celý duel: 15 s před startem až 25 s po konci (výsledek)
         st = max(0.0, battle["start"] - t0 - 15)
         segs.append(("duel", st, min(dur - st, (battle["finish"] or battle["end_at"]) - t0 + 25 - st)))
-    if not battle or "bez" in (opts.get("usek") or ""):   # „usek: duel+bez“ = navíc nejrušnější úsek mimo duely
+    if (opts.get("usek") or "").lower().startswith("vypnut"):   # 19. 12.: „usek: vypnute“ = vypnuté komentáře
+        offs = overlay.comments_off(events, t0 + dur)
+        if offs:
+            a_, b_ = max(offs, key=lambda w: sum(1 for e in events if e.get("type") == "gift" and w[0] <= e["t"] < w[1]))
+            st = max(0.0, a_ - t0 - 10)
+            segs.append(("vypnuté komentáře", st, min(dur - st, max(length, b_ - a_ + 30))))
+    elif not battle or "bez" in (opts.get("usek") or ""):   # „usek: duel+bez“ = navíc nejrušnější úsek mimo duely
         skip = [(b["start"] - t0 - 20, (b["finish"] or b["end_at"] or b["start"] + 330) - t0 + 30)
                 for b in overlay.parse_battles(events)]
         st = float(opts["start"]) if opts.get("start") and not battle else busiest(events, t0, dur, length, skip)

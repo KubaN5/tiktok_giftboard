@@ -4,12 +4,14 @@
 # usek: duel = celý duel (od 15 s před začátkem do 25 s po konci); duel+bez = navíc nejrušnější úsek mimo duely
 # OVERLAY_HEADS=znacka = hlavičky v barvách webu (červená + tyrkysová)
 # OVERLAY_BG = barva pozadí kolem panelů, OVERLAY_PANEL_DIM = jas panelů (1 = jako dnes)
-delka: 90
 # OVERLAY_THEME=tiktok = tmavý vzhled jako web TikToku, OVERLAY_TT_HEAD = hlavičky (linka / duo / tonovane / plne)
 # OVERLAY_THEME=web = jako web galeriehanby v tmavém režimu (štítek Aktuálně vybráno: OVERLAY_WEB_PLATE)
-usek: duel
 # OVERLAY_METAL=1 ocel, OVERLAY_METAL_FLATBG=1 hladké pozadí, OVERLAY_BACKDROP=zlatomodra pozadí v barvách hlaviček
 # OVERLAY_VIDEO_FRAME=1 rámeček kolem videa (OVERLAY_FRAME_STYLE kov / zlatomodry / zlaty / linka), OVERLAY_VIDEO_INSET=1 video na výšku panelů
 # OVERLAY_SCORE_STYLE=tiles štítek bez osy (dlaždice), OVERLAY_SCORE_TILES svetle / elox / akcent
 # 16. 12.: pozadí C6 (C5 + zlatá vlevo jako u B), jinak jako ostrá výroba
-Pozadi C6 zlata jako B modra jako C: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_MODRA=c OVERLAY_BRIDLICE_ZLATA=b
+# usek: vypnute = úsek s vypnutými komentáři (od 10 s před vypnutím do 30 s po zapnutí)
+delka: 90
+usek: vypnute
+uloha: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-19_11-02.json
+Dary pri vypnutych komentarich: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_ZLATA=b OVERLAY_BRIDLICE_MODRA=c OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1
