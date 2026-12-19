@@ -1,3 +1,4 @@
 # hledej: soubor na Drivu|text; delka: kolik znaků řádku vypsat
-delka: 700
-hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-19_11-02.events.jsonl|AccessRecall\|commentFiltered\|"type": "comments"\|RoomVerify
+delka: 1200
+hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-19_11-02.events.jsonl|"method": "WebcastLink\|"type": "battle
+max: 80
