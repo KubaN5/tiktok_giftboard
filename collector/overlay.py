@@ -4277,11 +4277,12 @@ def build_center(ass: Ass, video_end: float) -> None:
             x, y, dw, dh, vis = anim_place(ass, s0, anim["cfg"])
             ass.anim_spans.append((anim["mp4"], {**anim["cfg"], "vis": vis}, s0, s0 + anim["dur"], x, y, dw, dh))
             ass.thumbs.append({"t": round(s0 + min(2.0, anim["dur"] / 2), 2), "kind": "gift", "score": m.get("total") or 0})
-            if not quiet:
-                ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
-                                     f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
+            # 19. 12. (Jakub): ani při vypnutých komentářích už po animaci není oznámení uprostřed – kdo poslal,
+            # ukazuje bublina vlevo dole
+            ass.chapters.append({"t": s0, "title": f"{m['gift']} x{m['count']} od @{m['who']}"
+                                 f" ({num(m['total'])} {coins_word(m['total'])})", "prio": m["prio"],
                                  "coins": m.get("total") or 0})
-                continue
+            continue
         epic = m["kind"] == "gift" and anim is None and m.get("total", 0) >= EPIC_GIFT \
             and ass.gift_imgs.get(str(m.get("gift_id") or "")) is not None
         dur = EPIC_HOLD if epic else (TITLE_HOLD if m["kind"] == "title" and TITLE_CARD
