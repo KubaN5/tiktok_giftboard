@@ -2584,6 +2584,27 @@ def comments_off(events: list[dict], video_end: float) -> list[tuple[float, floa
     out: list[tuple[float, float]] = []
     since = None
     explicit = [e for e in events if e.get("type") == "comments"]
+    # 19. 12.: WebcastRoomVerifyMessage nese data.action – 3 = komentáře vypnuté, 4 = zapnuté (ověřeno 19. 12.: 4 těsně
+    # před první vlnou „ahoj“, 3 / 4 na začátku / konci ticha). Když první je 4 a předtím nebyl žádný komentář,
+    # byly vypnuté už od začátku záznamu (zůstaly z minulého vysílání).
+    verify = [(e["t"], (e.get("data") or {}).get("action")) for e in events
+              if e.get("type") == "sys" and e.get("method") == "WebcastRoomVerifyMessage"
+              and (e.get("data") or {}).get("action") in (3, 4)]
+    if not explicit and verify:
+        first_t = min((e["t"] for e in events), default=0.0)
+        cm_first = min((e["t"] for e in events if e.get("type") == "comment"), default=float("inf"))
+        for t, act in verify:
+            if act == 3 and since is None:
+                since = t
+            elif act == 4:
+                if since is not None:
+                    out.append((since, t))
+                elif not out and cm_first > t:              # vypnuté od začátku
+                    out.append((first_t, t))
+                since = None
+        if since is not None:
+            out.append((since, video_end + 60))
+        return [(a_, b_) for a_, b_ in out if b_ - a_ >= 5]
     if not explicit:
         # 30. 11.: TikTok při vypnutí komentářů pošle WebcastRoomVerifyMessage (v souboru 3× přesně na začátku mezery
         # bez komentářů); zapnutí žádná zpráva nehlásí → konec = první komentář po něm. Úsek kratší než 30 s se
@@ -2933,8 +2954,11 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         # s klipem (komenty.mp4 v _assety, 2. 12.): nápis nahoře v panelu, pod ním klip, po klipu hláška
         fs_top = ALERT_FS - 24
         clip_top = top + 24 + round(fs_top * 1.0 * (COMMENTS_OFF_ALERT.count(r"\N") + 1))
-        clip = off_clip(ass, vt(a) + 0.5, vt(b), px, pw, clip_top, bottom)
-        if clip:
+        at_start = vt(a) < 2.0                           # 19. 12.: vypnuté už od začátku → bez „PRÁVĚ VYPNULA“ a klipu
+        clip = None if at_start else off_clip(ass, vt(a) + 0.5, vt(b), px, pw, clip_top, bottom)
+        if at_start:
+            t_msg = vt(a)
+        elif clip:
             c_end = clip
             ass.add(vt(a), c_end, "Alert", rf"{{\an8\pos({cx},{top + 14})\fs{fs_top}{ALERT_METAL}{shake}\fad(80,300)}}"
                                            + COMMENTS_OFF_ALERT, 4)
