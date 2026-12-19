@@ -1,3 +1,3 @@
-# Kontrola zvuku – najdi: = výpis souborů na Drivu
-najdi: roject
-najdi: ideo
+# hledej: soubor na Drivu|text
+najdi: 2026-12-19_11-02
+hledej: _prace/2026-12-19_11-02.events.jsonl|Santa
