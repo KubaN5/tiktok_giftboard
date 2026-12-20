@@ -129,8 +129,9 @@ async def main() -> int:
             if (opts.get("usek") or "").lower().startswith("vypnut"):   # 20. 12.: díl, ve kterém vypnutí začalo
                 offs = overlay.comments_off(events, float("inf"))
                 if offs:
-                    a_ = max(offs, key=lambda w: sum(1 for e in events if e.get("type") == "gift"
-                                                     and w[0] <= e["t"] < w[1]))[0]
+                    w_ = max(offs, key=lambda w: sum(1 for e in events if e.get("type") == "gift"
+                                                     and w[0] <= e["t"] < w[1]))
+                    a_ = w_[1] - 1 if "konec" in opts["usek"].lower() else w_[0]   # „vypnute-konec“ = zapnutí
                     for t, f in sorted((float(e["t"]), e.get("file")) for e in events if e.get("type") == "part"):
                         if t <= a_ and f:
                             vid = next((v for v in job["videos"] if Path(v).stem in (f, f + "_dil1")), vid)
@@ -216,8 +217,12 @@ async def main() -> int:
         offs = overlay.comments_off(events, t0 + dur)
         if offs:
             a_, b_ = max(offs, key=lambda w: sum(1 for e in events if e.get("type") == "gift" and w[0] <= e["t"] < w[1]))
-            st = max(0.0, a_ - t0 - 10)
-            segs.append(("vypnuté komentáře", st, min(dur - st, max(length, b_ - a_ + 30))))
+            if "konec" in opts["usek"].lower():  # 20. 12.: jen chvíle zapnutí (40 s před, 20 s po)
+                st = max(0.0, b_ - t0 - 40)
+                segs.append(("zapnutí komentářů", st, min(dur - st, 60.0)))
+            else:
+                st = max(0.0, a_ - t0 - 10)
+                segs.append(("vypnuté komentáře", st, min(dur - st, max(length, b_ - a_ + 30))))
     elif not battle or "bez" in (opts.get("usek") or ""):   # „usek: duel+bez“ = navíc nejrušnější úsek mimo duely
         skip = [(b["start"] - t0 - 20, (b["finish"] or b["end_at"] or b["start"] + 330) - t0 + 30)
                 for b in overlay.parse_battles(events)]
