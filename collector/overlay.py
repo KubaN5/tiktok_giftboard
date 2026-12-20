@@ -4500,6 +4500,21 @@ def find_assets() -> dict[str, list[Path]]:
     return out
 
 
+def asset_alpha(path: Path) -> bool:
+    """20. 12.: má obrázek / video průhledné pozadí (vyříznutá postava)? Pak se pod ním nekreslí stín obdélníku."""
+    try:
+        if path.suffix.lower() in (".png", ".gif"):
+            from PIL import Image
+            with Image.open(path) as im:
+                return im.mode in ("RGBA", "LA") or "transparency" in im.info
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+        pf = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt",
+                             "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30).stdout.strip()
+        return pf.startswith(("yuva", "rgba", "argb", "bgra", "abgr", "ya", "gbrap"))
+    except Exception:
+        return False
+
+
 def asset_size(path: Path) -> tuple[int, int] | None:
     """Rozměr obrázku / GIFu (PIL) nebo videa (ffprobe)."""
     if path.suffix.lower() in (".gif", ".png", ".jpg", ".jpeg"):
@@ -4622,8 +4637,9 @@ def build_duel_cards(ass: Ass, vt, video_end: float) -> None:
         k = min(bw / size[0], bh / size[1])
         dw, dh = even(size[0] * k), even(size[1] * k)
         ix, iy = bx + (bw - dw) // 2, by + (bh - dh) // 2
-        ass.shape(s0, s1, ix, iy + 6, rrect(dw, dh, 16), "&H000000&", "&HB0&" if _L else "&H50&", layer=11,
-                  extra=r"\blur10" + fade)               # stín pod obrázkem
+        if not asset_alpha(pick):                        # průhledné pozadí (jen postava) → bez stínu obdélníku
+            ass.shape(s0, s1, ix, iy + 6, rrect(dw, dh, 16), "&H000000&", "&HB0&" if _L else "&H50&", layer=11,
+                      extra=r"\blur10" + fade)           # stín pod obrázkem
         ass.asset_spans.setdefault(pick, []).append((s0 + 0.15, s1 - 0.15, ix, iy, dw, dh))
     if ass.pics:
         ass.pics.cut(windows)                            # profilovky žebříčku pod kartou schovat
