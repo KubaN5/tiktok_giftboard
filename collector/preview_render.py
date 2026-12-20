@@ -39,7 +39,7 @@ def read_config(path: Path) -> tuple[dict, list[tuple[str, dict]]]:
         if not line or line.startswith("#") or ":" not in line:
             continue
         name, rest = (x.strip() for x in line.split(":", 1))
-        if name.lower() in ("delka", "uloha", "start", "usek", "dily", "miniatury"):
+        if name.lower() in ("delka", "uloha", "start", "usek", "dily", "miniatury", "asset"):
             opts[name.lower()] = rest
             continue
         env = {}
@@ -129,6 +129,17 @@ async def main() -> int:
             break
         gifts = [e["t"] for e in events if e.get("type") == "gift"]
         battles = [b for b in overlay.parse_battles(events) if b.get("finish") or b.get("end_at")]
+        if "prohra" in (opts.get("usek") or "").lower():   # 20. 12.: „usek: duel-prohra“ = jen prohrané duely
+            ours = overlay.our_side(events, job["streamer"])
+
+            def lost(b: dict) -> bool:
+                tk = (b.get("outcome") or {}).get(ours)
+                if tk:
+                    return tk == "LOSE"
+                sc = b["scores"][-1][1] if b["scores"] else {}
+                return bool(sc) and ours in sc and sc[ours] < max(v for k, v in sc.items() if k != ours) \
+                    if len(sc) > 1 else False
+            battles = [b for b in battles if b.get("finish") and lost(b)]
         if battles:                               # duel s nejvíc dary
             b = max(battles, key=lambda b: sum(1 for g in gifts if b["start"] <= g <= (b["finish"] or b["end_at"])))
             parts = sorted((float(e["t"]), e.get("file")) for e in events if e.get("type") == "part")
@@ -164,6 +175,27 @@ async def main() -> int:
         p = work / "stats.json"
         p.write_text(json.dumps(job["stats"], ensure_ascii=False), encoding="utf-8")
         extra += ["--stats", str(p)]
+
+    # 20. 12.: obrázky / videa po duelu jako ve výrobě z <cíl>/_assety; soubory v .github/assety-test je nahradí
+    # (stejný název bez přípony) a „asset: prohra6“ nechá z dané skupiny jen ten jeden (aby byl vidět v náhledu)
+    assets = work / "assets"
+    render_job.rclone("copy", f"{remote}/_assety", str(assets))
+    test = Path(__file__).resolve().parent.parent / ".github" / "assety-test"
+    if test.is_dir():
+        assets.mkdir(exist_ok=True)
+        for f in test.iterdir():
+            for old in assets.glob(f.stem + ".*"):
+                old.unlink()
+            shutil.copy2(f, assets / f.name)
+    if opts.get("asset"):
+        want = opts["asset"].strip().lower()
+        group = want.rstrip("0123456789 _-")
+        for f in list(assets.glob("*")):
+            if f.stem.lower().startswith(group) and f.stem.lower() != want:
+                f.unlink()
+    if assets.is_dir() and any(assets.glob("*")):
+        os.environ["OVERLAY_ASSETS"] = str(assets)
+        log.info("Obrázky po duelu: %s", ", ".join(sorted(p.name for p in assets.iterdir())))
 
     t0 = overlay.part_start(events, video)
     dur = duration(ffmpeg, video)
