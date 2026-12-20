@@ -1143,6 +1143,10 @@ def _splat(r: float, seed: int) -> Image.Image:
     return _SPLATS[key]
 
 
+# 20. 12.: obří koule se rozpadne výš – spíš na hlavě než na obličeji (podíl výšky okna duelu, dřív 0.52)
+BIGFALL = float(os.getenv("ELF_BIGFALL", "0.34"))
+
+
 def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], mode: str,
                rect: tuple[int, int, int, int], scale: float = 1.4, fps: int = FPS, ffmpeg: str = "ffmpeg",
                seed: int = 11, cache: dict | None = None) -> float:
@@ -1426,7 +1430,7 @@ def render_fun(out: str, kind: str, path: Path, box: tuple[int, int, int, int], 
                 released.add((j, "drop"))
                 r_big = 22 * k
                 balls.append({"x0": dat["x"] - 29 * k, "y0": ys - r_big + 2, "vx": -40.0, "vy": -30.0, "t0": T,
-                              "r": r_big, "g": 900.0, "bigfall": vy + vh * 0.52, "spin": 5.0})
+                              "r": r_big, "g": 900.0, "bigfall": vy + vh * BIGFALL, "spin": 5.0})
             p.tilt = -16 * min(1.0, q * 3)
             p.arm_l, p.arm_r = 95, 100
             p.mouth = "o"
