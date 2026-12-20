@@ -125,7 +125,16 @@ async def main() -> int:
             continue
         events = overlay.load_events(ev)
         if not duel:
-            pick = (name, job, ev, events, job["videos"][0], None)
+            vid = job["videos"][0]
+            if (opts.get("usek") or "").lower().startswith("vypnut"):   # 20. 12.: díl, ve kterém vypnutí začalo
+                offs = overlay.comments_off(events, float("inf"))
+                if offs:
+                    a_ = max(offs, key=lambda w: sum(1 for e in events if e.get("type") == "gift"
+                                                     and w[0] <= e["t"] < w[1]))[0]
+                    for t, f in sorted((float(e["t"]), e.get("file")) for e in events if e.get("type") == "part"):
+                        if t <= a_ and f:
+                            vid = next((v for v in job["videos"] if Path(v).stem in (f, f + "_dil1")), vid)
+            pick = (name, job, ev, events, vid, None)
             break
         gifts = [e["t"] for e in events if e.get("type") == "gift"]
         battles = [b for b in overlay.parse_battles(events) if b.get("finish") or b.get("end_at")]
