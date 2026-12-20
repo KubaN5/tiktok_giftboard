@@ -3060,7 +3060,8 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         inside = [a for a, b in off if a <= t < b]      # 19. 12.: dar během vypnutí – seznam začíná vypnutím
         if inside:
             return inside[0]
-        return max((b for a, b in off if b <= t), default=float("-inf"))
+        # 20. 12.: po zapnutí zlaté kartičky darů z vypnutí neskončí naráz – nové komentáře je vytlačí nahoru
+        return max(((a if (a, b) in keep else b) for a, b in off if b <= t), default=float("-inf"))
 
     if os.getenv("OVERLAY_RICH_COMMENTS", "1").strip().lower() not in ("0", "off", "no", "ne"):
         try:
@@ -3517,6 +3518,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             continue
         seg = seg_start(e["t"])
         m_ = in_off(e["t"])
+        if not m_:                                       # 20. 12.: chvíli po zapnutí je nahoře „KOMENTÁŘE JSOU ZPĚT!“
+            m_ = next(((tm, mh) for a, b, tm, mh in off_meta if b <= e["t"] and start < vt(b) + 2.4), None)
         lim = m_[1] if m_ else 0                         # pod hláškou nahoře
         shift = rows[i]["h"] + gap
         y = bottom - top                                 # vůči horní hraně vrstvy
