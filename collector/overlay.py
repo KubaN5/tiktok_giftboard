@@ -2969,13 +2969,15 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             t_msg = vt(a) + intro
         if has_gifts:                                    # hláška nahoře, pod ní zlaté kartičky darů
             msg_h = 24 + round(28 * 1.2) * (off_msg.count(r"\N") + 1) + 18
-            ass.add(t_msg, vt(b), "Text", rf"{{\an8\pos({cx},{top + 20})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+            ass.add(t_msg, vt(b) - (0.2 if vt(b) - vt(a) > 5 else 0), "Text", rf"{{\an8\pos({cx},{top + 20})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
             off_meta.append((a, b, t_msg, msg_h))
         else:
             ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
         if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
+            # 20. 12.: s kartičkami darů nahoře místo hlášky o vypnutí (uprostřed by byla pod kartičkami)
+            pos = rf"\an8\pos({cx},{top + 16})\fs{ALERT_FS - 24}" if has_gifts else rf"\an5\pos({cx},{cy})\fs{ALERT_FS - 14}"
             ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
-                    rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
+                    rf"{{{pos}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
                     rf"\t(0,220,\fscx112\fscy112)\t(220,380,\fscx100\fscy100)}}{COMMENTS_ON_ALERT}", 4)
     keep = {(a, b) for a, b, _, _ in off_meta}
     comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)
@@ -2993,7 +2995,8 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
         inside = [a for a, b in off if a <= t < b]      # 19. 12.: dar během vypnutí – seznam začíná vypnutím
         if inside:
             return inside[0]
-        return max((b for a, b in off if b <= t), default=float("-inf"))
+        # 20. 12.: po zapnutí zlaté kartičky darů z vypnutí neskončí naráz – nové komentáře je vytlačí nahoru
+        return max(((a if (a, b) in keep else b) for a, b in off if b <= t), default=float("-inf"))
 
     if os.getenv("OVERLAY_RICH_COMMENTS", "1").strip().lower() not in ("0", "off", "no", "ne"):
         try:
@@ -3450,6 +3453,8 @@ def build_comments_rich(ass: Ass, comments: list[dict], vt, video_end: float, to
             continue
         seg = seg_start(e["t"])
         m_ = in_off(e["t"])
+        if not m_:                                       # 20. 12.: chvíli po zapnutí je nahoře „KOMENTÁŘE JSOU ZPĚT!“
+            m_ = next(((tm, mh) for a, b, tm, mh in off_meta if b <= e["t"] and start < vt(b) + 2.4), None)
         lim = m_[1] if m_ else 0                         # pod hláškou nahoře
         shift = rows[i]["h"] + gap
         y = bottom - top                                 # vůči horní hraně vrstvy
