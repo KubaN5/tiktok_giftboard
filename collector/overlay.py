@@ -3033,13 +3033,15 @@ def build_comments(ass: Ass, comments: list[dict], vt, video_end: float, header:
             t_msg = vt(a) + intro
         if has_gifts:                                    # hláška nahoře, pod ní zlaté kartičky darů
             msg_h = 24 + round(28 * 1.2) * (off_msg.count(r"\N") + 1) + 18
-            ass.add(t_msg, vt(b), "Text", rf"{{\an8\pos({cx},{top + 20})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
+            ass.add(t_msg, vt(b) - (0.2 if vt(b) - vt(a) > 5 else 0), "Text", rf"{{\an8\pos({cx},{top + 20})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
             off_meta.append((a, b, t_msg, msg_h))
         else:
             ass.add(t_msg, vt(b), "Text", rf"{{\an5\pos({cx},{cy})\fs28\c{P_TEXT}\fad(300,0)}}" + off_msg, 1)
         if vt(b) - vt(a) > 5:                            # komentáře jsou zpět (krátce, než přijde první nový)
+            # 20. 12.: s kartičkami darů nahoře místo hlášky o vypnutí (uprostřed by byla pod kartičkami)
+            pos = rf"\an8\pos({cx},{top + 16})\fs{ALERT_FS - 24}" if has_gifts else rf"\an5\pos({cx},{cy})\fs{ALERT_FS - 14}"
             ass.add(vt(b) - 0.2, vt(b) + 2.2, "Alert",
-                    rf"{{\an5\pos({cx},{cy})\fs{ALERT_FS - 14}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
+                    rf"{{{pos}{ALERT_METAL}\fscx40\fscy40\fad(80,300)"
                     rf"\t(0,220,\fscx112\fscy112)\t(220,380,\fscx100\fscy100)}}{COMMENTS_ON_ALERT}", 4)
     keep = {(a, b) for a, b, _, _ in off_meta}
     comments = [c for c in comments if not any(a <= c["t"] < b for a, b in off)
