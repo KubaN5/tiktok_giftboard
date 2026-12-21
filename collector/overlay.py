@@ -69,6 +69,7 @@ GIFT_LAG = float(os.getenv("OVERLAY_GIFT_LAG", str(ANIM_LAG)))   # s – VŠECHN
 BATTLE_LAG = GIFT_LAG     # duel bez synchronizace podle SEI jako dary; se SEI vlastní posun (SYNC_BATTLE_LAG)
 DEFAULT_DELAY = -2.0     # s – posun všech událostí (dary, komentáře, duel): změřeno 30. 11. na dílu 1 z 29. 11. (odpočet duelu
                          # u nás 3:36, v původním streamu 3:34 → události chodily o ~2 s později než obraz); přepíše OVERLAY_DELAY
+DUEL_CHAPTERS = os.getenv("OVERLAY_DUEL_CHAPTERS", "0").strip().lower() in ("1", "ano", "yes", "true")
 RESULT_HOLD = 180.0      # s – jak dlouho po konci bitvy zůstane výsledek (vítězné kolo)
 
 # rozvržení snímku 1920×1080: [žebříček dárců] [video] [panel komentářů]
@@ -5422,7 +5423,7 @@ def parse_battles(events: list[dict]) -> list[dict]:
     for b in battles:
         ref = b.get("finish") or b.get("end_at")
         if ref:
-            b["cut"] = next((t for t in links if ref < t < ref + RESULT_HOLD), None)
+            b["link_end"] = next((t for t in links if ref < t < ref + RESULT_HOLD), None)
     # 1. 12.: „solo match“ (Adél + 2 hosté) – TikTok webovému klientovi skóre neposílá („Update to the latest
     # version … to view solo matches“); pruh by celý duel ukazoval 0 : 0 a na konci falešnou remízu → vynechat.
     return [b for b in battles if any(v for _, sc in b["scores"] for v in sc.values()) or any(b["result"].values())]
@@ -5549,7 +5550,7 @@ def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
         stop = b["end_at"] + RESULT_HOLD
     else:
         stop = (b["scores"][-1][0] if b["scores"] else b["start"]) + 60
-    return min(stop, video_end, nxt["start"] if nxt is not None else stop, b.get("cut") or stop)
+    return min(stop, video_end, nxt["start"] if nxt is not None else stop, b.get("link_end") or stop)
 
 
 def duel_view_end(crops: list[tuple], t: float, gap: float = 3.0) -> float:
@@ -6343,8 +6344,9 @@ def build_battles(ass: Ass, battles: list[dict], ours: str | None, vt, video_end
                                        "won": None if labels[0] == "DRAW" else labels[0] == "WIN", "opp": opp,
                                        "cut": bool(b.get("cut"))})
             word = {"WIN": "výhra", "LOSE": "prohra", "DRAW": "remíza"}[labels[0]]
-            ass.chapters.append({"t": vt(b["start"]), "title": f"Duel{' s @' + clean(opp, 30) if opp else ''} – {word}",
-                                 "prio": 3, "kind": "duel"})
+            if DUEL_CHAPTERS:                            # 21. 12. (Jakub): duely do kapitol na YouTube už ne
+                ass.chapters.append({"t": vt(b["start"]), "title": f"Duel{' s @' + clean(opp, 30) if opp else ''} – {word}",
+                                     "prio": 3, "kind": "duel"})
             after = sides(b["combo_end"]) if b["combo_end"] else (
                 (streak[0] + 1 if labels[0] == "WIN" else 0), (streak[1] + 1 if labels[1] == "WIN" else 0))
             for side, lab in enumerate(labels):
