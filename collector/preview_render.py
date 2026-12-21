@@ -136,7 +136,11 @@ async def main() -> int:
                         if t <= a_ and f:
                             vid = next((v for v in job["videos"] if Path(v).stem in (f, f + "_dil1")), vid)
             if opts.get("dil"):                     # 21. 12.: „dil: 5“ = díl vysílání (start pak od jeho začátku)
-                vid = next((v for v in job["videos"] if Path(v).stem.endswith(f"_dil{opts['dil'].strip()}")), vid)
+                # „dil: 2+5“ = od startu do konce dílu 2 a hned za ním začátek dílu 5 (jako ve spojeném videu)
+                ids = [x.strip() for x in opts["dil"].split("+")]
+                find = lambda i: next((v for v in job["videos"] if Path(v).stem.endswith(f"_dil{i}")), None)
+                vid = find(ids[0]) or vid
+                opts["_navaz"] = find(ids[1]) if len(ids) > 1 else None
             pick = (name, job, ev, events, vid, None)
             break
         gifts = [e["t"] for e in events if e.get("type") == "gift"]
@@ -178,6 +182,11 @@ async def main() -> int:
     if job.get("avatars"):
         render_job.rclone_ok("copyto", f"{remote}/{job['avatars']}",
                              str(ev.with_name(ev.name.replace(".events.jsonl", ".avatars.zip"))))
+    video2 = None
+    if opts.get("_navaz"):
+        video2 = work / Path(opts["_navaz"]).name
+        if not render_job.rclone_ok("copyto", f"{remote}/{opts['_navaz']}", str(video2)):
+            video2 = None
     extra = []
     if job.get("alltime"):
         p = work / "alltime.json"
@@ -229,7 +238,7 @@ async def main() -> int:
         skip = [(b["start"] - t0 - 20, (b["finish"] or b["end_at"] or b["start"] + 330) - t0 + 30)
                 for b in overlay.parse_battles(events)]
         st = float(opts["start"]) if opts.get("start") and not battle else busiest(events, t0, dur, length, skip)
-        segs.append(("bez duelu" if battle else "", st, length))
+        segs.append(("bez duelu" if battle else "", st, max(5.0, dur - st) if opts.get("_navaz") else length))
     for tag, st, ln in segs:
         log.info("Úsek %s %d:%02d – %d:%02d z %d min", tag, st // 60, st % 60, (st + ln) // 60, (st + ln) % 60, dur // 60)
 
@@ -250,6 +259,21 @@ async def main() -> int:
             if r.returncode != 0 or not out.exists():
                 log.warning("%s se nepovedl: %s", label, (r.stderr or "")[-800:])
                 continue
+            if video2 is not None:                        # 21. 12.: navazující díl (dil: 2+5)
+                out2 = out.with_name(out.stem + "_navaz.mp4")
+                r2 = subprocess.run([sys.executable, "overlay.py", str(video2), "--events", str(ev), "--out", str(out2),
+                                     "--start", "0", "--duration", f"{length:.1f}", "--crf", "22", *extra],
+                                    env={**os.environ, **env}, capture_output=True, text=True)
+                if r2.returncode == 0 and out2.exists():
+                    both = out.with_name(out.stem + "_spoj.mp4")
+                    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(out), "-i", str(out2), "-filter_complex",
+                                    "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]",
+                                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac",
+                                    str(both)], capture_output=True)
+                    if both.exists():
+                        both.replace(out)
+                else:
+                    log.warning("Navazující díl se nepovedl: %s", (r2.stderr or "")[-800:])
             render_job.rclone_ok("copyto", str(out), f"{dest}/{out.name}")
             small = out.with_name(out.stem + "_720p.mp4")
             # 15. 12.: YouTube některé 720p verze nezpracoval („Zpracování zrušeno“, soubor jinak v pořádku); se
