@@ -26,8 +26,11 @@ import os
 import shutil
 import subprocess
 import sys
+import re
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import tracker
 import youtube_api
@@ -174,6 +177,9 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
     else:
         os.environ.pop("OVERLAY_ASSETS", None)
 
+    if ok:
+        await announce_start(name, job, local, ffmpeg)
+
     messages: list[str] = []
     tracker.notify = lambda *m: messages.extend(m)          # zprávy poslat až po nahrání na Drive
     albums: list[tuple[list, str, dict | None]] = []         # kandidáti na miniaturu – album až po zprávě o videu
@@ -250,6 +256,28 @@ async def process(remote: str, name: str, work: Path, ffmpeg: str) -> bool:
                     + (f"\n<a href=\"{url}\">Log běhu</a>" if url else "")])
     shutil.rmtree(work, ignore_errors=True)
     return ok
+
+
+async def announce_start(name: str, job: dict, local: list, ffmpeg: str) -> None:
+    """21. 12.: zpráva na Telegram, že render začíná (u čerstvého vysílání i že Adéla dovysílala)."""
+    if not tracker.TELEGRAM or os.getenv("RENDER_START_NOTICE", "1").strip().lower() in ("0", "ne", "no", "false"):
+        return
+    try:
+        dur = 0.0
+        for v in local:
+            dur += await tracker.video_duration(ffmpeg, v) or 0.0
+        m = re.search(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})", name)
+        start = (datetime(*map(int, m.groups()), tzinfo=ZoneInfo("Europe/Prague")) if m else None)
+        h, mi = divmod(int(dur // 60), 60)
+        length = (f"{h} h {mi} min" if h else f"{mi} min") if dur else ""
+        when = f"{start.day}.{start.month}.{start.year} {start:%H:%M}" if start else name
+        fresh = (start is not None and not job.get("attempts") and not job.get("youtube_ids")
+                 and datetime.now(start.tzinfo) - start - timedelta(seconds=dur) < timedelta(hours=2))
+        head = "🔴 <b>Adéla dovysílala</b> – startuje render" if fresh else "🎬 <b>Startuje render</b>"
+        await send([f"{head}\nVysílání {tracker.tg_escape(when)}" + (f" · {length}" if length else "")
+                    + ("\nO hotovém videu ti dám vědět." if fresh else "")])
+    except Exception as ex:                                   # zpráva je jen pro info – render kvůli ní nespadne
+        log.warning("Zpráva o startu renderu se nepovedla: %s", ex)
 
 
 def is_short(video: Path) -> bool:
