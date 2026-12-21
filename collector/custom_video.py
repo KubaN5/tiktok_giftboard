@@ -156,6 +156,9 @@ async def main() -> int:
     work = Path(os.getenv("RUNNER_TEMP", "/tmp")) / "vlastni"
     work.mkdir(parents=True, exist_ok=True)
     folder = f"{remote}/_nahledy/vlastni"
+    if cfg.get("soubor"):                                # 21. 12.: hotové video z repa (např. Short) rovnou na YouTube
+        out = Path(__file__).resolve().parent.parent / cfg["soubor"]
+        return await upload(cfg, out, out.stem)
     if (cfg.get("jen miniatury") or "").lower() in ("ano", "1", "yes"):   # video už je hotové na Drivu
         out = work / f"{name}_overlay.mp4"
         if not render_job.rclone_ok("copyto", f"{folder}/{out.name}", str(out)):

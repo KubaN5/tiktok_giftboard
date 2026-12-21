@@ -1,12 +1,9 @@
 # Vlastní video v našem layoutu (workflow „Vlastní video v layoutu“) – spustí se pushnutím změny tohoto souboru
 # do větve overlay-galerie. video = cesta na Drivu; cekat = kolik minut čekat, než se video na Drive nahraje.
 # miniatura = nápis místo částky; styl: peklo; jen miniatury: ano = video už je hotové, jen miniatury z něj.
-video: _prace/Video Project 4.mp4
-cekat: 120
-miniatura: Zpět v pekle!
-styl: peklo
-jen miniatury: ano
-live: ne
-vybrana: 8
-obraz: 623,49,552,981
-youtube id: CQ-587BPzQw
+# 21. 12.: soubor = hotové video v repu → rovnou neveřejně na YouTube (Short ze „Záznam 2026-12-21 153439“ v _prace,
+# bez úvodního tlačítka přehrávání a ovládání přehrávače nahoře)
+video: _prace/Záznam 2026-12-21 153439.mp4
+soubor: .github/short/Adel_short_2026-12-21.mp4
+titulek: Shopaholic Adel 🎄 | Galerie hanby #shorts
+popis: Galerie hanby – Shopaholic Adel #shorts
