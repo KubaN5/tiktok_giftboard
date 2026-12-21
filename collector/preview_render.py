@@ -39,7 +39,7 @@ def read_config(path: Path) -> tuple[dict, list[tuple[str, dict]]]:
         if not line or line.startswith("#") or ":" not in line:
             continue
         name, rest = (x.strip() for x in line.split(":", 1))
-        if name.lower() in ("delka", "uloha", "start", "usek", "dily", "miniatury", "asset"):
+        if name.lower() in ("delka", "uloha", "start", "usek", "dily", "miniatury", "asset", "dil"):
             opts[name.lower()] = rest
             continue
         env = {}
@@ -135,6 +135,8 @@ async def main() -> int:
                     for t, f in sorted((float(e["t"]), e.get("file")) for e in events if e.get("type") == "part"):
                         if t <= a_ and f:
                             vid = next((v for v in job["videos"] if Path(v).stem in (f, f + "_dil1")), vid)
+            if opts.get("dil"):                     # 21. 12.: „dil: 5“ = díl vysílání (start pak od jeho začátku)
+                vid = next((v for v in job["videos"] if Path(v).stem.endswith(f"_dil{opts['dil'].strip()}")), vid)
             pick = (name, job, ev, events, vid, None)
             break
         gifts = [e["t"] for e in events if e.get("type") == "gift"]
