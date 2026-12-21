@@ -7,3 +7,4 @@ video: _prace/Záznam 2026-12-21 153439.mp4
 soubor: .github/short/Adel_short_2026-12-21.mp4
 titulek: Shopaholic Adel 🎄 | Galerie hanby #shorts
 popis: Galerie hanby – Shopaholic Adel #shorts
+# (znovu – soubor byl v .gitignore)
