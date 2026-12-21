@@ -1,2 +1,5 @@
 # 21. 12.: proč má dnešní vysílání 7 dílů
-najdi: 2026-12-21
+delka: 300
+max: 80
+hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-21_12-43.events.jsonl|"part"\|ontrol\|pause\|ause\|resume\|RoomVerify\|LiveEnd\|"owner"
+hledej: _fronta/a_d_e_ll_o_ff_i_c_i_a_l__2026-12-21_12-43.json|dil\|video
