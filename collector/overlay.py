@@ -5348,6 +5348,14 @@ def parse_battles(events: list[dict]) -> list[dict]:
             "type": typ, "t": t0, "dur": dur if typ != "USE_EXTRA_TIME_CARD" else 3.0, "to": to,
             "img": urls[0] if urls else None, "mult": ci.get("multiple"), "extra": ci.get("extraDurationSec"),
             "who": (((ci.get("sendUser") or {}).get("user") or {}).get("nickName") or "")})
+    # 21. 12.: Adéla ukončí spojení během vítězného kola a připojí dalšího hosta (nové spojení LINKER_CREATE, konec
+    # LINKER_FINISH) → panel předchozího duelu skončí s přepnutím obrazu, ne až po 3 min (časy jako dary, bez posunu duelu)
+    links = sorted(float(e["t"]) for e in events if e.get("method") == "WebcastLinkLayerMessage"
+                   and ((e.get("data") or {}).get("messageType") in ("LINKER_CREATE", "LINKER_FINISH")))
+    for b in battles:
+        ref = b.get("finish") or b.get("end_at")
+        if ref:
+            b["cut"] = next((t for t in links if ref < t < ref + RESULT_HOLD), None)
     # 1. 12.: „solo match“ (Adél + 2 hosté) – TikTok webovému klientovi skóre neposílá („Update to the latest
     # version … to view solo matches“); pruh by celý duel ukazoval 0 : 0 a na konci falešnou remízu → vynechat.
     return [b for b in battles if any(v for _, sc in b["scores"] for v in sc.values()) or any(b["result"].values())]
@@ -5474,7 +5482,7 @@ def battle_window(b: dict, nxt: dict | None, video_end: float) -> float:
         stop = b["end_at"] + RESULT_HOLD
     else:
         stop = (b["scores"][-1][0] if b["scores"] else b["start"]) + 60
-    return min(stop, video_end, nxt["start"] if nxt is not None else stop)
+    return min(stop, video_end, nxt["start"] if nxt is not None else stop, b.get("cut") or stop)
 
 
 def duel_view_end(crops: list[tuple], t: float, gap: float = 3.0) -> float:
