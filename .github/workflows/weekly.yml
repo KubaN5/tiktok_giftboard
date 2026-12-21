@@ -21,6 +21,9 @@ on:
         default: false
   schedule:
     - cron: "41 5 * * 1"          # pondělí 6:41 v zimě / 7:41 v létě (Praha)
+    # 21. 12.: GitHub ranní plánované spuštění občas vynechá → zálohy; hotový týden se znovu nevyrábí
+    - cron: "17 8 * * 1"          # pondělí 9:17 (v létě 10:17)
+    - cron: "23 12 * * 1"         # pondělí 13:23 (v létě 14:23)
 
 concurrency:
   group: weekly
