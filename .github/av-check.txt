@@ -1,4 +1,4 @@
 # 21. 12.: konec spojení po duelu (49:45)
-delka: 260
-max: 60
-hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-21_12-43.events.jsonl|LinkLayer\|LinkMic\|"battle_end\|Battle\|"part"
+delka: 400
+max: 400
+hledej: a_d_e_ll_o_ff_i_c_i_a_l_/2026-12-21_12-43.events.jsonl|LinkLayer\|WebcastLinkMessage\|"battle"\|"part"
