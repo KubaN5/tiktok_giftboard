@@ -1,5 +1,2 @@
-# sync: úloha = zpoždění obrazu proti zprávám TikToku
-sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-19_11-02
-sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-16_15-59
-sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-12_20-33
-sync: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-09_16-00
+# 21. 12.: proč má dnešní vysílání 7 dílů
+najdi: 2026-12-21
