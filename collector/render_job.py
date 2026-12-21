@@ -294,6 +294,7 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
     msgs: list[str] = []
     main: tuple[int, str] | None = None                  # (index zprávy, id) hlavního videa – tlačítka až nakonec
     shorts: list[str] = []
+    main_title = ""                                     # hlavní video jde první – Shorts na něj odkážou
     for v in sorted((up / "YouTube").glob("*.mp4"), key=lambda p: (is_short(p), p.name)):
         short = is_short(v)
         drive = f"{remote}/YouTube/{v.name}"
@@ -306,6 +307,8 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
         if v.name in ids:
             if short:
                 shorts.append(ids[v.name])
+            else:
+                main_title = title
             log.info("YouTube: %s už je nahrané (%s) – přeskakuji", v.name, ids[v.name])
             msgs.append(f"ℹ️ Video už bylo na YouTube nahrané dřív: "
                         f"<a href=\"{youtube_api.watch_url(ids[v.name], short)}\">{esc(title)}</a>")
@@ -330,8 +333,12 @@ async def upload_youtube(yt: "youtube_api.YouTube", privacy: str, up: Path, remo
         if short:
             shorts.append(vid)
             msg = f"📱 <b>Short nahrán na YouTube</b> ({cz})\n{link}"
+            if main_title:                              # 21. 12.: API související video neumí → ručně ve Studiu
+                msg += (f"\n🔗 Související video nastavíš v <a href=\"{youtube_api.studio_url(vid)}\">YouTube Studiu</a>"
+                        f" → Související video → „{esc(main_title)}“")
         else:
             main = (len(msgs), vid)
+            main_title = title
             sync = v.with_suffix(".sync.json")         # 14. 12.: pro odkazy ▶️ na webu (zapíše malina)
             if sync.exists():
                 rclone_ok("copyto", str(sync), f"{remote}/{youtube_api.sync_map_name(vid)}")
