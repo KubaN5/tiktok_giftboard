@@ -437,6 +437,8 @@ async def main() -> int:
             break
         if not await process(remote, name, a.work, ffmpeg):
             failed += 1
+    if tracker.BACKGROUND:                               # 22. 12.: dořeší zprávy na Telegram poslané na pozadí
+        await asyncio.wait(list(tracker.BACKGROUND), timeout=60)
     return 1 if failed else 0
 
 
