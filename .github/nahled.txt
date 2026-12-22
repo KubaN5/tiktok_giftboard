@@ -13,8 +13,8 @@
 # usek: vypnute = úsek s vypnutými komentáři (od 10 s před vypnutím do 30 s po zapnutí)
 # 20. 12.: usek: duel-prohra = prohraný duel; asset: prohra6 = po duelu jen tenhle klip (.github/assety-test nahradí ten z Drivu)
 # 21. 12.: po ukončení duelu v vítězném kole a připojení dalšího hosta panel předchozího duelu zmizí (dil: N = díl)
-delka: 35
-uloha: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-21_12-43.json
-dil: 2+5
-start: 2835
-Bez stareho duelu: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_ZLATA=b OVERLAY_BRIDLICE_MODRA=c OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1
+# 22. 12.: Good Afternoon (typ 8) s animací – dar ve 27:40 prvního dílu (ve videu ~27:44)
+delka: 45
+uloha: a_d_e_ll_o_ff_i_c_i_a_l__2026-12-22_15-16.json
+start: 1640
+Good Afternoon s animaci: OVERLAY_THEME=light OVERLAY_METAL=1 OVERLAY_METAL_FLATBG=1 OVERLAY_BACKDROP=bridlice-vyvazena OVERLAY_METAL_BG=100 OVERLAY_BRIDLICE_ZLATA=b OVERLAY_BRIDLICE_MODRA=c OVERLAY_VIDEO_FRAME=1 OVERLAY_VIDEO_INSET=1 OVERLAY_FRAME_STYLE=stin OVERLAY_SCORE_STYLE=tiles OVERLAY_SCORE_TILES=elox OVERLAY_SCORE_PLATE=ocel-svetla OVERLAY_METAL_CARDS=1
