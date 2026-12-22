@@ -865,6 +865,24 @@ def face_gift_ids(events: list[dict]) -> set[str]:
             and isinstance(e.get("asset"), dict) and int(e["asset"].get("resourceType") or 0) == 5}
 
 
+def anim_problems(events: list[dict], found: dict[str, dict], got: dict[str, dict]) -> list[dict]:
+    """22. 12.: velké dary s animací od TikToku, kterou se nepodařilo použít (nový typ bez videa h264 / jiný formát
+    zipu / nejde stáhnout) – sběrač na ně upozorní na Telegramu. Efekty na obličeji (typ 5) se nehlásí."""
+    if os.getenv("OVERLAY_ANIMS", "1").strip().lower() in ("0", "off", "no", "ne"):
+        return []
+    out, seen = [], set()
+    for e in events:
+        if e.get("type") != "gift_asset" or not isinstance(e.get("asset"), dict):
+            continue
+        gid, rt = str(e.get("gift_id")), int(e["asset"].get("resourceType") or 0)
+        if rt == 5 or gid in got or gid in seen or int(e.get("unit") or 0) < BIG_GIFT:
+            continue
+        seen.add(gid)
+        out.append({"gift": e.get("gift"), "gift_id": gid, "type": rt, "unit": int(e.get("unit") or 0),
+                    "why": "animaci se nepodařilo načíst" if gid in found else "bez videa h264"})
+    return out
+
+
 def fetch_anims(found: dict[str, dict]) -> dict[str, dict]:
     """Stáhne a rozbalí zipy animací do ANIM_DIR/<md5>/ (jen output.mp4 a config.json, nic jiného ze zipu);
     vrací gift_id → {mp4, cfg (rgbFrame, aFrame, w, h), dur}. Co nejde, se vynechá (zůstane vlastní efekt)."""
@@ -1480,6 +1498,7 @@ class Ass:
         self.assets: dict[str, list[Path]] = {}          # výsledek duelu → obrázky / GIFy / videa (náhodně)
         self.asset_spans: dict[Path, list] = {}          # soubor → [(od, do, x, y, š, v)]
         self.anims: dict[str, dict] = {}                 # 3. 12.: gift_id → originální animace TikToku {mp4, cfg, dur}
+        self.anim_problems: list[dict] = []               # 22. 12.: animace, které nešly použít (Telegram)
         self.quiet: list[tuple[float, float]] = []       # 4. 12.: úseky s vypnutými komentáři (čas videa)
         self.face_gifts: set[str] = set()                # 4. 12.: efekty na obličeji (telefon je kreslí do obrazu)
         self.anim_spans: list[tuple] = []                # [(mp4, cfg, od, do, x, y, š, v)]
@@ -6396,7 +6415,9 @@ def build_ass(events: list[dict], t0: float, delay: float, geo: Geo, duration: f
         uids += [str(r.get("user_id") or "") for r in (alltime or [])[:3]]
         ass.avatars = fetch_avatars(uids)
         ass.gift_imgs = fetch_images("gifts", [e.get("gift_id") for e in gifts])   # bubliny i velké dary
-        ass.anims = fetch_anims(gift_anim_urls(events))  # 3. 12.: originální animace video dárků
+        found_anims = gift_anim_urls(events)
+        ass.anims = fetch_anims(found_anims)              # 3. 12.: originální animace video dárků
+        ass.anim_problems = anim_problems(events, found_anims, ass.anims)
     ass.face_gifts = face_gift_ids(events)
     if not geo.short:
         ass.assets = find_assets()
@@ -7122,6 +7143,8 @@ def main() -> None:
     if a.frame is None and not a.short:                  # 14. 12.: čas vysílání → čas ve videu (odkazy ▶️ na webu)
         out.with_suffix(".sync.json").write_text(json.dumps(
             {"base": round(t0 - a.delay + offset - GIFT_LAG, 3), "len": round(out_len, 3)}), encoding="utf-8")
+    if a.frame is None and not a.short and ass.anim_problems:   # 22. 12.: nepoužité animace → upozornění (sběrač)
+        out.with_suffix(".anims.json").write_text(json.dumps(ass.anim_problems, ensure_ascii=False), encoding="utf-8")
     if a.frame is None and not a.short and ass.chapters:  # kapitoly pro popis na YouTube (sběrač je přečte)
         out.with_suffix(".chapters.json").write_text(json.dumps(ass.chapters, ensure_ascii=False), encoding="utf-8")
     if a.frame is None and not a.short:                  # momenty pro miniaturu + přepočet na Kč (sběrač je přečte)

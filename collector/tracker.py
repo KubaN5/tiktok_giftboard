@@ -1451,6 +1451,7 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
         thumb_muted: list[dict] = []                     # ztlumení diváci ze všech dílů (karta ZTLUMENO)
         thumb_views: list = []                           # kde je v overlayi obraz (miniatura ho posune na střed)
         thumb_canvas = None
+        anim_bad: dict[str, dict] = {}                   # 22. 12.: animace darů, které nešly použít
         part_sync: dict[Path, dict] = {}                 # 14. 12.: úsek videa každého dílu (odkazy na webu)
         offset = 0.0
         for idx, video in enumerate(videos):
@@ -1480,6 +1481,14 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                             chapters.append({**c, "t": float(c["t"]) + offset})
                     except (OSError, ValueError, KeyError) as ex:
                         log.debug("kapitoly %s: %s", side.name, ex)
+                    side.unlink(missing_ok=True)
+                side = out.with_suffix(".anims.json")       # 22. 12.: animace darů, které nešly použít
+                if side.exists():
+                    try:
+                        for p_ in json.loads(side.read_text(encoding="utf-8")):
+                            anim_bad.setdefault(str(p_.get("gift_id")), p_)
+                    except (OSError, ValueError, AttributeError) as ex:
+                        log.debug("animace %s: %s", side.name, ex)
                     side.unlink(missing_ok=True)
                 side = out.with_suffix(".sync.json")        # 14. 12.: čas vysílání → čas ve videu
                 if side.exists():
@@ -1539,6 +1548,13 @@ async def render_overlays(streamer: str, videos: list[Path], events: Path, cfg: 
                 log.warning("@%s: overlay %s selhal: %s", streamer, video.name, ex)
                 notify(f"⚠️ <b>Video s overlayem se nepovedlo</b>\n@{tg_escape(streamer)} · "
                        f"<code>{tg_escape(video.name)}</code>\n{tg_escape(str(ex)[:300])}")
+        if anim_bad:                                     # 22. 12.: ať se nový typ animace nezjistí až z videa
+            rows = "\n".join(f"• {tg_escape(str(p_.get('gift') or '?'))} ({int(p_.get('unit') or 0)} coinů, "
+                             f"id {tg_escape(str(p_.get('gift_id')))}, typ {p_.get('type')}) – {tg_escape(p_.get('why') or '')}"
+                             for p_ in anim_bad.values())
+            log.warning("@%s: animace darů nešly použít: %s", streamer, ", ".join(str(p_.get("gift")) for p_ in anim_bad.values()))
+            notify(f"⚠️ <b>Dar bez animace TikToku</b>\n@{tg_escape(streamer)} · <code>{tg_escape(videos[0].stem)}</code>\n"
+                   f"{rows}\nV renderu je místo animace oznámení uprostřed.")
         if combine and len(rendered) > 1 and not failed:  # všechny díly hotové → jedno video
             merged = await concat_videos(cfg.ffmpeg, [o for _, o in rendered],
                                          cfg.out_dir / streamer / f"{combine}_overlay.mp4", streamer)
