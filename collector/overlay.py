@@ -835,20 +835,22 @@ ANIM_DIR = Path(os.getenv("OVERLAY_ANIM_DIR") or (Path.home() / ".cache" / "gift
 
 def gift_anim_urls(events: list[dict]) -> dict[str, dict]:
     """3. 12.: odkazy na originální animace darů ze zpráv o daru (sběrač zapisuje {"type": "gift_asset"}).
-    Jen video dárky (resourceType 4 – MP4 s barvou a maskou průhlednosti vedle sebe v zipu); efekty na obličeji
-    (typ 5) kreslí telefon hostitelky přímo do obrazu, ty už v záznamu jsou."""
+    Video dárky (resourceType 4 – MP4 s barvou a maskou průhlednosti vedle sebe v zipu); 22. 12.: i jiné typy, když mají
+    ve videoResourceList variantu h264 (Good Afternoon = typ 8). Efekty na obličeji (typ 5) kreslí telefon hostitelky
+    přímo do obrazu, ty už v záznamu jsou."""
     out: dict[str, dict] = {}
     for e in events:
         if e.get("type") != "gift_asset" or not isinstance(e.get("asset"), dict):
             continue
         a = e["asset"]
-        if int(a.get("resourceType") or 0) != 4:
+        rt = int(a.get("resourceType") or 0)
+        if rt == 5:                                     # efekt na obličeji – je v záznamu sám
             continue
         urls, md5 = [], ""
         for v in a.get("videoResourceList") or []:      # h264 = obyčejné MP4 (bytevc1 = H.265, *_encrypt šifrované)
             if v.get("videoTypeName") == "h264":
                 urls, md5 = list((v.get("videoUrl") or {}).get("urlList") or []), str(v.get("videoMd5") or "")
-        if not urls:
+        if not urls and rt == 4:
             urls, md5 = list((a.get("resourceUrl") or {}).get("urlList") or []), str(a.get("md5") or "")
         urls = [u for u in urls if str(u).startswith("https://")]
         if urls and re.fullmatch(r"[0-9a-f]{32}", md5 or ""):
