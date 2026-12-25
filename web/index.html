@@ -1460,7 +1460,7 @@ $("#q").addEventListener("input", e => {
   setInterval(async () => { try { await loadStreamers(); } catch {} refresh(); loadCollectors(); }, 10000);
 })();
 </script>
-<!-- ===== VÁNOCE (3. 12. 2026) – celý blok až po „VÁNOCE konec“ jde po svátcích smazat. Zapíná se sám 1. 12. – 6. 1.;
+<!-- ===== VÁNOCE (3. 12. 2026) – celý blok až po „VÁNOCE konec“ jde po svátcích smazat. Zapíná se sám 1.–25. 12.;
      ručně: ?xmas=1 / ?xmas=0 v adrese. ===== -->
 <style id="xmas-css">
   html.xmas { --xmas-snow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 11' preserveAspectRatio='none'%3E%3Cpath d='M0 6 Q0 1 5 1 H95 Q100 1 100 6 Q97 6 95 8 Q93 10 91 7 Q88 5 85 6 Q82 7 80 10 Q78 11 76 8 Q74 6 70 6 L60 6 Q57 6 55 9 Q53 11 51 8 Q49 6 45 6 L32 6 Q29 6 27 8 Q25 10 23 7 Q21 5 17 6 L10 6 Q7 6 6 9 Q5 10 4 8 Q3 6 0 6 Z' fill='%23ffffff'/%3E%3C/svg%3E"); }   /* sněhová čepička (bílé svg) */
@@ -1497,7 +1497,7 @@ $("#q").addEventListener("input", e => {
 <script id="xmas-js">
 (() => {
   const q = new URLSearchParams(location.search).get("xmas"), d = new Date(), m = d.getMonth() + 1, day = d.getDate();
-  const on = q === "1" || (q !== "0" && (m === 12 || (m === 1 && day <= 6)));
+  const on = q === "1" || (q !== "0" && m === 12 && day <= 25);   // 26. 12. (Jakub): po svátcích bez Vánoc
   if (!on) return;
   document.documentElement.classList.add("xmas");
   const NS = "http://www.w3.org/2000/svg";
