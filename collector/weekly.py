@@ -355,16 +355,16 @@ def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None,
                     (255, 255, 255, 255), anchor="ma", blur=12)
         if n1:
             line = f"Největší dar týdne: {overlay.clean(n1.get('who'), 26)} · {czk(n1.get('kc'))}"
-            shadow_text(img, (W // 2, 400 if not donor else 370), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
+            shadow_text(img, (W // 2, 400 if not donor else 405), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
         if donor:                                        # 26. 12.: největší dárce týdne (součet všech darů)
             line = f"Největší dárce týdne: {donor['who']} · {czk(donor['kc'])}"
-            shadow_text(img, (W // 2, 450), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
-        shadow_text(img, (W // 2, 560), "Celý žebříček dárců ze všech vysílání", font("semi", 40),
+            shadow_text(img, (W // 2, 485), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
+        shadow_text(img, (W // 2, 560 if not donor else 600), "Celý žebříček dárců ze všech vysílání", font("semi", 40),
                     (210, 214, 224, 255), anchor="ma")
         web = overlay.WATERMARK or "galeriehanby.netlify.app"
-        shadow_text(img, (W // 2, 620), web, font("anton", 110), TEAL + (255,), anchor="ma", blur=10)
+        shadow_text(img, (W // 2, 620 if not donor else 655), web, font("anton", 110), TEAL + (255,), anchor="ma", blur=10)
         yt = overlay.YT_NAME or "@Galeriehanby"
-        shadow_text(img, (W // 2, 840), f"Všechna vysílání na YouTube: {yt}", font("xbold", 46),
+        shadow_text(img, (W // 2, 840 if not donor else 875), f"Všechna vysílání na YouTube: {yt}", font("xbold", 46),
                     (255, 255, 255, 240), anchor="ma")
     return img
 
