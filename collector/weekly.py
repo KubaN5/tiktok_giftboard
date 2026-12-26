@@ -213,6 +213,33 @@ def circle(im, size: int):
     return out
 
 
+def top_donor(streamer: str, mon, sun) -> dict | None:
+    """26. 12. (Jakub): největší dárce týdne (součet všech darů po–ne) pro závěrečnou kartu – veřejná funkce webu."""
+    url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    key = os.getenv("SUPABASE_PUBLISHABLE_KEY") or ""
+    if not url or not key or not streamer:
+        return None
+    try:
+        import httpx
+        import overlay
+        r = httpx.post(f"{url}/rest/v1/rpc/leaderboard", timeout=30, headers={"apikey": key},
+                       json={"p_streamer": streamer, "p_period": "range", "p_from": mon.isoformat(),
+                             "p_to": sun.isoformat(), "p_limit": 1})
+        r.raise_for_status()
+        rows = r.json() or []
+        if not rows:
+            return None
+        row = rows[0]
+        overlay.load_rate(sun)
+        coins = int(row.get("diamonds") or 0)
+        who = overlay.clean(row.get("nickname"), 26) or overlay.clean(row.get("unique_id"), 26)
+        return {"who": who, "uid": str(row.get("user_id") or ""), "coins": coins,
+                "kc": round(coins * overlay.USD_PER_COIN * overlay.CZK_PER_USD)} if who and coins else None
+    except Exception as ex:
+        log.warning("Největšího dárce týdne se nepodařilo načíst: %s", ex)
+        return None
+
+
 def czk(n) -> str:
     return f"{tracker.fmt_int(n)} Kč"
 
@@ -304,7 +331,7 @@ def clip_panel(rank: int, total: int, meta: dict, week: str, channel: str, gift_
     return img
 
 
-def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None) -> "Image":
+def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None, donor: dict | None = None) -> "Image":
     """Úvodní / závěrečná karta 1920×1080 (neprůhledná)."""
     from PIL import Image, ImageDraw, ImageFilter
     import overlay
@@ -328,7 +355,10 @@ def card(kind: str, week: str, channel: str, total: int, n1: dict | None = None)
                     (255, 255, 255, 255), anchor="ma", blur=12)
         if n1:
             line = f"Největší dar týdne: {overlay.clean(n1.get('who'), 26)} · {czk(n1.get('kc'))}"
-            shadow_text(img, (W // 2, 400), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
+            shadow_text(img, (W // 2, 400 if not donor else 370), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
+        if donor:                                        # 26. 12.: největší dárce týdne (součet všech darů)
+            line = f"Největší dárce týdne: {donor['who']} · {czk(donor['kc'])}"
+            shadow_text(img, (W // 2, 450), line, fit(d, line, "xbold", 56, 1700), GOLD + (255,), anchor="ma")
         shadow_text(img, (W // 2, 560), "Celý žebříček dárců ze všech vysílání", font("semi", 40),
                     (210, 214, 224, 255), anchor="ma")
         web = overlay.WATERMARK or "galeriehanby.netlify.app"
@@ -561,7 +591,9 @@ async def main() -> int:
         clip.unlink(missing_ok=True)
     if len(parts) < 4:
         raise SystemExit("Klipy se nepodařilo stáhnout / vyrobit")
-    card("outro", week, channel, n, picked[0]["meta"]).save(a.work / "outro.png")
+    donor = top_donor(str(picked[0]["meta"].get("streamer") or os.getenv("WEEKLY_STREAMER") or "a_d_e_ll_o_ff_i_c_i_a_l_"), mon, sun)
+    log.info("Největší dárce týdne: %s", f"{donor['who']} – {donor['coins']} coinů ({donor['kc']} Kč)" if donor else "–")
+    card("outro", week, channel, n, picked[0]["meta"], donor).save(a.work / "outro.png")
     render_still(ffmpeg, a.work / "outro.png", OUTRO, a.work / "p999.mp4")
     parts.append(a.work / "p999.mp4")
     final = a.work / f"top_darky_tydne_{mon.isoformat()}.mp4"

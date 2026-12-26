@@ -49,6 +49,7 @@ jobs:
       WEEKLY_PLAYLIST: ${{ vars.WEEKLY_PLAYLIST }}
       DRIVE_REMOTE: ${{ vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rkyewweuirnnzrfpazbf.supabase.co' }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_sqHEZ6m0Wi-9Ae5vbhlZQQ_aGTFKzvP' }}
       TZ: Europe/Prague
     steps:
       - name: Kontrola nastavení
