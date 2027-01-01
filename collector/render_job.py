@@ -407,10 +407,25 @@ def clean_work(remote: str) -> None:
     rclone("rmdirs", f"{remote}/_prace", "--leave-root")
 
 
+def redo(remote: str, name: str) -> None:
+    """1. 1. 2027: přerender – vrátí hotovou úlohu do fronty. Úloha, která měla jít na YouTube, ale nemá uložená ID
+    nahraných videí, se odmítne (nahrála by se podruhé)."""
+    r = rclone("cat", f"{remote}/{DONE}/{name}", capture=True) if name else None
+    if r is None or r.returncode != 0:
+        raise SystemExit(f"Přerender: úloha „{name}“ v {remote}/{DONE} není")
+    job = json.loads(r.stdout)
+    if (job.get("youtube") or {}).get("upload") and not job.get("youtube_ids"):
+        raise SystemExit(f"Přerender: úloha {name} nemá ID videí z YouTube – nahrála by se podruhé")
+    log.info("Přerender %s, na YouTube už je: %s", name, job.get("youtube_ids") or "nic")
+    if not rclone_ok("copyto", f"{remote}/{DONE}/{name}", f"{remote}/{QUEUE}/{name}"):
+        raise SystemExit(f"Přerender: úlohu {name} se nepodařilo vrátit do fronty")
+
+
 async def main() -> int:
     p = argparse.ArgumentParser(description="Overlay videí z fronty na Google Drivu")
     p.add_argument("--remote", default=os.getenv("DRIVE_REMOTE") or "gdrive:Shopadel")
     p.add_argument("--job", default="", help="jen informativně – zpracuje se vždy celá fronta (tahle úloha první)")
+    p.add_argument("--redo", action="store_true", help="vrátit hotovou úlohu --job do fronty a vyrobit znovu")
     p.add_argument("--work", type=Path, default=Path(os.getenv("RUNNER_TEMP") or "/tmp") / "overlay")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -422,6 +437,8 @@ async def main() -> int:
         raise SystemExit("ffmpeg nebyl nalezen")
     remote = a.remote.rstrip("/")
     clean_work(remote)
+    if a.redo:
+        redo(remote, a.job)
     jobs = list_jobs(remote)
     if a.job in jobs:
         jobs.remove(a.job)

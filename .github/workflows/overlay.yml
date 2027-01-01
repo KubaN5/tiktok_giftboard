@@ -16,6 +16,11 @@ on:
         description: "rclone cíl (stejný jako RECORD_UPLOAD na Raspberry)"
         required: false
         default: ""
+      znovu:
+        description: "Přerender: vrátit úlohu (pole job) z _fronta/hotovo do fronty – na YouTube se nenahraje podruhé"
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: "23 */6 * * *"
 
@@ -41,6 +46,7 @@ jobs:
       YOUTUBE_TAGS: ${{ vars.YOUTUBE_TAGS }}               # štítky videí, oddělené čárkou (Settings → Variables)
       DRIVE_REMOTE: ${{ inputs.remote || vars.DRIVE_REMOTE || 'gdrive:Shopadel' }}
       JOB: ${{ inputs.job }}
+      REDO: ${{ inputs.znovu && '--redo' || '' }}
       OVERLAY_PRESET: ${{ vars.OVERLAY_PRESET || 'veryfast' }}
       # 15. 12. (Jakub vybral): vzhled „ocel zlato-modrá“ – broušené panely, pozadí v přechodu zlatá → modrá, video na
       # výšku panelů jen se stínem (bez rámečku), štítek Aktuálně vybráno bez osy s barevnými dlaždicemi (diváci / do
@@ -171,4 +177,4 @@ jobs:
       - name: Výroba overlayů z fronty
         if: steps.cfg.outputs.skip != '1'
         working-directory: collector
-        run: python render_job.py --remote "$DRIVE_REMOTE" --job "$JOB"
+        run: python render_job.py --remote "$DRIVE_REMOTE" --job "$JOB" $REDO
