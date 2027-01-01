@@ -495,13 +495,20 @@ const USD_PER_COIN = 0.005;
 // PŘED dnem vysílání (stejně počítá overlay/miniatury). Souhrny přes víc vysílání = vážený průměr kurzů (součet sedí).
 const RATE_FALLBACK = 22.35;   // záložní kurz (23. 11. 2026), než se načtou kurzy ECB
 let fx = {}, fxDays = [], viewRate = RATE_FALLBACK, allRate = RATE_FALLBACK;
-fetch("https://api.frankfurter.dev/v1/2026-11-01..?base=USD&symbols=CZK")
-  .then(r => r.ok ? r.json() : null).then(j => {
-    if (!j?.rates) return;
-    fx = Object.fromEntries(Object.entries(j.rates).map(([d, v]) => [d, v.CZK]).filter(([, v]) => v));
-    fxDays = Object.keys(fx).sort();
-    if (typeof refresh === "function") refresh();
-  }).catch(() => {});
+// 1. 1. 2027: odpověď má cache 24 h a stránka bývá otevřená i dny → starý seznam bez posledního kurzu (353 místo 355 Kč).
+// Proto vždy ověřit na serveru (no-cache) a na otevřené stránce kurzy po hodině načíst znovu.
+let fxAt = 0;
+function loadFx() {
+  fxAt = Date.now();
+  return fetch("https://api.frankfurter.dev/v1/2026-11-01..?base=USD&symbols=CZK", { cache: "no-cache" })
+    .then(r => r.ok ? r.json() : null).then(j => {
+      if (!j?.rates) return;
+      fx = Object.fromEntries(Object.entries(j.rates).map(([d, v]) => [d, v.CZK]).filter(([, v]) => v));
+      fxDays = Object.keys(fx).sort();
+      if (typeof refresh === "function") refresh();
+    }).catch(() => {});
+}
+loadFx();
 const pragueDay = t => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Prague" });   // YYYY-MM-DD
 function rateOn(t) {                 // t = začátek vysílání / čas daru / den „YYYY-MM-DD“
   if (!t || !fxDays.length) return RATE_FALLBACK;
@@ -1457,7 +1464,7 @@ $("#q").addEventListener("input", e => {
   trackView();
   try { await loadStreamers(); } catch (e) { showError(e.message); return; }
   await loadCollectors(); await refresh();               // stav sběrače napřed – Monitoring hned ví, jestli sběr běží
-  setInterval(async () => { try { await loadStreamers(); } catch {} refresh(); loadCollectors(); }, 10000);
+  setInterval(async () => { if (Date.now() - fxAt > 3600e3) loadFx(); try { await loadStreamers(); } catch {} refresh(); loadCollectors(); }, 10000);
 })();
 </script>
 <!-- ===== VÁNOCE (3. 12. 2026) – celý blok až po „VÁNOCE konec“ jde po svátcích smazat. Zapíná se sám 1.–25. 12.;
