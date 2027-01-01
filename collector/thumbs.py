@@ -89,9 +89,9 @@ def pick(moments: list[dict], duration: float | None, count: int = COUNT,
     return chosen
 
 
-def _adela_box(frame: Image.Image) -> tuple[int, int, int, int]:
-    """Oblast obrazu Adél: nalezené video, u duelu (okno širší než vysoké) jeho levá polovina."""
-    found = find_video(frame)
+def _adela_box(frame: Image.Image, rect=None, canvas=None) -> tuple[int, int, int, int]:
+    """Oblast obrazu Adél: video podle overlaye (jinak změřené), u duelu (okno širší než vysoké) levá polovina."""
+    found = scale_rect(frame, rect, canvas) or find_video(frame)
     if not found:
         return (0, 0, frame.width, frame.height)
     x, y, w, h = found
@@ -100,14 +100,14 @@ def _adela_box(frame: Image.Image) -> tuple[int, int, int, int]:
     return (x, y, x + w, y + h)
 
 
-def grab_best(ffmpeg: str, video: Path, m: dict) -> Image.Image | None:
+def grab_best(ffmpeg: str, video: Path, m: dict, rect=None, canvas=None) -> Image.Image | None:
     """16. 12.: efekt na obličeji hraje v obraze jen krátce a naskočí s různým zpožděním → z okna m["win"] (vůči t)
     vybere snímek, kde se obraz Adél nejvíc liší od stavu před darem (m["ref"]) – barevný efekt přes obličej."""
     t = float(m["t"])
     ref = grab(ffmpeg, video, max(0.0, t + float(m.get("ref", -4.0))))
     if ref is None:
         return grab(ffmpeg, video, t)
-    box = _adela_box(ref)
+    box = _adela_box(ref, rect, canvas)
     small = (96, 128)
     base = ref.crop(box).convert("RGB").resize(small)
     best, best_d = None, -1.0
@@ -617,27 +617,48 @@ def blur_outside(img: Image.Image, rect: tuple[int, int, int, int] | None) -> Im
     return blurred
 
 
+def scale_rect(frame: Image.Image, rect, canvas) -> tuple[int, int, int, int] | None:
+    """Poloha obrazu z overlaye (na rozměru canvas) přepočtená na rozměr snímku."""
+    if not rect or not canvas:
+        return None
+    k = frame.width / float(canvas[0])
+    return tuple(round(float(v) * k) for v in rect)
+
+
+def _slide(out: Image.Image, src: Image.Image, x: int, w: int, dx: int) -> None:
+    """Posune obraz (sloupec x…x+w, celá výška snímku) o dx i s jeho stínem; pozadí, které se uvolní, se doplní
+    roztažením pozadí mezi panelem a obrazem – na barevném přechodu tak nezůstane pruh ani hrana."""
+    k = src.width / LAYOUT_W
+    if dx > 0:                                           # volno mezi žebříčkem a obrazem
+        edge, side = round((COL_X0 - 28) * k), x
+        pad = max(min(round(30 * k), side - edge - round(8 * k)), 0)   # stín obrazu jede s ním
+        gap = src.crop((edge, 0, side - pad, src.height))
+        out.paste(src.crop((side - pad, 0, min(x + w + pad, src.width), src.height)), (side - pad + dx, 0))
+        out.paste(gap.resize((gap.width + dx, src.height), Image.BICUBIC), (edge, 0))
+    else:                                                # zrcadlově: volno mezi obrazem a komentáři
+        edge, side = round((COL_X1 + 28) * k), x + w
+        pad = max(min(round(30 * k), edge - side - round(8 * k)), 0)
+        gap = src.crop((side + pad, 0, edge, src.height))
+        x0 = max(x - pad, 0)
+        out.paste(src.crop((x0, 0, side + pad, src.height)), (x0 + dx, 0))
+        out.paste(gap.resize((gap.width - dx, src.height), Image.BICUBIC), (side + pad + dx, 0))
+
+
 def center_video(frame: Image.Image, rect=None, canvas=None, blur: bool = False) -> Image.Image:
     """3. 12.: obraz (celé video nebo okna duelu) je v overlayi o kus vlevo od středu (žebříček je užší než panel
-    komentářů) – na miniatuře se posune na střed snímku. Uvolněný pruh vlevo dostane barvu pozadí.
-    Poloha se měří na snímku (find_video); rect/canvas jsou jen záloha, kdyby se měření nepovedlo."""
-    found = find_video(frame)
-    if found:
-        x, y, w, h = found
-    elif rect and canvas:
-        k = frame.width / float(canvas[0])
-        x, y, w, h = (round(float(v) * k) for v in rect)
-    else:
+    komentářů) – na miniatuře se posune na střed snímku.
+    1. 1. 2027: platí poloha z overlaye (rect/canvas). Měření na snímku (find_video) je jen záloha – od 15. 12. je
+    pozadí barevný přechod a měření k obrazu přibralo i kus pozadí vlevo, takže samotná Adéla skončila vpravo."""
+    found = scale_rect(frame, rect, canvas) or find_video(frame)
+    if not found:
         return blur_outside(frame, None) if blur else frame
+    x, y, w, h = found
     dx = round(frame.width / 2 - (x + w / 2))
     if abs(dx) < 4 or w <= 0 or h <= 0:
         return blur_outside(frame, (x, y, w, h)) if blur else frame
-    out = frame.convert("RGBA").copy()
-    part = out.crop((x, y, x + w, y + h))
-    sx = x - 6 if dx > 0 else x + w + 5                     # pozadí hned vedle obrazu (ne z obrazu)
-    bg = out.getpixel((min(max(sx, 0), out.width - 1), min(y + h // 2, out.height - 1)))
-    ImageDraw.Draw(out).rectangle([x, y, x + w - 1, y + h - 1], fill=bg)
-    out.alpha_composite(part, (x + dx, y))
+    src = frame.convert("RGBA")
+    out = src.copy()
+    _slide(out, src, x, w, dx)
     return blur_outside(out, (x + dx, y, w, h)) if blur else out
 
 
@@ -678,10 +699,11 @@ def make(ffmpeg: str, video: Path, moments: list[dict], amount: str, out_dir: Pa
     stem = video.stem
     done: list[Path] = []
     for m in pick(moments, duration, count, span):
-        frame = grab_best(ffmpeg, video, m) if m.get("win") else grab(ffmpeg, video, float(m["t"]))
+        rect = view_at(views, float(m["t"]))
+        frame = grab_best(ffmpeg, video, m, rect, canvas) if m.get("win") else grab(ffmpeg, video, float(m["t"]))
         if frame is None:
             continue
-        img = draw_amount(center_video(frame, view_at(views, float(m["t"])), canvas, blur=BLUR_BG), amount)
+        img = draw_amount(center_video(frame, rect, canvas, blur=BLUR_BG), amount)
         cw = round(CARD_W * frame.width)
         y0 = None
         if card is not None:

@@ -659,3 +659,8 @@ Sběrač **nemůže běžet na Netlify** (Functions mají časový limit, spojen
 - Sběrač (`watch`): `live_push()` nejvýš 1× za 15 s (začátek / konec duelu hned): při připojení title / avatar / nick,
   `RoomUserSeqEvent.total` = diváci, duel z `state["battles"]` (soupeřka s nejvyšším skóre, naše / jejich body), po FINISH
   `battle: null`. Jen sběrač vlastníka (secret klíč). Bez SQL web banner nezobrazí (chyba RPC se tiše přejde).
+
+## Miniatury – obraz na středu (1. 1. 2027)
+- Samotná Adéla (bez duelu) byla na miniatuře vpravo: `find_video()` na pozadí „břidlice“ (od 15. 12.) přibral i kus pozadí
+  vlevo. `center_video()` teď bere polohu z overlaye (`views` / `canvas` v `.thumbs.json`), měření je jen záloha.
+  Obraz se posouvá i se stínem (`_slide`), uvolněné pozadí se doplní roztažením (bez barevného pruhu).
